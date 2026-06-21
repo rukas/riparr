@@ -1,0 +1,1570 @@
+<#
+.SYNOPSIS
+    Automated Blu-ray/DVD ripper using MakeMKV with DiscDB integration
+.DESCRIPTION
+    Rips physical media (DVD, Blu-ray, 4K UHD) using MakeMKV and organizes files
+    based on DiscDB metadata. Automatically looks up release information by UPC/ASIN.
+    Features robust logging to both console and file, and supports multi-disc workflows.
+.PARAMETER UPC
+    The Universal Product Code of the disc to rip
+.PARAMETER OutputPath
+    Base directory where ripped files will be stored (default: .\Output)
+.PARAMETER MakeMKVPath
+    Path to makemkvcon64.exe (default: C:\Program Files (x86)\MakeMKV\makemkvcon64.exe)
+.PARAMETER DriveIndex
+    The drive index to use (default: 0)
+.PARAMETER MinLength
+    Minimum title length in seconds to filter out menu clips (default: 120)
+.PARAMETER MetadataOnly
+    Only generate disc metadata files (disc_summary.txt and makemkv_output.txt) without ripping
+.PARAMETER Eject
+    Eject the disc after ripping (default: $true)
+.EXAMPLE
+    .\Rip-Disc.ps1 -UPC "123456789012"
+.EXAMPLE
+    .\Rip-Disc.ps1 -UPC "123456789012" -MetadataOnly
+#>
+
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute("PSUseApprovedVerbs", "")]
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $false)]
+    [string]$UPC = "032429327581",
+
+    [Parameter(Mandatory = $false)]
+    [string]$OutputPath = ".\Output",
+
+    [Parameter(Mandatory = $false)]
+    [string]$MakeMKVPath = "C:\Program Files (x86)\MakeMKV\makemkvcon64.exe",
+
+    [Parameter(Mandatory = $false)]
+    [int]$DriveIndex = 0,
+
+    [Parameter(Mandatory = $false)]
+    [int]$MinLength = 20,
+
+    [Parameter(Mandatory = $false)]
+    [switch]$MetadataOnly,
+
+    [Parameter(Mandatory = $false)]
+    [bool]$Eject = $true
+)
+
+# ============================================================================
+# Configuration
+# ============================================================================
+
+$DiscDBApiUrl = "https://thediscdb.com/graphql/"
+$ErrorActionPreference = "Stop"
+
+$script:LogFilePath = Join-Path $PSScriptRoot "ripper.log"
+
+# Append a session start separator
+$sessionStart = "================================================================================`n" +
+"SESSION STARTED: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')`n" +
+"================================================================================"
+$sessionStart | Out-File -FilePath $script:LogFilePath -Append -Encoding UTF8
+
+# ============================================================================
+# Helper Functions
+# ============================================================================
+
+function Write-Log {
+    param(
+        [string]$Message,
+        [ValidateSet('Info', 'Warning', 'Error', 'Debug')]
+        [string]$Level = 'Info'
+    )
+
+    $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+    $logLine = "[$timestamp] [$Level] $Message"
+    
+    # Write to log file
+    $logLine | Out-File -FilePath $script:LogFilePath -Append -Encoding UTF8
+
+    # Console Output
+    if ($Level -eq 'Debug') {
+        Write-Debug $Message
+    }
+    else {
+        $color = switch ($Level) {
+            'Info' { 'Cyan' }
+            'Warning' { 'Yellow' }
+            'Error' { 'Red' }
+        }
+        Write-Host "[$timestamp] " -NoNewline
+        Write-Host "[$Level] " -ForegroundColor $color -NoNewline
+        Write-Host $Message
+    }
+}
+
+function Invoke-GraphQLQuery {
+    param(
+        [string]$Query,
+        [hashtable]$Variables = @{}
+    )
+
+    $body = @{
+        query     = $Query
+        variables = $Variables
+    } | ConvertTo-Json -Depth 10
+
+    try {
+        $response = Invoke-RestMethod -Uri $DiscDBApiUrl -Method Post -Body $body -ContentType "application/json"
+        return $response
+    }
+    catch {
+        Write-Log "GraphQL query failed: $_" -Level Error
+        throw
+    }
+}
+
+function Get-AmazonMetadata {
+    param([string]$UPC)
+
+    Write-Log "Looking up metadata from Amazon for UPC: $UPC"
+
+    try {
+        # Step 1: Find ASIN
+        $searchUrl = "https://www.amazon.com/s?k=$UPC"
+        $response = Invoke-WebRequest -Uri $searchUrl -UserAgent "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36" -UseBasicParsing
+        $content = $response.Content
+
+        # Check for no results
+        if ($content -match 'No results for|did not match any products') {
+            Write-Log "No results found on Amazon for UPC: $UPC" -Level Warning
+            return $null
+        }
+
+        # Try to find the specific search result container first (more reliable)
+        $asin = $null
+        
+        # Pattern 1: data-asin="..." in search results
+        # We look for a div with data-asin, but heuristic: usually it should be near the top
+        if ($content -match 'data-asin="([A-Z0-9]{10})"') {
+            $asin = $matches[1]
+        }
+        
+        # Pattern 2: Fallback to link matching if data-asin fails, but be careful
+        if (-not $asin) {
+            if ($content -match '/dp/([A-Z0-9]{10})') {
+                $asin = $matches[1]
+            }
+            elseif ($content -match '/gp/product/([A-Z0-9]{10})') {
+                $asin = $matches[1]
+            }
+        }
+
+        if (-not $asin) {
+            Write-Log "Could not find ASIN for UPC: $UPC" -Level Warning
+            return $null
+        }
+
+        Write-Log "Found ASIN: $asin" -Level Info
+
+        # Step 2: Get Product Page
+        $productUrl = "https://www.amazon.com/dp/$asin"
+        $productResponse = Invoke-WebRequest -Uri $productUrl -UserAgent "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36" -UseBasicParsing
+        $content = $productResponse.Content
+
+        # Step 3: Scrape Metadata
+        $metadata = @{
+            ASIN        = $asin
+            Title       = $null
+            Year        = $null
+            ReleaseDate = $null
+            ImageUrl    = $null
+            Format      = "Unknown Format"
+        }
+
+        # Title
+        if ($content -match '<span id="productTitle"[^>]*>\s*(.+?)\s*</span>') {
+            $rawTitle = $matches[1].Trim()
+            
+            # Extract Format
+            if ($rawTitle -match '4K|UHD') { $metadata.Format = "4K UHD" }
+            elseif ($rawTitle -match 'Blu-ray') { $metadata.Format = "Blu-ray" }
+            elseif ($rawTitle -match 'DVD') { $metadata.Format = "DVD" }
+
+            # Clean up title
+            $title = $rawTitle
+            $title = $title -replace '\[Blu-ray\]', ''
+            $title = $title -replace '\[DVD\]', ''
+            $title = $title -replace '\(4K UHD\)', ''
+            $title = $title -replace '\(Blu-ray.*?\)', ''
+            $title = $title -replace '\(Region.*?\)', ''
+            $metadata.Title = $title.Trim()
+        }
+        elseif ($content -match '<title>(.*?)</title>') {
+            $title = $matches[1].Split(':')[0].Trim() # Remove " : Amazon.com..."
+            $metadata.Title = $title
+        }
+
+        # Year (Try to find in title first, e.g. "Movie Name (2024)")
+        if ($metadata.Title -match '\((\d{4})\)') {
+            $metadata.Year = [int]$matches[1]
+        }
+        
+        # If year not in title, look for release date in product details
+        if (-not $metadata.Year) {
+            # Pattern: Release date... arbitrary chars ... <span>Month Day, Year
+            # Use Singleline regex option (?s) to allow . to match newlines
+            if ($content -match '(?s)Release date.*?<span>\s*([A-Za-z]+ \d{1,2}, \d{4})') {
+                try {
+                    $date = [datetime]::ParseExact($matches[1], "MMMM d, yyyy", $null)
+                    $metadata.Year = $date.Year
+                    $metadata.ReleaseDate = $date
+                }
+                catch {}
+            }
+        }
+
+        # Fallback year
+        if (-not $metadata.Year) {
+            $metadata.Year = (Get-Date).Year
+        }
+
+        # Image
+        # Look for landingImage
+        if ($content -match '"large":"(https://[^"]+\.jpg)"') {
+            $metadata.ImageUrl = $matches[1]
+        }
+        elseif ($content -match 'data-a-dynamic-image="{(.*?)}"') {
+            # Extract first URL from JSON-like structure
+            $jsonMap = $matches[1]
+            if ($jsonMap -match '(https://[^"]+\.jpg)') {
+                $metadata.ImageUrl = $matches[1]
+            }
+        }
+
+        Write-Log "Found Amazon Metadata: $($metadata.Title) ($($metadata.Year))" -Level Info
+        return $metadata
+    }
+    catch {
+        Write-Log "Failed to lookup Amazon metadata: $_" -Level Warning
+        return $null
+    }
+}
+
+function Get-ReleaseFromDiscDB {
+    param([string]$ASIN)
+
+    Write-Log "Querying DiscDB for ASIN: $ASIN"
+
+    $query = @"
+query GetReleaseByASIN {
+  mediaItems(first: 1, where: { releases: { some: { asin: { eq: "$ASIN" } } } }) {
+    nodes {
+      id
+      title
+      year
+      type
+      plot
+      releases(where: { asin: { eq: "$ASIN" } }) {
+        id
+        slug
+        title
+        asin
+        upc
+        regionCode
+        locale
+        year
+        releaseDate
+        type
+        fullTitle
+        discs(order: { index: ASC }) {
+          id
+          index
+          name
+          format
+          contentHash
+          titles(order: { index: ASC }) {
+            id
+            index
+            comment
+            sourceFile
+            segmentMap
+            duration
+            size
+            displaySize
+            description
+            itemType
+            season
+            episode
+            hasItem
+            item {
+              title
+              type
+              description
+              season
+              episode
+            }
+            tracks {
+              index
+              name
+              type
+              resolution
+              aspectRatio
+              audioType
+              languageCode
+              language
+              description
+            }
+          }
+        }
+      }
+    }
+  }
+}
+"@
+
+    $result = Invoke-GraphQLQuery -Query $query
+
+    if ($result.data.mediaItems.nodes.Count -eq 0) {
+        Write-Log "No release found in DiscDB for ASIN: $ASIN" -Level Warning
+        return $null
+    }
+
+    $mediaItem = $result.data.mediaItems.nodes[0]
+    $release = $mediaItem.releases[0]
+
+    Write-Log "Found release: $($release.fullTitle)" -Level Info
+    return @{
+        MediaItem = $mediaItem
+        Release   = $release
+    }
+}
+
+function Get-ReleaseByContentHash {
+    param([string]$ContentHash)
+
+    Write-Log "Querying DiscDB by content hash: $ContentHash"
+
+    $query = @"
+query GetReleaseByContentHash {
+  mediaItems(first: 1, where: { releases: { some: { discs: { some: { contentHash: { eq: "$ContentHash" } } } } } }) {
+    nodes {
+      id
+      title
+      year
+      type
+      plot
+      releases(where: { discs: { some: { contentHash: { eq: "$ContentHash" } } } }) {
+        id
+        slug
+        title
+        asin
+        upc
+        regionCode
+        locale
+        year
+        releaseDate
+        type
+        fullTitle
+        discs(order: { index: ASC }) {
+          id
+          index
+          name
+          format
+          contentHash
+          titles(order: { index: ASC }) {
+            id
+            index
+            comment
+            sourceFile
+            segmentMap
+            duration
+            size
+            displaySize
+            description
+            itemType
+            season
+            episode
+            hasItem
+            item {
+              title
+              type
+              description
+              season
+              episode
+            }
+            tracks {
+              index
+              name
+              type
+              resolution
+              aspectRatio
+              audioType
+              languageCode
+              language
+              description
+            }
+          }
+        }
+      }
+    }
+  }
+}
+"@
+
+    $result = Invoke-GraphQLQuery -Query $query
+
+    if ($result.data.mediaItems.nodes.Count -eq 0) {
+        Write-Log "No release found in DiscDB for content hash: $ContentHash" -Level Warning
+        return $null
+    }
+
+    $mediaItem = $result.data.mediaItems.nodes[0]
+    $release = $mediaItem.releases[0]
+
+    Write-Log "Found release by content hash: $($release.fullTitle)" -Level Info
+    return @{
+        MediaItem = $mediaItem
+        Release   = $release
+    }
+}
+
+function Get-MakeMKVDiscInfo {
+    param([int]$DriveIndex)
+
+    Write-Log "Getting disc information from drive $DriveIndex"
+
+    if (-not (Test-Path $MakeMKVPath)) {
+        throw "MakeMKV not found at: $MakeMKVPath"
+    }
+
+    $output = & $MakeMKVPath --minlength=$MinLength --robot info "disc:$DriveIndex" | Out-String
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "MakeMKV failed to read disc. Exit code: $LASTEXITCODE"
+    }
+
+    return $output
+}
+
+function Eject-Disc {
+    param([int]$DriveIndex)
+
+    Write-Log "Ejecting disc from drive index $DriveIndex..."
+    
+    try {
+        $allDrives = @(Get-WmiObject Win32_CDROMDrive | Where-Object { $null -ne $_.Drive } | Sort-Object Drive)
+        if ($DriveIndex -ge $allDrives.Count) {
+            Write-Log "Invalid drive index for ejection" -Level Warning
+            return
+        }
+
+        $driveLetter = $allDrives[$DriveIndex].Drive
+        $sa = New-Object -ComObject Shell.Application
+        $sa.NameSpace(17).ParseName($driveLetter).InvokeVerb("Eject")
+        Write-Log "Eject command sent to $driveLetter" -Level Info
+    }
+    catch {
+        Write-Log "Failed to eject disc: $_" -Level Warning
+    }
+}
+
+function Calculate-DiscHash {
+    param(
+        [array]$M2TSFiles
+    )
+
+    # Sort files by name (case-insensitive) - required by DiscDB
+    $sortedFiles = $M2TSFiles | Sort-Object Name
+
+    # Calculate MD5 hash using ONLY file sizes (matching DiscDB algorithm)
+    # Based on TheDiscDb.Core.DiscHash.HashingExtensions.CalculateHash
+    $md5 = [System.Security.Cryptography.MD5]::Create()
+
+    foreach ($file in $sortedFiles) {
+        # Convert file size (long/Int64) to byte array and transform into hash
+        $sizeBytes = [System.BitConverter]::GetBytes([long]$file.Length)
+        $outputBuffer = New-Object byte[] $sizeBytes.Length
+        [void]$md5.TransformBlock($sizeBytes, 0, $sizeBytes.Length, $outputBuffer, 0)
+    }
+
+    # Finalize the hash
+    [void]$md5.TransformFinalBlock(@(), 0, 0)
+
+    if ($null -eq $md5.Hash) {
+        throw "Unable to create disc hash"
+    }
+
+    $hash = [System.BitConverter]::ToString($md5.Hash).Replace("-", "")
+    return $hash
+}
+
+function Get-DiscContentHash {
+    param([int]$DriveIndex)
+
+    Write-Log "Calculating disc content hash..." -Level Info
+
+    # Get all CD/DVD drives (force array with @())
+    $allDrives = @(Get-WmiObject Win32_CDROMDrive | Where-Object { $null -ne $_.Drive } | Sort-Object Drive)
+
+    if ($allDrives.Count -eq 0) {
+        Write-Log "No CD/DVD drives found" -Level Warning
+        return $null
+    }
+
+    if ($DriveIndex -ge $allDrives.Count) {
+        Write-Log "Drive index $DriveIndex not found (only $($allDrives.Count) drives available)" -Level Warning
+        return $null
+    }
+
+    $drive = $allDrives[$DriveIndex]
+    $driveLetter = $drive.Drive
+
+    if (-not $driveLetter) {
+        Write-Log "Could not determine drive letter for index $DriveIndex" -Level Warning
+        return $null
+    }
+
+    Write-Log "Using drive: $driveLetter" -Level Info
+
+    # Check for Blu-ray (BDMV/STREAM/*.m2ts)
+    $bdmvPath = Join-Path $driveLetter "BDMV\STREAM"
+    if (Test-Path $bdmvPath) {
+        Write-Log "Detected Blu-ray disc structure" -Level Info
+        $m2tsFiles = Get-ChildItem -Path $bdmvPath -Filter "*.m2ts" -File | Sort-Object Name
+        if ($m2tsFiles.Count -gt 0) {
+            Write-Log "Found $($m2tsFiles.Count) .m2ts files" -Level Info
+            return Calculate-DiscHash -M2TSFiles $m2tsFiles
+        }
+    }
+
+    # Check for DVD (VIDEO_TS/*.VOB)
+    $videoTsPath = Join-Path $driveLetter "VIDEO_TS"
+    if (Test-Path $videoTsPath) {
+        Write-Log "Detected DVD disc structure" -Level Info
+        $vobFiles = Get-ChildItem -Path $videoTsPath -Filter "*.VOB" -File | Sort-Object Name
+        if ($vobFiles.Count -gt 0) {
+            Write-Log "Found $($vobFiles.Count) .VOB files" -Level Info
+            return Calculate-DiscHash -M2TSFiles $vobFiles
+        }
+    }
+
+    Write-Log "Could not detect disc structure for hash calculation" -Level Warning
+    return $null
+}
+
+function Parse-MakeMKVOutput {
+    param([string]$Output)
+
+    $lines = $Output -split "`n"
+    $discInfo = @{
+        Name        = ""
+        Type        = ""
+        ContentHash = ""
+        Titles      = @()
+        Errors      = @()
+    }
+
+    $seenErrors = @{}
+
+    foreach ($line in $lines) {
+        $line = $line.Trim()
+
+        # MSG Parsing for Errors
+        # Format: MSG:Code,Flags,Count,"Message","Format","Params"...
+        if ($line -match '^MSG:(\d+),\d+,\d+,"([^"]*)"') {
+            $code = [int]$matches[1]
+            $msg = $matches[2]
+            
+            # Treat Codes 2000-4999 (excluding some infos?) as potential issues
+            # 2xxx: Hardware/OS
+            # 3xxx: Content/AACS
+            # 4xxx: Application?
+            if ($code -ge 2000 -and $code -lt 5000) {
+                if (-not $seenErrors.ContainsKey($msg)) {
+                    Write-Log "MakeMKV message ($code): $msg" -Level Warning
+                    $seenErrors[$msg] = $true
+                    $discInfo.Errors += "$code - $msg"
+                }
+            }
+        }
+
+        # Generic TINFO check to ensure Title object exists
+        if ($line -match '^TINFO:(\d+),') {
+            $tIndex = [int]$matches[1]
+            while ($discInfo.Titles.Count -le $tIndex) {
+                $discInfo.Titles += @{
+                    Index      = $discInfo.Titles.Count
+                    Name       = ""
+                    Duration   = ""
+                    Size       = 0
+                    Chapters   = 0
+                    SourceFile = ""
+                    SegmentMap = ""
+                }
+            }
+        }
+
+        # CINFO:2,0,"Disc_Name"
+        if ($line -match '^CINFO:2,0,"(.+)"') {
+            $discInfo.Name = $matches[1]
+        }
+
+        # TINFO:0,2,0,"Title_Name"
+        if ($line -match '^TINFO:(\d+),2,0,"(.+)"') {
+            $titleIndex = [int]$matches[1]
+            $titleName = $matches[2]
+            $discInfo.Titles[$titleIndex].Name = $titleName
+        }
+
+        # TINFO:0,9,0,"Duration"
+        if ($line -match '^TINFO:(\d+),9,0,"(.+)"') {
+            $titleIndex = [int]$matches[1]
+            $discInfo.Titles[$titleIndex].Duration = $matches[2]
+        }
+
+        # TINFO:0,10,0,"Size"
+        if ($line -match '^TINFO:(\d+),10,0,"(\d+)"') {
+            $titleIndex = [int]$matches[1]
+            $discInfo.Titles[$titleIndex].Size = [long]$matches[2]
+        }
+
+        # TINFO:0,8,0,"Chapters"
+        if ($line -match '^TINFO:(\d+),8,0,"(\d+)"') {
+            $titleIndex = [int]$matches[1]
+            $discInfo.Titles[$titleIndex].Chapters = [int]$matches[2]
+        }
+
+        # TINFO:0,16,0,"SourceFileName" (actual source file like 00001.mpls)
+        if ($line -match '^TINFO:(\d+),16,0,"(.+)"') {
+            $titleIndex = [int]$matches[1]
+            $discInfo.Titles[$titleIndex].SourceFile = $matches[2]
+        }
+
+        # TINFO:0,30,0,"SourceDescription" (description like "Movie - 20 chapters, 34.6 GB")
+        if ($line -match '^TINFO:(\d+),30,0,"(.+)"') {
+            $titleIndex = [int]$matches[1]
+            $discInfo.Titles[$titleIndex].SourceDescription = $matches[2]
+        }
+
+        # TINFO:0,33,0,"SegmentMap"
+        if ($line -match '^TINFO:(\d+),33,0,"(.+)"') {
+            $titleIndex = [int]$matches[1]
+            $discInfo.Titles[$titleIndex].SegmentMap = $matches[2]
+        }
+    }
+
+
+
+    foreach ($t in $discInfo.Titles) {
+        if ($t) {
+            Write-Log "MakeMKV found Title $($t.Index): $($t.Duration) ($($t.Size) bytes)" -Level Debug
+        }
+    }
+
+    return $discInfo
+}
+
+function New-OutputDirectory {
+    param(
+        [string]$BasePath,
+        [string]$MediaName,
+        [string]$ReleaseName,
+        [int]$DiscIndex
+    )
+
+    # Structure: BasePath/MediaName/ReleaseName/Disc_X
+    $mediaPath = Join-Path $BasePath $MediaName
+    $releasePath = Join-Path $mediaPath $ReleaseName
+    $discPath = Join-Path $releasePath "Disc_$DiscIndex"
+
+    New-Item -ItemType Directory -Path $discPath -Force | Out-Null
+
+    return $discPath
+}
+
+function Save-DiscSummary {
+    param(
+        [string]$Path,
+        [string]$MakeMKVOutput,
+        [object]$ParsedInfo
+    )
+
+    $summaryPath = Join-Path $Path "disc_summary.txt"
+    $makemkvPath = Join-Path $Path "makemkv_output.txt"
+
+    # Save raw MakeMKV output
+    $MakeMKVOutput | Out-File -FilePath $makemkvPath -Encoding UTF8
+
+    # Create human-readable summary
+    $summary = @"
+Disc Summary
+============
+Name: $($ParsedInfo.Name)
+Titles: $($ParsedInfo.Titles.Count)
+
+Titles:
+"@
+
+    foreach ($title in $ParsedInfo.Titles) {
+        # Use SourceDescription for display if available, otherwise use SourceFile
+        $sourceDisplay = if ($title.SourceDescription) { $title.SourceDescription } else { $title.SourceFile }
+
+        $summary += @"
+
+  Title $($title.Index):
+    Name: $($title.Name)
+    Duration: $($title.Duration)
+    Size: $([math]::Round($title.Size / 1GB, 2)) GB
+    Chapters: $($title.Chapters)
+    Source File: $($title.SourceFile)
+    Source: $sourceDisplay
+    Segments: $($title.SegmentMap)
+"@
+    }
+
+    $summary | Out-File -FilePath $summaryPath -Encoding UTF8
+    Write-Log "Disc summary saved to: $summaryPath" -Level Info
+}
+
+function Test-DiskSpace {
+    param(
+        [string]$Path,
+        [long]$RequiredBytes
+    )
+
+    # Get drive information for the target path
+    $driveInfo = Get-PSDrive | Where-Object { $Path.StartsWith($_.Root) } | Sort-Object Root -Descending | Select-Object -First 1
+
+    if (-not $driveInfo) {
+        # Fallback to checking volume of the path anchor if PSDrive fails (e.g. UNC paths sometimes tricky)
+        # But for local paths standard Get-PSDrive works. 
+        Write-Log "Could not determine drive info for path $Path. Skipping disk space check." -Level Warning
+        return $true
+    }
+
+    $freeSpace = $driveInfo.Free
+    
+    # Add 5% buffer to required space
+    $buffer = [math]::Round($RequiredBytes * 0.05)
+    $totalRequired = $RequiredBytes + $buffer
+    
+    $freeGB = [math]::Round($freeSpace / 1GB, 2)
+    $reqGB = [math]::Round($totalRequired / 1GB, 2)
+
+    Write-Log "Disk Space: Free=$freeGB GB, Required=$reqGB GB (including buffer)" -Level Info
+
+    if ($freeSpace -lt $totalRequired) {
+        return $false
+    }
+    return $true
+}
+
+function Get-OutputFileName {
+    param(
+        [object]$Release,
+        [object]$Title,
+        [int]$TitleIndex,
+        [string]$Edition = ""
+    )
+
+    $mediaItem = $Release.MediaItem
+    $releaseInfo = $Release.Release
+
+    # Determine if this is a TV show or movie
+    $isTV = $mediaItem.type -eq "TV" -or $mediaItem.type -eq "Series"
+
+    # Map DiscDB itemType to Plex extra types
+    $extraTypeMap = @{
+        "Extra"        = "other"
+        "DeletedScene" = "deleted"
+        "Trailer"      = "trailer"
+    }
+
+    if ($Title.hasItem -and $Title.item) {
+        # Has specific item mapping from DiscDB
+        $itemItemType = $Title.item.type
+
+        if ($isTV -and $Title.item.season -and $Title.item.episode) {
+            # TV Show: ShowName S01E01 EpisodeTitle
+            $season = $Title.item.season.ToString().PadLeft(2, '0')
+            $episode = $Title.item.episode.ToString().PadLeft(2, '0')
+            $showName = $mediaItem.title -replace '[\\/:*?"<>|]', ' ' -replace '\s+', ' '
+            $itemTitle = $Title.item.title -replace '[\\/:*?"<>|]', ' ' -replace '\s+', ' '
+            return "${showName} S${season}E${episode} ${itemTitle}"
+        }
+        elseif ($itemItemType -eq "MainMovie" -or $itemItemType -eq "episode") {
+            # Main movie feature or episode (item.type is "Movie" or "Episode")
+            $movieName = $mediaItem.title -replace '[\\/:*?"<>|]', ' ' -replace '\s+', ' '
+            $year = $mediaItem.year
+
+            # Add edition if specified (for multiple versions of main feature)
+            if ($Edition) {
+                $editionTag = "{edition-$Edition}"
+                return "${movieName} ($year) ${editionTag}"
+            }
+            else {
+                return "${movieName} ($year)"
+            }
+        }
+        else {
+            # Movie Extra: Descriptive Name-extra_type (Plex inline format)
+            # Keep spaces in descriptive name, only remove invalid filesystem chars
+            $itemTitle = $Title.item.title -replace '[\\/:*?"<>|]', ' ' -replace '\s+', ' '
+
+            # Map itemType to Plex extra type, use "other" as fallback
+            if ($itemItemType -and $extraTypeMap.ContainsKey($itemItemType)) {
+                $extraType = $extraTypeMap[$itemItemType]
+            }
+            else {
+                $extraType = "other"
+            }
+
+            return "${itemTitle}-${extraType}"
+        }
+    }
+    else {
+        # No specific mapping, use generic naming
+        $mediaName = $mediaItem.title -replace '[\\/:*?"<>|]', ' ' -replace '\s+', ' '
+
+        if ($isTV) {
+            return "${mediaName} Title $($TitleIndex.ToString('00'))"
+        }
+        else {
+            $year = $mediaItem.year
+            return "${mediaName} ($year) Title $($TitleIndex.ToString('00'))"
+        }
+    }
+}
+
+function Invoke-MakeMKVRip {
+    param(
+        [int]$DriveIndex,
+        [int]$TitleIndex,
+        [string]$OutputPath,
+        [string]$OutputFileName,
+        [string]$SourceFile = ""
+    )
+
+    if ($SourceFile) {
+        Write-Log "Ripping title $TitleIndex (source: $SourceFile) to: $OutputPath\$OutputFileName.mkv"
+    }
+    else {
+        Write-Log "Ripping title $TitleIndex to: $OutputPath\$OutputFileName.mkv"
+    }
+
+    $makemkvArgs = @(
+        "--minlength=$MinLength"
+        "--progress=-same"
+        "mkv"
+        "disc:$DriveIndex"
+        $TitleIndex
+        $OutputPath
+    )
+
+    & $MakeMKVPath $makemkvArgs
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "MakeMKV ripping failed for title $TitleIndex. Exit code: $LASTEXITCODE"
+    }
+
+    # MakeMKV creates files as title00.mkv, title01.mkv, etc.
+    # Add a retry loop to handle potential filesystem latency
+    $mkvFile = $null
+    for ($i = 1; $i -le 5; $i++) {
+        if (-not (Test-Path $OutputPath)) {
+            Write-Log "Output directory checked ($OutputPath) - DOES NOT EXIST!" -Level Error
+        }
+        
+        $mkvFile = Get-ChildItem -Path $OutputPath -Filter "*.mkv" -Force |
+        Sort-Object LastWriteTime -Descending |
+        Select-Object -First 1
+        
+        if ($mkvFile) { break }
+        
+        Write-Log "Output file not found yet. Waiting for filesystem (Attempt $i/5)..." -Level Debug
+        Start-Sleep -Seconds 2
+    }
+    
+    if ($mkvFile) {
+        # Check if the file is locked or zero bytes (sanity check)
+        if ($mkvFile.Length -eq 0) {
+            Write-Log "Found output file but it is 0 bytes." -Level Warning
+        }
+        $newPath = Join-Path $OutputPath "$OutputFileName.mkv"
+        if (Test-Path $newPath) {
+            Write-Log "File already exists: $newPath. Skipping rename." -Level Warning
+        }
+        else {
+            Rename-Item -Path $mkvFile.FullName -NewName "$OutputFileName.mkv" -Force
+            if (-not (Test-Path $newPath)) {
+                throw "Failed to rename file to $newPath"
+            }
+            Write-Log "Renamed to: $OutputFileName.mkv" -Level Info
+        }
+    }
+    else {
+        # Check if the expected file was created directly
+        $targetPath = Join-Path $OutputPath "$OutputFileName.mkv"
+        if (Test-Path $targetPath) {
+            Write-Log "Target file '$OutputFileName.mkv' already exists. Assuming MakeMKV output it there directly or previous run succeeded." -Level Warning
+            return
+        }
+
+        # Debugging: List files in the output directory
+        $files = Get-ChildItem -Path $OutputPath | Select-Object Name, Length, LastWriteTime | Out-String
+        throw "Rip apparently finished but no output file found in $OutputPath. MakeMKV exit code was 0.`nFiles in directory:`n$files"
+    }
+}
+
+function Export-TitleMapping {
+    param(
+        [string]$Path,
+        [object]$Mapping
+    )
+
+    Write-Log "Exporting title mapping to CSV" -Level Info
+
+    $csvPath = Join-Path $Path "title_mapping.csv"
+    
+    # Create CSV data
+    $csvData = @()
+    foreach ($title in $Mapping.Titles) {
+        $csvData += [PSCustomObject]@{
+            TitleIndex     = $title.Index
+            SourceFile     = $title.SourceFile
+            OutputFileName = "$($title.FileName).mkv"
+        }
+    }
+
+    # Export to CSV
+    $csvData | Export-Csv -Path $csvPath -NoTypeInformation -Encoding UTF8
+
+    Write-Log "Title mapping CSV saved to: $csvPath" -Level Info
+}
+
+function Show-ReleaseDebugInfo {
+    param([object]$Release)
+
+    if (-not $Release) { return }
+
+    Write-Host ""
+    Write-Host "--- DiscDB API Release Debug Info ---" -ForegroundColor Magenta
+    Write-Host "Title: $($Release.fullTitle)" -ForegroundColor Magenta
+    Write-Host "ASIN:  $($Release.asin)" -ForegroundColor Magenta
+    
+    if ($Release.discs) {
+        foreach ($d in $Release.discs) {
+            Write-Host "  Disc Index: $($d.index)" -ForegroundColor Yellow
+            if ($d.titles) {
+
+                foreach ($t in $d.titles) {
+                    if ($t.hasItem) {
+                        $typeStr = if ($t.itemType) { $t.itemType } else { "Unknown" }
+                        if ($t.item -and $t.item.type) { $typeStr += " ($($t.item.type))" }
+                        
+                        Write-Host "    Title Index: $($t.index)" -ForegroundColor Cyan
+                        Write-Host "      Source File: $(if ($t.sourceFile) { $t.sourceFile } else { 'N/A' })" -ForegroundColor Gray
+                        Write-Host "      Description: $(if ($t.description) { $t.description } else { $t.comment })" -ForegroundColor Gray
+                        Write-Host "      Type:        $typeStr" -ForegroundColor Gray
+                        Write-Host "      Size:        $($t.displaySize)" -ForegroundColor Gray
+                    }
+                }
+            }
+            else {
+                Write-Host "    (No titles mapped)" -ForegroundColor DarkGray
+            }
+        }
+    }
+    Write-Host "-------------------------------------" -ForegroundColor Magenta
+    Write-Host ""
+}
+
+
+function Get-ReleaseInfo {
+    param(
+        [string]$UPC,
+        [string]$ASIN,
+        [object]$DiscInfo,
+        [string]$DriveIndex
+    )
+
+    Write-Log "Looking up release information..." -Level Info
+
+    # 1. Try to find release by content hash (most reliable)
+    if ($DiscInfo.ContentHash) {
+        Write-Log "Attempting lookup by content hash..." -Level Info
+        $releaseData = Get-ReleaseByContentHash -ContentHash $DiscInfo.ContentHash
+        if ($releaseData) { 
+            Show-ReleaseDebugInfo -Release $releaseData.Release
+            return $releaseData 
+        }
+    }
+
+    # 2. Try UPC/ASIN lookup
+    Write-Log "Content hash lookup failed or no hash available, trying UPC lookup..." -Level Info
+    
+    # Try DiscDB by UPC
+    $upcQuery = @"
+query GetReleaseByUPC {
+  mediaItems(first: 1, where: { releases: { some: { upc: { eq: "$UPC" } } } }) {
+    nodes {
+      releases(where: { upc: { eq: "$UPC" } }) {
+        asin
+      }
+    }
+  }
+}
+"@
+    try {
+        $upcResult = Invoke-GraphQLQuery -Query $upcQuery
+        if ($upcResult.data.mediaItems.nodes.Count -gt 0) {
+            $release = $upcResult.data.mediaItems.nodes[0].releases[0]
+            if ($release.asin) {
+                Write-Log "Found ASIN from DiscDB: $($release.asin)" -Level Info
+                $releaseData = Get-ReleaseFromDiscDB -ASIN $release.asin
+                if ($releaseData) {
+                    Show-ReleaseDebugInfo -Release $releaseData.Release
+                    return $releaseData
+                }
+            }
+        }
+    }
+    catch {
+        Write-Log "DiscDB lookup failed: $_" -Level Warning
+    }
+
+    # 3. Try Amazon Metadata
+    $amazonMeta = Get-AmazonMetadata -UPC $UPC
+    if ($amazonMeta) {
+        Write-Log "Using Amazon Metadata" -Level Info
+        
+        # Try lookup in DiscDB with the ASIN found from Amazon
+        try {
+            $releaseData = Get-ReleaseFromDiscDB -ASIN $amazonMeta.ASIN
+            if ($releaseData) {
+                Write-Log "Found match in DiscDB using Amazon ASIN!" -Level Info
+                # Attach Amazon image if DiscDB one is missing (optional, but good to have)
+                $releaseData.ImageUrl = $amazonMeta.ImageUrl
+                Show-ReleaseDebugInfo -Release $releaseData.Release
+                return $releaseData
+            }
+        }
+        catch {
+            Write-Log "No match in DiscDB for Amazon ASIN." -Level Info
+        }
+
+        # Construct manual release data from Amazon
+        $format = $amazonMeta.Format
+        
+        # Fallback: Check disc structure if format is unknown
+        if ($format -eq "Unknown Format") {
+            try {
+                $allDrives = @(Get-WmiObject Win32_CDROMDrive | Where-Object { $null -ne $_.Drive } | Sort-Object Drive)
+                if ($DriveIndex -lt $allDrives.Count) {
+                    $driveLetter = $allDrives[$DriveIndex].Drive
+                    if (Test-Path (Join-Path $driveLetter "BDMV")) { $format = "Blu-ray" }
+                    elseif (Test-Path (Join-Path $driveLetter "VIDEO_TS")) { $format = "DVD" }
+                }
+            }
+            catch {
+                Write-Log "Failed to detect disc structure for format fallback: $_" -Level Warning
+            }
+        }
+
+        $releaseTitle = if ($format -ne "Unknown Format") {
+            $simpleFormat = switch -Regex ($format) {
+                '4K|UHD' { '4k' }
+                'Blu-ray' { 'blu-ray' }
+                'DVD' { 'dvd' }
+                Default { 'unknown' }
+            }
+            "$($amazonMeta.Year)-$simpleFormat"
+        }
+        else {
+            "$($amazonMeta.Title)"
+        }
+
+        return @{
+            MediaItem = @{
+                title = $amazonMeta.Title
+                year  = $amazonMeta.Year
+                type  = "Movie"
+            }
+            Release   = @{
+                fullTitle   = $releaseTitle
+                asin        = $amazonMeta.ASIN
+                upc         = $UPC
+                releaseDate = $amazonMeta.ReleaseDate
+                discs       = @()
+            }
+            ImageUrl  = $amazonMeta.ImageUrl
+        }
+    }
+
+    # 4. Fallback to Disc Label
+    Write-Log "Amazon lookup failed. Fallback to Disc Label." -Level Warning
+    if ($DiscInfo.Name) {
+        return @{
+            MediaItem = @{
+                title = $DiscInfo.Name
+                year  = (Get-Date).Year
+                type  = "Movie"
+            }
+            Release   = @{
+                fullTitle = $DiscInfo.Name + " (Label)"
+                asin      = "LABEL-$($DiscInfo.Name)"
+                discs     = @()
+            }
+        }
+    }
+    
+    Write-Log "No Disc Label found. Cannot determine media name." -Level Error
+    return $null
+}
+
+function Get-DiscTitleMapping {
+    param(
+        [object]$DiscInfo,
+        [object]$ReleaseData,
+        [int]$DiscIndex
+    )
+
+    if (-not $ReleaseData -or -not $ReleaseData.Release.discs) {
+        return @{
+            Source = "Generic"
+            Titles = $DiscInfo.Titles | ForEach-Object {
+                @{
+                    Index      = $_.Index
+                    FileName   = "Title_$($_.Index.ToString('00'))"
+                    Size       = $_.Size
+                    Duration   = $_.Duration
+                    SourceFile = $_.SourceFile
+                }
+            }
+        }
+    }
+
+    # Find matching disc in DiscDB
+    $discDBDisc = $null
+    if ($DiscInfo.ContentHash) {
+        $discDBDisc = $ReleaseData.Release.discs | Where-Object { $_.contentHash -eq $DiscInfo.ContentHash } | Select-Object -First 1
+    }
+    if (-not $discDBDisc) {
+        $discDBDisc = $ReleaseData.Release.discs | Where-Object { $_.index -eq $DiscIndex } | Select-Object -First 1
+    }
+
+    if (-not $discDBDisc -or -not $discDBDisc.titles) {
+        return @{
+            Source           = "Generic"
+            Titles           = $DiscInfo.Titles | ForEach-Object {
+                @{
+                    Index      = $_.Index
+                    FileName   = "Title_$($_.Index.ToString('00'))"
+                    Size       = $_.Size
+                    Duration   = $_.Duration
+                    SourceFile = $_.SourceFile
+                }
+            }
+            MatchedDiscIndex = $DiscIndex # No change
+        }
+    }
+
+    Write-Log "Matched disc in DiscDB! Disc index: $($discDBDisc.index)" -Level Info
+
+
+
+    # Identify main features from DiscDB first for edition logic
+    $dbMainFeatures = $discDBDisc.titles | Where-Object { $_.hasItem -and $_.itemType -eq "MainMovie" }
+    $hasMultipleEditions = $dbMainFeatures.Count -gt 1
+    
+    # Build mapping
+    $mappedTitles = @()
+    
+    # Iterate over DiscDB titles that have content
+    $targetDbTitles = $discDBDisc.titles | Where-Object { $_.hasItem } | Sort-Object index
+    
+    foreach ($dbTitle in $targetDbTitles) {
+        $localTitle = $null
+        
+        # 1. Try to find local title by SourceFile match
+        if ($dbTitle.sourceFile) {
+            $dbSrc = $dbTitle.sourceFile.Trim()
+            $dbSrcLeaf = Split-Path -Leaf $dbSrc
+            
+            Write-Log "Looking for local match for DiscDB Title $($dbTitle.index) Source='$dbSrc'" -Level Debug
+            
+            $localTitle = $DiscInfo.Titles | Where-Object {
+                if (-not $_.SourceFile) { return $false }
+                
+                $tSrc = $_.SourceFile.Trim()
+                $tSrcLeaf = Split-Path -Leaf $tSrc
+                
+                return ($tSrc -eq $dbSrc) -or ($tSrcLeaf -eq $dbSrcLeaf)
+            } | Select-Object -First 1
+            
+            if ($localTitle) {
+                Write-Log "  MATCH FOUND: DiscDB Title $($dbTitle.index) matches Local Title $($localTitle.Index) ('$dbSrc')" -Level Debug
+            }
+        }
+        
+        # 2. Fallback to Index if no source file match (or no source file in DB)
+        if (-not $localTitle) {
+            $candidateLocal = $DiscInfo.Titles | Where-Object { $_.Index -eq $dbTitle.index } | Select-Object -First 1
+            
+            if ($candidateLocal) {
+                # Strict check: If DB has source match, local MUST match it. 
+                # If we are here, it means Priority 1 fail. So if DB has a source match, we failed to find it.
+                # BUT, wait. If DB has source file "00001.mpls", and local title 0 is "00217.mpls".
+                # Priority 1: Search local for "00001.mpls". If found (Title 42), $localTitle is Title 42.
+                # If NOT found (e.g. rip failed for that title?), $localTitle is null.
+                # Then we come to index match. Index 0.
+                # "00001.mpls" (DB) != "00217.mpls" (Local). 
+                
+                $isMatch = $true
+                if ($dbTitle.sourceFile -and $candidateLocal.SourceFile) {
+                    $dbSrc = $dbTitle.sourceFile.Trim()
+                    $dbSrcLeaf = Split-Path -Leaf $dbSrc
+                    $localSrc = $candidateLocal.SourceFile.Trim()
+                    $localSrcLeaf = Split-Path -Leaf $localSrc
+
+                    if ($dbSrc -ne $localSrc -and $dbSrcLeaf -ne $localSrcLeaf) {
+                        $isMatch = $false
+                        Write-Log "  Mismatch: DiscDB Title $($dbTitle.index) matched Local Index, but SourceFile differs (DB: $dbSrc, Local: $localSrc). Ignoring." -Level Info
+                    }
+                }
+                
+                if ($isMatch) {
+                    $localTitle = $candidateLocal
+                    Write-Log "  Match by Index: DiscDB Title $($dbTitle.index) -> Local Title $($localTitle.Index)" -Level Info
+                }
+            }
+        }
+        
+        if ($localTitle) {
+            $edition = ""
+            if ($hasMultipleEditions -and -not $dbTitle.itemType) {
+                if ($dbTitle.description) { $edition = $dbTitle.description }
+                elseif ($dbTitle.comment) { $edition = $dbTitle.comment }
+                else {
+                    # Fallback edition naming? 
+                    # Only if we really can't discriminate. 
+                    # But since we are iterating DB objects, we might just assume uniqueness or reuse DB ID.
+                    $edition = "Edition_DB$($dbTitle.id)"
+                }
+                $edition = $edition -replace '[\\/:*?"<>|]', '_' -replace '\s', '_'
+            }
+            
+            $fileName = Get-OutputFileName -Release $ReleaseData -Title $dbTitle -TitleIndex $localTitle.Index -Edition $edition
+            Write-Log "  Mapped: DiscDB '$($dbTitle.item.title)' ($($dbTitle.sourceFile)) -> Local Title $($localTitle.Index) -> $fileName" -Level Debug
+            
+            $mappedTitles += @{
+                Index       = $localTitle.Index
+                FileName    = $fileName
+                Size        = $localTitle.Size
+                Duration    = $localTitle.Duration
+                SourceFile  = $localTitle.SourceFile
+                DiscDBTitle = $dbTitle
+            }
+        }
+        else {
+            Write-Log "  No local match found for DiscDB Title $($dbTitle.index) ($($dbTitle.item.title))." -Level Warning
+        }
+    }
+    
+    return @{
+        Source           = "DiscDB"
+        Titles           = $mappedTitles
+        MatchedDiscIndex = $discDBDisc.index
+    }
+}
+
+
+# ============================================================================
+# Main Script
+# ============================================================================
+
+function Invoke-DiscRip {
+    param(
+        [string]$UPC,
+        [int]$DriveIndex,
+        [string]$OutputPath,
+        [int]$DiscNumber = 1,
+        [object]$ReleaseData = $null,
+        [string]$ASIN = $null
+    )
+
+    # 0. Ensure Absolute Path
+    # Resolve relative paths (like .\Output) to absolute paths to prevent issues with makemkvcon or file checks
+    $OutputPath = Resolve-Path -Path $OutputPath -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Path
+    if (-not $OutputPath) {
+        # If path doesn't exist yet, try to resolve parent... or just expand it manually if possible
+        # Simple approach: if relative, join with CWD
+        if (-not [System.IO.Path]::IsPathRooted($OutputPath)) {
+            $OutputPath = Join-Path (Get-Location).Path $OutputPath
+        }
+    }
+
+    # 1. Content Hash
+    $contentHash = Get-DiscContentHash -DriveIndex $DriveIndex
+    if ($contentHash) { Write-Log "Content Hash: $contentHash" -Level Info }
+    else { Write-Log "Could not calculate content hash" -Level Warning }
+
+    # 2. Disc Info (MakeMKV)
+    $makemkvOutput = Get-MakeMKVDiscInfo -DriveIndex $DriveIndex
+    $discInfo = Parse-MakeMKVOutput -Output $makemkvOutput
+    $discInfo.ContentHash = $contentHash
+
+    Write-Log "Disc Name: $($discInfo.Name)" -Level Info
+    Write-Log "Found $($discInfo.Titles.Count) titles on disc (where minimum length > $MinLength seconds)" -Level Info
+
+    if ($discInfo.Titles.Count -eq 0 -and $discInfo.Errors.Count -gt 0) {
+        Write-Log "MakeMKV returned 0 titles but reported errors. This is likely due to hardware issues, AACS revocation, or dirty disc." -Level Warning
+        Write-Log "Top Errors:" -Level Warning
+        $discInfo.Errors | Select-Object -First 5 | ForEach-Object { Write-Log "  $_" -Level Warning }
+    }
+
+    # 3. Release Info
+    if (-not $ReleaseData) {
+        $ReleaseData = Get-ReleaseInfo -UPC $UPC -ASIN $ASIN -DiscInfo $discInfo -DriveIndex $DriveIndex
+        if ($ReleaseData) {
+            $ASIN = $ReleaseData.Release.asin
+            if (-not $ASIN) { $ASIN = $ReleaseData.Release.asin } # Ensure ASIN is set
+        }
+    }
+    else {
+        Write-Log "Using cached release information" -Level Info
+        if (-not $ASIN) { $ASIN = $ReleaseData.Release.asin }
+    }
+
+    if (-not $ReleaseData) {
+        throw "Could not determine media information (DiscDB, Amazon, and Label fallback failed)."
+    }
+
+    # 4. Map Titles & Output Directory
+    $currentDiscIndex = $DiscNumber - 1
+    
+    # Get Mapping (this might update the disc index if matched by hash/content)
+    $mapping = Get-DiscTitleMapping -DiscInfo $discInfo -ReleaseData $ReleaseData -DiscIndex $currentDiscIndex
+    
+    if ($mapping.Source -eq "DiscDB" -and $null -ne $mapping.MatchedDiscIndex) {
+        $currentDiscIndex = $mapping.MatchedDiscIndex
+    }
+
+    # Create Output Directory
+    $mediaTitle = $ReleaseData.MediaItem.title
+    $mediaYear = $ReleaseData.MediaItem.year
+    $mediaName = "$mediaTitle ($mediaYear)" -replace '[\\/:*?"<>|]', '_'
+    $releaseTitle = $ReleaseData.Release.fullTitle -replace '[\\/:*?"<>|]', '_'
+    
+    $outputDir = New-OutputDirectory -BasePath $OutputPath -MediaName $mediaName -ReleaseName $releaseTitle -DiscIndex $currentDiscIndex
+    Write-Log "Output directory: $outputDir" -Level Info
+
+    # Download Image
+    $finalImagePath = $null
+    if ($ReleaseData.ImageUrl) {
+        $imagePath = Join-Path (Join-Path $OutputPath $mediaName) "front.jpg"
+        if (-not (Test-Path $imagePath)) {
+            try {
+                Invoke-WebRequest -Uri $ReleaseData.ImageUrl -OutFile $imagePath -UserAgent "Mozilla/5.0"
+                $finalImagePath = $imagePath
+            }
+            catch { Write-Log "Failed to download cover image: $_" -Level Warning }
+        }
+        else { $finalImagePath = $imagePath }
+    }
+
+    # Save Summary
+    Save-DiscSummary -Path $outputDir -MakeMKVOutput $makemkvOutput -ParsedInfo $discInfo
+
+    # 5. Execute Rip
+    $titlesToRip = $mapping.Titles
+    
+    if (-not $titlesToRip -or $titlesToRip.Count -eq 0) {
+        Write-Log "No titles mapped to rip." -Level Warning
+    }
+    else {
+        if ($mapping.Source -eq "DiscDB") { Write-Log "Using DiscDB metadata mapping" -Level Info }
+        else { Write-Log "Using Generic naming (No DiscDB match)" -Level Warning }
+        
+        Write-Log "Will rip $($titlesToRip.Count) titles (where minimum length > $MinLength seconds)" -Level Info
+
+        if ($MetadataOnly) {
+            Write-Log "METADATA ONLY MODE: Skipping ripping" -Level Warning
+        }
+        else {
+            # Check Disk Space
+            $totalSize = ($titlesToRip | Measure-Object -Property Size -Sum).Sum
+            if (-not (Test-DiskSpace -Path $outputDir -RequiredBytes $totalSize)) {
+                throw "Insufficient disk space on target drive. Required: $([math]::Round($totalSize / 1GB, 2)) GB (+5% buffer)."
+            }
+
+            foreach ($t in $titlesToRip) {
+                Invoke-MakeMKVRip -DriveIndex $DriveIndex -TitleIndex $t.Index -OutputPath $outputDir -OutputFileName $t.FileName -SourceFile $t.SourceFile
+            }
+
+            # Export title mapping to CSV
+            Export-TitleMapping -Path $outputDir -Mapping $mapping
+        }
+    }
+
+    if ($MetadataOnly) { Write-Log "Metadata generation completed!" -Level Info }
+    else { Write-Log "Disc ripping completed!" -Level Info }
+
+    return @{
+        Success         = $true
+        DiscIndex       = $currentDiscIndex
+        ContentHash     = $contentHash
+        TitlesProcessed = $titlesToRip.Count
+        ReleaseData     = $ReleaseData
+        ASIN            = $ASIN
+        ImagePath       = $finalImagePath
+    }
+}
+
+# ============================================================================
+# Main Execution Loop
+# ============================================================================
+
+try {
+    Write-Log "Starting disc ripper for UPC: $UPC" -Level Info
+    if ($MetadataOnly) {
+        Write-Log "METADATA ONLY MODE: Only generating disc metadata files, no ripping" -Level Warning
+    }
+    Write-Log "Output path: $OutputPath" -Level Info
+    Write-Host ""
+
+    # First, lookup release information once (shared across all discs)
+    $releaseData = $null
+    $asin = $null
+
+    $processedDiscs = @()
+    $discNumber = 1
+    $continueProcessing = $true
+
+    while ($continueProcessing) {
+        Write-Host ""
+        Write-Host "============================================================" -ForegroundColor Cyan
+        Write-Host "  Processing Disc #$discNumber" -ForegroundColor Cyan
+        Write-Host "============================================================" -ForegroundColor Cyan
+        Write-Host ""
+
+        try {
+            # Process the current disc
+            $result = Invoke-DiscRip -UPC $UPC -DriveIndex $DriveIndex -OutputPath $OutputPath -DiscNumber $discNumber -ReleaseData $releaseData -ASIN $asin
+
+            if ($result.Success) {
+                $processedDiscs += @{
+                    Number          = $discNumber
+                    DiscIndex       = $result.DiscIndex
+                    ContentHash     = $result.ContentHash
+                    TitlesProcessed = $result.TitlesProcessed
+                    ReleaseData     = $result.ReleaseData
+                    ImagePath       = $result.ImagePath
+                }
+
+                # Cache release data for subsequent discs
+                if (-not $releaseData -and $result.ReleaseData) {
+                    $releaseData = $result.ReleaseData
+                    $asin = $result.ASIN
+                    Write-Log "Cached release information for subsequent discs" -Level Info
+                }
+
+                # Eject the disc on completion
+                if ($Eject) {
+                    Eject-Disc -DriveIndex $DriveIndex
+                }
+            }
+
+            # Ask if there are more discs
+            Write-Host ""
+            Write-Host "============================================================" -ForegroundColor Green
+            Write-Host "  Disc #$discNumber completed!" -ForegroundColor Green
+            Write-Host "============================================================" -ForegroundColor Green
+            Write-Host ""
+            Write-Host "Do you have another disc from this release to rip?" -ForegroundColor Yellow
+            Write-Host "  [Y] Yes - Insert the next disc and press Y" -ForegroundColor White
+            Write-Host "  [N] No  - Complete and exit" -ForegroundColor White
+            Write-Host ""
+
+            $response = Read-Host "Continue with another disc? (Y/N)"
+
+            if ($response -match '^[Yy]') {
+                Write-Host ""
+                Write-Host "Please insert the next disc and press Enter when ready..." -ForegroundColor Yellow
+                Read-Host "Press Enter to continue"
+                $discNumber++
+                $continueProcessing = $true
+            }
+            else {
+                $continueProcessing = $false
+            }
+        }
+        catch {
+            Write-Log "Error processing disc #$discNumber : $_" -Level Error
+            Write-Host ""
+            Write-Host "An error occurred. Would you like to retry this disc or skip it?" -ForegroundColor Red
+            Write-Host "  [R] Retry this disc" -ForegroundColor White
+            Write-Host "  [S] Skip and continue to next disc" -ForegroundColor White
+            Write-Host "  [Q] Quit" -ForegroundColor White
+            Write-Host ""
+
+            $errorResponse = Read-Host "Choose an option (R/S/Q)"
+
+            if ($errorResponse -match '^[Rr]') {
+                Write-Host "Retrying disc #$discNumber..." -ForegroundColor Yellow
+                continue
+            }
+            elseif ($errorResponse -match '^[Ss]') {
+                Write-Log "Skipping disc #$discNumber" -Level Warning
+                $discNumber++
+
+                Write-Host ""
+                Write-Host "Insert the next disc and press Enter when ready..." -ForegroundColor Yellow
+                Read-Host "Press Enter to continue"
+                continue
+            }
+            else {
+                $continueProcessing = $false
+            }
+        }
+    }
+
+    # Summary
+    Write-Host ""
+    Write-Host "============================================================" -ForegroundColor Green
+    Write-Host "  ALL DISCS COMPLETED!" -ForegroundColor Green
+    Write-Host "============================================================" -ForegroundColor Green
+    Write-Host ""
+    Write-Host "Summary:" -ForegroundColor Cyan
+    Write-Host "  Total discs processed: $($processedDiscs.Count)" -ForegroundColor White
+
+    foreach ($disc in $processedDiscs) {
+        Write-Host ""
+        Write-Host "  Disc #$($disc.Number):" -ForegroundColor Yellow
+        Write-Host "    Disc Index: $($disc.DiscIndex)" -ForegroundColor White
+        Write-Host "    Content Hash: $($disc.ContentHash)" -ForegroundColor White
+        Write-Host "    Titles Processed: $($disc.TitlesProcessed)" -ForegroundColor White
+
+        # If not found in DiscDB (no ID in MediaItem), output additional details
+        if (-not $disc.ReleaseData.MediaItem.id) {
+            Write-Host ""
+            Write-Host "    Release NOT found in DiscDB. Details:" -ForegroundColor Magenta
+            Write-Host "      ASIN:         $($disc.ReleaseData.Release.asin)" -ForegroundColor White
+            Write-Host "      UPC:          $($disc.ReleaseData.Release.upc)" -ForegroundColor White
+            
+            if ($disc.ReleaseData.Release.releaseDate) {
+                Write-Host "      Release Date: $($disc.ReleaseData.Release.releaseDate.ToString('yyyy-MM-dd'))" -ForegroundColor White
+            }
+            
+            Write-Host "      Title:        $($disc.ReleaseData.Release.fullTitle)" -ForegroundColor White
+            
+            if ($disc.ImagePath) {
+                Write-Host "      Image Path:   $($disc.ImagePath)" -ForegroundColor White
+            }
+        }
+    }
+
+    Write-Host ""
+    Write-Log "All operations completed successfully!" -Level Info
+}
+catch {
+    Write-Log "Fatal error: $_" -Level Error
+    Write-Log $_.ScriptStackTrace -Level Error
+    exit 1
+}
