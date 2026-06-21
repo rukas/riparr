@@ -1118,6 +1118,28 @@ query GetReleaseByUPC {
     return $null
 }
 
+function Get-DurationSeconds {
+    param([string]$Duration)
+
+    if ([string]::IsNullOrWhiteSpace($Duration)) { return $null }
+    $d = $Duration.Trim()
+
+    # Plain seconds (e.g. "5430")
+    if ($d -match '^\d+$') { return [int]$d }
+
+    # H:MM:SS or HH:MM:SS(.fff)
+    if ($d -match '^(\d+):(\d{1,2}):(\d{1,2})(?:\.\d+)?$') {
+        return ([int]$matches[1] * 3600) + ([int]$matches[2] * 60) + [int]$matches[3]
+    }
+
+    # MM:SS
+    if ($d -match '^(\d{1,2}):(\d{1,2})(?:\.\d+)?$') {
+        return ([int]$matches[1] * 60) + [int]$matches[2]
+    }
+
+    return $null
+}
+
 function Get-DiscTitleMapping {
     param(
         [object]$DiscInfo,
@@ -1175,84 +1197,136 @@ function Get-DiscTitleMapping {
     
     # Build mapping
     $mappedTitles = @()
-    
+
     # Iterate over DiscDB titles that have content
     $targetDbTitles = $discDBDisc.titles | Where-Object { $_.hasItem } | Sort-Object index
-    
-    foreach ($dbTitle in $targetDbTitles) {
-        $localTitle = $null
-        
-        # 1. Try to find local title by SourceFile match
-        if ($dbTitle.sourceFile) {
-            $dbSrc = $dbTitle.sourceFile.Trim()
+
+    # Track which local title indices have been claimed so we don't assign one twice.
+    $claimedLocalIndices = New-Object System.Collections.Generic.HashSet[int]
+
+    # Tiered matcher: SourceFile -> SegmentMap -> Duration (tight) -> Index (with source-file sanity check).
+    # Returns the local title object (and the tier name used) or $null.
+    function Find-LocalTitleMatch {
+        param($DbTitle, $LocalTitles, $Claimed, [int]$DurationToleranceSec)
+
+        $available = $LocalTitles | Where-Object { -not $Claimed.Contains([int]$_.Index) }
+
+        # Tier 1: SourceFile (full path or leaf name)
+        if ($DbTitle.sourceFile) {
+            $dbSrc = $DbTitle.sourceFile.Trim()
             $dbSrcLeaf = Split-Path -Leaf $dbSrc
-            
-            Write-Log "Looking for local match for DiscDB Title $($dbTitle.index) Source='$dbSrc'" -Level Debug
-            
-            $localTitle = $DiscInfo.Titles | Where-Object {
+            $hit = $available | Where-Object {
                 if (-not $_.SourceFile) { return $false }
-                
                 $tSrc = $_.SourceFile.Trim()
                 $tSrcLeaf = Split-Path -Leaf $tSrc
-                
-                return ($tSrc -eq $dbSrc) -or ($tSrcLeaf -eq $dbSrcLeaf)
+                ($tSrc -eq $dbSrc) -or ($tSrcLeaf -eq $dbSrcLeaf)
             } | Select-Object -First 1
-            
-            if ($localTitle) {
-                Write-Log "  MATCH FOUND: DiscDB Title $($dbTitle.index) matches Local Title $($localTitle.Index) ('$dbSrc')" -Level Debug
-            }
+            if ($hit) { return @{ Title = $hit; Tier = "SourceFile" } }
         }
-        
-        # 2. Fallback to Index if no source file match (or no source file in DB)
-        if (-not $localTitle) {
-            $candidateLocal = $DiscInfo.Titles | Where-Object { $_.Index -eq $dbTitle.index } | Select-Object -First 1
-            
-            if ($candidateLocal) {
-                # Strict check: If DB has source match, local MUST match it. 
-                # If we are here, it means Priority 1 fail. So if DB has a source match, we failed to find it.
-                # BUT, wait. If DB has source file "00001.mpls", and local title 0 is "00217.mpls".
-                # Priority 1: Search local for "00001.mpls". If found (Title 42), $localTitle is Title 42.
-                # If NOT found (e.g. rip failed for that title?), $localTitle is null.
-                # Then we come to index match. Index 0.
-                # "00001.mpls" (DB) != "00217.mpls" (Local). 
-                
-                $isMatch = $true
-                if ($dbTitle.sourceFile -and $candidateLocal.SourceFile) {
-                    $dbSrc = $dbTitle.sourceFile.Trim()
-                    $dbSrcLeaf = Split-Path -Leaf $dbSrc
-                    $localSrc = $candidateLocal.SourceFile.Trim()
-                    $localSrcLeaf = Split-Path -Leaf $localSrc
 
-                    if ($dbSrc -ne $localSrc -and $dbSrcLeaf -ne $localSrcLeaf) {
-                        $isMatch = $false
-                        Write-Log "  Mismatch: DiscDB Title $($dbTitle.index) matched Local Index, but SourceFile differs (DB: $dbSrc, Local: $localSrc). Ignoring." -Level Info
-                    }
-                }
-                
-                if ($isMatch) {
-                    $localTitle = $candidateLocal
-                    Write-Log "  Match by Index: DiscDB Title $($dbTitle.index) -> Local Title $($localTitle.Index)" -Level Info
+        # Tier 2: SegmentMap (exact). Robust against re-presses that renumber playlists.
+        if ($DbTitle.segmentMap) {
+            $dbSeg = $DbTitle.segmentMap.Trim()
+            $hit = $available | Where-Object {
+                $_.SegmentMap -and $_.SegmentMap.Trim() -eq $dbSeg
+            } | Select-Object -First 1
+            if ($hit) { return @{ Title = $hit; Tier = "SegmentMap" } }
+        }
+
+        # Tier 3: Duration within tolerance. Pick the closest match.
+        $dbDur = Get-DurationSeconds $DbTitle.duration
+        if ($null -ne $dbDur) {
+            $best = $null
+            $bestDelta = [int]::MaxValue
+            foreach ($lt in $available) {
+                $ltDur = Get-DurationSeconds $lt.Duration
+                if ($null -eq $ltDur) { continue }
+                $delta = [Math]::Abs($ltDur - $dbDur)
+                if ($delta -le $DurationToleranceSec -and $delta -lt $bestDelta) {
+                    $best = $lt
+                    $bestDelta = $delta
                 }
             }
+            if ($best) { return @{ Title = $best; Tier = "Duration (delta ${bestDelta}s)" } }
         }
-        
-        if ($localTitle) {
+
+        # Tier 4: Index, but reject if DB and local both have SourceFile and they disagree.
+        $candidate = $available | Where-Object { $_.Index -eq $DbTitle.index } | Select-Object -First 1
+        if ($candidate) {
+            if ($DbTitle.sourceFile -and $candidate.SourceFile) {
+                $dbSrc = $DbTitle.sourceFile.Trim()
+                $dbSrcLeaf = Split-Path -Leaf $dbSrc
+                $localSrc = $candidate.SourceFile.Trim()
+                $localSrcLeaf = Split-Path -Leaf $localSrc
+                if ($dbSrc -ne $localSrc -and $dbSrcLeaf -ne $localSrcLeaf) {
+                    return $null
+                }
+            }
+            return @{ Title = $candidate; Tier = "Index" }
+        }
+
+        return $null
+    }
+
+    # Pass 1: strict matching (2s duration tolerance).
+    $unmatchedDbTitles = @()
+    foreach ($dbTitle in $targetDbTitles) {
+        $match = Find-LocalTitleMatch -DbTitle $dbTitle -LocalTitles $DiscInfo.Titles -Claimed $claimedLocalIndices -DurationToleranceSec 2
+        if ($match) {
+            $claimedLocalIndices.Add([int]$match.Title.Index) | Out-Null
+            Write-Log "  Matched DiscDB Title $($dbTitle.index) -> Local Title $($match.Title.Index) via $($match.Tier)" -Level Info
+            $localTitle = $match.Title
+        }
+        else {
+            $unmatchedDbTitles += $dbTitle
+            continue
+        }
+
+        $edition = ""
+        if ($hasMultipleEditions -and -not $dbTitle.itemType) {
+            if ($dbTitle.description) { $edition = $dbTitle.description }
+            elseif ($dbTitle.comment) { $edition = $dbTitle.comment }
+            else { $edition = "Edition_DB$($dbTitle.id)" }
+            $edition = $edition -replace '[\\/:*?"<>|]', '_' -replace '\s', '_'
+        }
+
+        $fileName = Get-OutputFileName -Release $ReleaseData -Title $dbTitle -TitleIndex $localTitle.Index -Edition $edition
+        Write-Log "  Mapped: DiscDB '$($dbTitle.item.title)' ($($dbTitle.sourceFile)) -> Local Title $($localTitle.Index) -> $fileName" -Level Debug
+
+        $mappedTitles += @{
+            Index       = $localTitle.Index
+            FileName    = $fileName
+            Size        = $localTitle.Size
+            Duration    = $localTitle.Duration
+            SourceFile  = $localTitle.SourceFile
+            DiscDBTitle = $dbTitle
+        }
+    }
+
+    # Pass 2: try to resolve orphaned DiscDB titles against unclaimed local titles
+    # using a wider duration tolerance. Catches re-presses where playlist names,
+    # segment maps, and indices have all shifted but runtimes survived.
+    if ($unmatchedDbTitles.Count -gt 0) {
+        Write-Log "Re-attempting $($unmatchedDbTitles.Count) unmatched DiscDB titles with relaxed tolerance." -Level Info
+        foreach ($dbTitle in $unmatchedDbTitles) {
+            $match = Find-LocalTitleMatch -DbTitle $dbTitle -LocalTitles $DiscInfo.Titles -Claimed $claimedLocalIndices -DurationToleranceSec 5
+            if (-not $match) {
+                Write-Log "  No local match for DiscDB Title $($dbTitle.index) ($($dbTitle.item.title))." -Level Warning
+                continue
+            }
+            $claimedLocalIndices.Add([int]$match.Title.Index) | Out-Null
+            Write-Log "  Matched (relaxed) DiscDB Title $($dbTitle.index) -> Local Title $($match.Title.Index) via $($match.Tier)" -Level Info
+            $localTitle = $match.Title
+
             $edition = ""
             if ($hasMultipleEditions -and -not $dbTitle.itemType) {
                 if ($dbTitle.description) { $edition = $dbTitle.description }
                 elseif ($dbTitle.comment) { $edition = $dbTitle.comment }
-                else {
-                    # Fallback edition naming? 
-                    # Only if we really can't discriminate. 
-                    # But since we are iterating DB objects, we might just assume uniqueness or reuse DB ID.
-                    $edition = "Edition_DB$($dbTitle.id)"
-                }
+                else { $edition = "Edition_DB$($dbTitle.id)" }
                 $edition = $edition -replace '[\\/:*?"<>|]', '_' -replace '\s', '_'
             }
-            
+
             $fileName = Get-OutputFileName -Release $ReleaseData -Title $dbTitle -TitleIndex $localTitle.Index -Edition $edition
-            Write-Log "  Mapped: DiscDB '$($dbTitle.item.title)' ($($dbTitle.sourceFile)) -> Local Title $($localTitle.Index) -> $fileName" -Level Debug
-            
             $mappedTitles += @{
                 Index       = $localTitle.Index
                 FileName    = $fileName
@@ -1261,9 +1335,6 @@ function Get-DiscTitleMapping {
                 SourceFile  = $localTitle.SourceFile
                 DiscDBTitle = $dbTitle
             }
-        }
-        else {
-            Write-Log "  No local match found for DiscDB Title $($dbTitle.index) ($($dbTitle.item.title))." -Level Warning
         }
     }
     
