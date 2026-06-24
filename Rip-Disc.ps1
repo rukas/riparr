@@ -824,6 +824,28 @@ function Get-OutputFileName {
     }
 }
 
+function Wait-FileUnlock {
+    # Poll until the file can be opened with no sharing (i.e. no other process holds a
+    # handle), so Rename-Item doesn't hit a sharing violation from AV/indexer/cloud-sync.
+    param(
+        [string]$Path,
+        [int]$Attempts = 10,
+        [int]$DelayMs = 500
+    )
+
+    for ($i = 1; $i -le $Attempts; $i++) {
+        try {
+            $fs = [System.IO.File]::Open($Path, 'Open', 'ReadWrite', 'None')
+            $fs.Close(); $fs.Dispose()
+            return $true
+        }
+        catch {
+            Start-Sleep -Milliseconds $DelayMs
+        }
+    }
+    return $false
+}
+
 function Invoke-MakeMKVRip {
     param(
         [int]$DriveIndex,
@@ -883,6 +905,9 @@ function Invoke-MakeMKVRip {
             Write-Log "File already exists: $newPath. Skipping rename." -Level Warning
         }
         else {
+            if (-not (Wait-FileUnlock -Path $mkvFile.FullName)) {
+                Write-Log "Output file still locked after waiting; attempting rename anyway." -Level Warning
+            }
             Rename-Item -Path $mkvFile.FullName -NewName "$OutputFileName.mkv" -Force
             if (-not (Test-Path $newPath)) {
                 throw "Failed to rename file to $newPath"
