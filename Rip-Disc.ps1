@@ -1535,11 +1535,6 @@ try {
                     $asin = $result.ASIN
                     Write-Log "Cached release information for subsequent discs" -Level Info
                 }
-
-                # Eject the disc on completion
-                if ($Eject) {
-                    Eject-Disc -DriveIndex $DriveIndex
-                }
             }
 
             # Ask if there are more discs
@@ -1554,6 +1549,12 @@ try {
             Write-Host ""
 
             $response = Read-Host "Continue with another disc? (Y/N)"
+
+            # Eject only after the user has acknowledged the disc is done, so the tray
+            # doesn't pop while the "another disc?" prompt is still on screen.
+            if ($Eject) {
+                Eject-Disc -DriveIndex $DriveIndex
+            }
 
             if ($response -match '^[Yy]') {
                 Write-Host ""
