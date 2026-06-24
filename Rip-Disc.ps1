@@ -425,7 +425,7 @@ function Eject-Disc {
     Write-Log "Ejecting disc from drive index $DriveIndex..."
     
     try {
-        $allDrives = @(Get-WmiObject Win32_CDROMDrive | Where-Object { $null -ne $_.Drive } | Sort-Object Drive)
+        $allDrives = @(Get-CimInstance Win32_CDROMDrive | Where-Object { $null -ne $_.Drive } | Sort-Object Drive)
         if ($DriveIndex -ge $allDrives.Count) {
             Write-Log "Invalid drive index for ejection" -Level Warning
             return
@@ -477,7 +477,7 @@ function Get-DiscContentHash {
     Write-Log "Calculating disc content hash..." -Level Info
 
     # Get all CD/DVD drives (force array with @())
-    $allDrives = @(Get-WmiObject Win32_CDROMDrive | Where-Object { $null -ne $_.Drive } | Sort-Object Drive)
+    $allDrives = @(Get-CimInstance Win32_CDROMDrive | Where-Object { $null -ne $_.Drive } | Sort-Object Drive)
 
     if ($allDrives.Count -eq 0) {
         Write-Log "No CD/DVD drives found" -Level Warning
@@ -1017,7 +1017,7 @@ function Get-ReleaseInfo {
         # Fallback: Check disc structure if format is unknown
         if ($format -eq "Unknown Format") {
             try {
-                $allDrives = @(Get-WmiObject Win32_CDROMDrive | Where-Object { $null -ne $_.Drive } | Sort-Object Drive)
+                $allDrives = @(Get-CimInstance Win32_CDROMDrive | Where-Object { $null -ne $_.Drive } | Sort-Object Drive)
                 if ($DriveIndex -lt $allDrives.Count) {
                     $driveLetter = $allDrives[$DriveIndex].Drive
                     if (Test-Path (Join-Path $driveLetter "BDMV")) { $format = "Blu-ray" }
