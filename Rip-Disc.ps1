@@ -1034,7 +1034,120 @@ function Show-ReleaseDebugInfo {
 }
 
 
+function Get-DiscFormatFromDrive {
+    # Probe the mounted disc structure to guess the format when Amazon didn't report one.
+    param([int]$DriveIndex)
+
+    try {
+        $allDrives = @(Get-CimInstance Win32_CDROMDrive | Where-Object { $null -ne $_.Drive } | Sort-Object Drive)
+        if ($DriveIndex -lt $allDrives.Count) {
+            $driveLetter = $allDrives[$DriveIndex].Drive
+            if (Test-Path (Join-Path $driveLetter "BDMV")) { return "Blu-ray" }
+            elseif (Test-Path (Join-Path $driveLetter "VIDEO_TS")) { return "DVD" }
+        }
+    }
+    catch {
+        Write-Log "Failed to detect disc structure for format fallback: $_" -Level Warning
+    }
+    return "Unknown Format"
+}
+
+function New-AmazonRelease {
+    # Build a synthetic release from scraped Amazon metadata (used when DiscDB has no entry).
+    param([object]$AmazonMeta, [string]$UPC, [int]$DriveIndex)
+
+    $format = $AmazonMeta.Format
+    if ($format -eq "Unknown Format") {
+        $format = Get-DiscFormatFromDrive -DriveIndex $DriveIndex
+    }
+
+    $releaseTitle = if ($format -ne "Unknown Format") {
+        $simpleFormat = switch -Regex ($format) {
+            '4K|UHD' { '4k' }
+            'Blu-ray' { 'blu-ray' }
+            'DVD' { 'dvd' }
+            Default { 'unknown' }
+        }
+        "$($AmazonMeta.Year)-$simpleFormat"
+    }
+    else {
+        "$($AmazonMeta.Title)"
+    }
+
+    return New-ReleaseResult -Source 'Amazon' -ImageUrl $AmazonMeta.ImageUrl -MediaItem @{
+        title = $AmazonMeta.Title
+        year  = $AmazonMeta.Year
+        type  = "Movie"
+    } -Release @{
+        fullTitle   = $releaseTitle
+        asin        = $AmazonMeta.ASIN
+        upc         = $UPC
+        releaseDate = $AmazonMeta.ReleaseDate
+        discs       = @()
+    }
+}
+
+function New-LabelRelease {
+    # Last-resort release built from the disc's internal volume label.
+    param([object]$DiscInfo)
+
+    if (-not $DiscInfo.Name) { return $null }
+    return New-ReleaseResult -Source 'Label' -MediaItem @{
+        title = $DiscInfo.Name
+        year  = (Get-Date).Year
+        type  = "Movie"
+    } -Release @{
+        fullTitle = $DiscInfo.Name + " (Label)"
+        asin      = "LABEL-$($DiscInfo.Name)"
+        discs     = @()
+    }
+}
+
+function Get-ReleaseByUpc {
+    # DiscDB lookup by UPC, in one round-trip to the full release. Returns $null on miss/error.
+    param([string]$UPC)
+
+    try {
+        return Get-DiscDbReleaseByFilter `
+            -MediaWhere   @{ releases = @{ some = @{ upc = @{ eq = $UPC } } } } `
+            -ReleaseWhere @{ upc = @{ eq = $UPC } } `
+            -Description  "UPC: $UPC"
+    }
+    catch {
+        Write-Log "DiscDB lookup failed: $_" -Level Warning
+        return $null
+    }
+}
+
+function Get-ReleaseFromAmazon {
+    # Amazon tier: scrape metadata, bridge to a DiscDB entry via the found ASIN if possible,
+    # otherwise return a synthetic release built from the Amazon data. $null if Amazon has nothing.
+    param([string]$UPC, [int]$DriveIndex)
+
+    $amazonMeta = Get-AmazonMetadata -UPC $UPC
+    if (-not $amazonMeta) { return $null }
+
+    Write-Log "Using Amazon Metadata" -Level Info
+
+    try {
+        $releaseData = Get-ReleaseFromDiscDB -ASIN $amazonMeta.ASIN
+        if ($releaseData) {
+            Write-Log "Found match in DiscDB using Amazon ASIN!" -Level Info
+            # Prefer DiscDB's cover; only fall back to the Amazon image if DiscDB has none.
+            if (-not $releaseData.ImageUrl) { $releaseData.ImageUrl = $amazonMeta.ImageUrl }
+            Show-ReleaseDebugInfo -Release $releaseData.Release
+            return $releaseData
+        }
+    }
+    catch {
+        Write-Log "No match in DiscDB for Amazon ASIN." -Level Info
+    }
+
+    return New-AmazonRelease -AmazonMeta $amazonMeta -UPC $UPC -DriveIndex $DriveIndex
+}
+
 function Get-ReleaseInfo {
+    # Prioritized waterfall: content hash -> DiscDB-by-UPC -> Amazon (bridge or synthetic) -> label.
     param(
         [string]$UPC,
         [string]$ASIN,
@@ -1044,112 +1157,33 @@ function Get-ReleaseInfo {
 
     Write-Log "Looking up release information..." -Level Info
 
-    # 1. Try to find release by content hash (most reliable)
+    # 1. Content hash (most reliable)
     if ($DiscInfo.ContentHash) {
         Write-Log "Attempting lookup by content hash..." -Level Info
         $releaseData = Get-ReleaseByContentHash -ContentHash $DiscInfo.ContentHash
-        if ($releaseData) { 
-            Show-ReleaseDebugInfo -Release $releaseData.Release
-            return $releaseData 
-        }
-    }
-
-    # 2. Try UPC/ASIN lookup
-    Write-Log "Content hash lookup failed or no hash available, trying UPC lookup..." -Level Info
-    
-    # Try DiscDB by UPC directly (one round-trip; the full release is fetched, not just the ASIN)
-    try {
-        $releaseData = Get-DiscDbReleaseByFilter `
-            -MediaWhere   @{ releases = @{ some = @{ upc = @{ eq = $UPC } } } } `
-            -ReleaseWhere @{ upc = @{ eq = $UPC } } `
-            -Description  "UPC: $UPC"
         if ($releaseData) {
             Show-ReleaseDebugInfo -Release $releaseData.Release
             return $releaseData
         }
     }
-    catch {
-        Write-Log "DiscDB lookup failed: $_" -Level Warning
+
+    # 2. DiscDB by UPC
+    Write-Log "Content hash lookup failed or no hash available, trying UPC lookup..." -Level Info
+    $releaseData = Get-ReleaseByUpc -UPC $UPC
+    if ($releaseData) {
+        Show-ReleaseDebugInfo -Release $releaseData.Release
+        return $releaseData
     }
 
-    # 3. Try Amazon Metadata
-    $amazonMeta = Get-AmazonMetadata -UPC $UPC
-    if ($amazonMeta) {
-        Write-Log "Using Amazon Metadata" -Level Info
-        
-        # Try lookup in DiscDB with the ASIN found from Amazon
-        try {
-            $releaseData = Get-ReleaseFromDiscDB -ASIN $amazonMeta.ASIN
-            if ($releaseData) {
-                Write-Log "Found match in DiscDB using Amazon ASIN!" -Level Info
-                # Prefer DiscDB's cover; only fall back to the Amazon image if DiscDB has none.
-                if (-not $releaseData.ImageUrl) { $releaseData.ImageUrl = $amazonMeta.ImageUrl }
-                Show-ReleaseDebugInfo -Release $releaseData.Release
-                return $releaseData
-            }
-        }
-        catch {
-            Write-Log "No match in DiscDB for Amazon ASIN." -Level Info
-        }
+    # 3. Amazon (bridges back to DiscDB by ASIN, else a synthetic release)
+    $releaseData = Get-ReleaseFromAmazon -UPC $UPC -DriveIndex $DriveIndex
+    if ($releaseData) { return $releaseData }
 
-        # Construct manual release data from Amazon
-        $format = $amazonMeta.Format
-        
-        # Fallback: Check disc structure if format is unknown
-        if ($format -eq "Unknown Format") {
-            try {
-                $allDrives = @(Get-CimInstance Win32_CDROMDrive | Where-Object { $null -ne $_.Drive } | Sort-Object Drive)
-                if ($DriveIndex -lt $allDrives.Count) {
-                    $driveLetter = $allDrives[$DriveIndex].Drive
-                    if (Test-Path (Join-Path $driveLetter "BDMV")) { $format = "Blu-ray" }
-                    elseif (Test-Path (Join-Path $driveLetter "VIDEO_TS")) { $format = "DVD" }
-                }
-            }
-            catch {
-                Write-Log "Failed to detect disc structure for format fallback: $_" -Level Warning
-            }
-        }
-
-        $releaseTitle = if ($format -ne "Unknown Format") {
-            $simpleFormat = switch -Regex ($format) {
-                '4K|UHD' { '4k' }
-                'Blu-ray' { 'blu-ray' }
-                'DVD' { 'dvd' }
-                Default { 'unknown' }
-            }
-            "$($amazonMeta.Year)-$simpleFormat"
-        }
-        else {
-            "$($amazonMeta.Title)"
-        }
-
-        return New-ReleaseResult -Source 'Amazon' -ImageUrl $amazonMeta.ImageUrl -MediaItem @{
-            title = $amazonMeta.Title
-            year  = $amazonMeta.Year
-            type  = "Movie"
-        } -Release @{
-            fullTitle   = $releaseTitle
-            asin        = $amazonMeta.ASIN
-            upc         = $UPC
-            releaseDate = $amazonMeta.ReleaseDate
-            discs       = @()
-        }
-    }
-
-    # 4. Fallback to Disc Label
+    # 4. Disc label
     Write-Log "Amazon lookup failed. Fallback to Disc Label." -Level Warning
-    if ($DiscInfo.Name) {
-        return New-ReleaseResult -Source 'Label' -MediaItem @{
-            title = $DiscInfo.Name
-            year  = (Get-Date).Year
-            type  = "Movie"
-        } -Release @{
-            fullTitle = $DiscInfo.Name + " (Label)"
-            asin      = "LABEL-$($DiscInfo.Name)"
-            discs     = @()
-        }
-    }
-    
+    $releaseData = New-LabelRelease -DiscInfo $DiscInfo
+    if ($releaseData) { return $releaseData }
+
     Write-Log "No Disc Label found. Cannot determine media name." -Level Error
     return $null
 }
