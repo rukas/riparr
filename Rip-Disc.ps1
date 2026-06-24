@@ -369,6 +369,27 @@ query GetRelease($mediaWhere: MediaItemFilterInput!, $releaseWhere: ReleaseFilte
 }
 '@
 
+function New-ReleaseResult {
+    # Single shape for a resolved release regardless of where it came from, so consumers can
+    # branch on .Source ('DiscDB' | 'Amazon' | 'Label') instead of duck-typing on .MediaItem.id.
+    # MediaItem/Release are left as-is (rich JSON objects for DiscDB, hashtables for the others) —
+    # only the wrapper is normalized.
+    param(
+        [ValidateSet('DiscDB', 'Amazon', 'Label')]
+        [string]$Source,
+        $MediaItem,
+        $Release,
+        [string]$ImageUrl
+    )
+
+    return @{
+        Source    = $Source
+        MediaItem = $MediaItem
+        Release   = $Release
+        ImageUrl  = $ImageUrl
+    }
+}
+
 function Get-DiscDbReleaseByFilter {
     param(
         [hashtable]$MediaWhere,
@@ -404,11 +425,8 @@ function Get-DiscDbReleaseByFilter {
     # Prefer the release-specific cover, fall back to the media item poster.
     $imageRef = if ($release.imageUrl) { $release.imageUrl } else { $mediaItem.imageUrl }
 
-    return @{
-        MediaItem = $mediaItem
-        Release   = $release
-        ImageUrl  = ConvertTo-DiscDbImageUrl $imageRef
-    }
+    return New-ReleaseResult -Source 'DiscDB' -MediaItem $mediaItem -Release $release `
+        -ImageUrl (ConvertTo-DiscDbImageUrl $imageRef)
 }
 
 function Get-ReleaseFromDiscDB {
@@ -1105,37 +1123,30 @@ function Get-ReleaseInfo {
             "$($amazonMeta.Title)"
         }
 
-        return @{
-            MediaItem = @{
-                title = $amazonMeta.Title
-                year  = $amazonMeta.Year
-                type  = "Movie"
-            }
-            Release   = @{
-                fullTitle   = $releaseTitle
-                asin        = $amazonMeta.ASIN
-                upc         = $UPC
-                releaseDate = $amazonMeta.ReleaseDate
-                discs       = @()
-            }
-            ImageUrl  = $amazonMeta.ImageUrl
+        return New-ReleaseResult -Source 'Amazon' -ImageUrl $amazonMeta.ImageUrl -MediaItem @{
+            title = $amazonMeta.Title
+            year  = $amazonMeta.Year
+            type  = "Movie"
+        } -Release @{
+            fullTitle   = $releaseTitle
+            asin        = $amazonMeta.ASIN
+            upc         = $UPC
+            releaseDate = $amazonMeta.ReleaseDate
+            discs       = @()
         }
     }
 
     # 4. Fallback to Disc Label
     Write-Log "Amazon lookup failed. Fallback to Disc Label." -Level Warning
     if ($DiscInfo.Name) {
-        return @{
-            MediaItem = @{
-                title = $DiscInfo.Name
-                year  = (Get-Date).Year
-                type  = "Movie"
-            }
-            Release   = @{
-                fullTitle = $DiscInfo.Name + " (Label)"
-                asin      = "LABEL-$($DiscInfo.Name)"
-                discs     = @()
-            }
+        return New-ReleaseResult -Source 'Label' -MediaItem @{
+            title = $DiscInfo.Name
+            year  = (Get-Date).Year
+            type  = "Movie"
+        } -Release @{
+            fullTitle = $DiscInfo.Name + " (Label)"
+            asin      = "LABEL-$($DiscInfo.Name)"
+            discs     = @()
         }
     }
     
@@ -1638,8 +1649,8 @@ try {
         Write-Host "    Content Hash: $($disc.ContentHash)" -ForegroundColor White
         Write-Host "    Titles Processed: $($disc.TitlesProcessed)" -ForegroundColor White
 
-        # If not found in DiscDB (no ID in MediaItem), output additional details
-        if (-not $disc.ReleaseData.MediaItem.id) {
+        # If not matched in DiscDB, output additional details
+        if ($disc.ReleaseData.Source -ne 'DiscDB') {
             Write-Host ""
             Write-Host "    Release NOT found in DiscDB. Details:" -ForegroundColor Magenta
             Write-Host "      ASIN:         $($disc.ReleaseData.Release.asin)" -ForegroundColor White
