@@ -1419,33 +1419,29 @@ function Get-DiscTitleMapping {
 # Main Script
 # ============================================================================
 
-function Invoke-DiscRip {
-    param(
-        [string]$UPC,
-        [int]$DriveIndex,
-        [string]$OutputPath,
-        [int]$DiscNumber = 1,
-        [object]$ReleaseData = $null,
-        [string]$ASIN = $null
-    )
+function Resolve-OutputPath {
+    # Root a relative path (like .\Output) against the CWD FIRST so a not-yet-existing target
+    # still becomes the requested absolute path, then normalize via Resolve-Path only if it
+    # already exists. Never falls back to the CWD on a miss.
+    param([string]$Path)
 
-    # 0. Ensure Absolute Path
-    # Root relative paths (like .\Output) against the CWD FIRST, so a not-yet-existing target
-    # still becomes the requested absolute path. (Resolve-Path returns nothing for a missing
-    # path; using it first would null out $OutputPath and silently fall back to the CWD.)
-    if (-not [System.IO.Path]::IsPathRooted($OutputPath)) {
-        $OutputPath = Join-Path (Get-Location).Path $OutputPath
+    if (-not [System.IO.Path]::IsPathRooted($Path)) {
+        $Path = Join-Path (Get-Location).Path $Path
     }
-    # Normalize (e.g. collapse ..\) only if it already exists; otherwise keep the rooted path.
-    $resolved = Resolve-Path -Path $OutputPath -ErrorAction SilentlyContinue
-    if ($resolved) { $OutputPath = $resolved.Path }
+    $resolved = Resolve-Path -Path $Path -ErrorAction SilentlyContinue
+    if ($resolved) { return $resolved.Path }
+    return $Path
+}
 
-    # 1. Content Hash
+function Get-DiscMediaInfo {
+    # Compute the content hash and read+parse the disc via MakeMKV. Returns the parsed DiscInfo
+    # (ContentHash populated) plus the raw MakeMKV output (kept for the disc summary).
+    param([int]$DriveIndex)
+
     $contentHash = Get-DiscContentHash -DriveIndex $DriveIndex
     if ($contentHash) { Write-Log "Content Hash: $contentHash" -Level Info }
     else { Write-Log "Could not calculate content hash" -Level Warning }
 
-    # 2. Disc Info (MakeMKV)
     $makemkvOutput = Get-MakeMKVDiscInfo -DriveIndex $DriveIndex
     $discInfo = Parse-MakeMKVOutput -Output $makemkvOutput
     $discInfo.ContentHash = $contentHash
@@ -1459,86 +1455,105 @@ function Invoke-DiscRip {
         $discInfo.Errors | Select-Object -First 5 | ForEach-Object { Write-Log "  $_" -Level Warning }
     }
 
-    # 3. Release Info
+    return @{ DiscInfo = $discInfo; RawOutput = $makemkvOutput }
+}
+
+function Save-CoverArt {
+    # Download the cover into the disc folder (beside the MKVs). Returns the saved path or $null.
+    param([string]$ImageUrl, [string]$OutputDir)
+
+    if (-not $ImageUrl) { return $null }
+    $imagePath = Join-Path $OutputDir "front.jpg"
+    if (Test-Path $imagePath) { return $imagePath }
+
+    try {
+        Invoke-WebRequest -Uri $ImageUrl -OutFile $imagePath -UserAgent $WebUserAgent -TimeoutSec $WebTimeoutSec
+        return $imagePath
+    }
+    catch {
+        Write-Log "Failed to download cover image: $_" -Level Warning
+        return $null
+    }
+}
+
+function Invoke-TitleRips {
+    # Disk-space guard, then rip each mapped title and export the title->file mapping CSV.
+    param([object]$Mapping, [int]$DriveIndex, [string]$OutputDir)
+
+    $totalSize = ($Mapping.Titles | Measure-Object -Property Size -Sum).Sum
+    if (-not (Test-DiskSpace -Path $OutputDir -RequiredBytes $totalSize)) {
+        throw "Insufficient disk space on target drive. Required: $([math]::Round($totalSize / 1GB, 2)) GB (+5% buffer)."
+    }
+
+    foreach ($t in $Mapping.Titles) {
+        Invoke-MakeMKVRip -DriveIndex $DriveIndex -TitleIndex $t.Index -OutputPath $OutputDir -OutputFileName $t.FileName -SourceFile $t.SourceFile
+    }
+
+    Export-TitleMapping -Path $OutputDir -Mapping $Mapping
+}
+
+function Invoke-DiscRip {
+    # Orchestrate one disc: read it, identify the release, map titles, write metadata, and rip.
+    param(
+        [string]$UPC,
+        [int]$DriveIndex,
+        [string]$OutputPath,
+        [int]$DiscNumber = 1,
+        [object]$ReleaseData = $null,
+        [string]$ASIN = $null
+    )
+
+    $OutputPath = Resolve-OutputPath -Path $OutputPath
+
+    # Disc media (content hash + MakeMKV scan)
+    $media = Get-DiscMediaInfo -DriveIndex $DriveIndex
+    $discInfo = $media.DiscInfo
+
+    # Release info (looked up once on disc 1, reused for the rest)
     if (-not $ReleaseData) {
         $ReleaseData = Get-ReleaseInfo -UPC $UPC -ASIN $ASIN -DiscInfo $discInfo -DriveIndex $DriveIndex
-        if ($ReleaseData) {
-            $ASIN = $ReleaseData.Release.asin
-        }
+        if ($ReleaseData) { $ASIN = $ReleaseData.Release.asin }
     }
     else {
         Write-Log "Using cached release information" -Level Info
         if (-not $ASIN) { $ASIN = $ReleaseData.Release.asin }
     }
-
     if (-not $ReleaseData) {
         throw "Could not determine media information (DiscDB, Amazon, and Label fallback failed)."
     }
 
-    # 4. Map Titles & Output Directory
+    # Map titles; the matched DiscDB disc may override the disc index
     $currentDiscIndex = $DiscNumber - 1
-    
-    # Get Mapping (this might update the disc index if matched by hash/content)
     $mapping = Get-DiscTitleMapping -DiscInfo $discInfo -ReleaseData $ReleaseData -DiscIndex $currentDiscIndex
-    
     if ($mapping.Source -eq "DiscDB" -and $null -ne $mapping.MatchedDiscIndex) {
         $currentDiscIndex = $mapping.MatchedDiscIndex
     }
 
-    # Create Output Directory
-    $mediaTitle = $ReleaseData.MediaItem.title
-    $mediaYear = $ReleaseData.MediaItem.year
-    $mediaName = "$mediaTitle ($mediaYear)" -replace '[\\/:*?"<>|]', '_'
+    # Output directory: BasePath/<Media (Year)>/<Release Title>/Disc_<n>
+    $mediaName = "$($ReleaseData.MediaItem.title) ($($ReleaseData.MediaItem.year))" -replace '[\\/:*?"<>|]', '_'
     $releaseTitle = $ReleaseData.Release.fullTitle -replace '[\\/:*?"<>|]', '_'
-    
     $outputDir = New-OutputDirectory -BasePath $OutputPath -MediaName $mediaName -ReleaseName $releaseTitle -DiscIndex $currentDiscIndex
     Write-Log "Output directory: $outputDir" -Level Info
 
-    # Download Image (into the disc folder, beside the MKVs, so Plex/Jellyfin detect it)
-    $finalImagePath = $null
-    if ($ReleaseData.ImageUrl) {
-        $imagePath = Join-Path $outputDir "front.jpg"
-        if (-not (Test-Path $imagePath)) {
-            try {
-                Invoke-WebRequest -Uri $ReleaseData.ImageUrl -OutFile $imagePath -UserAgent $WebUserAgent -TimeoutSec $WebTimeoutSec
-                $finalImagePath = $imagePath
-            }
-            catch { Write-Log "Failed to download cover image: $_" -Level Warning }
-        }
-        else { $finalImagePath = $imagePath }
-    }
+    # Cover art + disc summary
+    $finalImagePath = Save-CoverArt -ImageUrl $ReleaseData.ImageUrl -OutputDir $outputDir
+    Save-DiscSummary -Path $outputDir -MakeMKVOutput $media.RawOutput -ParsedInfo $discInfo
 
-    # Save Summary
-    Save-DiscSummary -Path $outputDir -MakeMKVOutput $makemkvOutput -ParsedInfo $discInfo
-
-    # 5. Execute Rip
+    # Rip (or skip in metadata-only mode)
     $titlesToRip = $mapping.Titles
-    
     if (-not $titlesToRip -or $titlesToRip.Count -eq 0) {
         Write-Log "No titles mapped to rip." -Level Warning
     }
     else {
         if ($mapping.Source -eq "DiscDB") { Write-Log "Using DiscDB metadata mapping" -Level Info }
         else { Write-Log "Using Generic naming (No DiscDB match)" -Level Warning }
-        
         Write-Log "Will rip $($titlesToRip.Count) titles (where minimum length > $MinLength seconds)" -Level Info
 
         if ($MetadataOnly) {
             Write-Log "METADATA ONLY MODE: Skipping ripping" -Level Warning
         }
         else {
-            # Check Disk Space
-            $totalSize = ($titlesToRip | Measure-Object -Property Size -Sum).Sum
-            if (-not (Test-DiskSpace -Path $outputDir -RequiredBytes $totalSize)) {
-                throw "Insufficient disk space on target drive. Required: $([math]::Round($totalSize / 1GB, 2)) GB (+5% buffer)."
-            }
-
-            foreach ($t in $titlesToRip) {
-                Invoke-MakeMKVRip -DriveIndex $DriveIndex -TitleIndex $t.Index -OutputPath $outputDir -OutputFileName $t.FileName -SourceFile $t.SourceFile
-            }
-
-            # Export title mapping to CSV
-            Export-TitleMapping -Path $outputDir -Mapping $mapping
+            Invoke-TitleRips -Mapping $mapping -DriveIndex $DriveIndex -OutputDir $outputDir
         }
     }
 
@@ -1548,7 +1563,7 @@ function Invoke-DiscRip {
     return @{
         Success         = $true
         DiscIndex       = $currentDiscIndex
-        ContentHash     = $contentHash
+        ContentHash     = $discInfo.ContentHash
         TitlesProcessed = $titlesToRip.Count
         ReleaseData     = $ReleaseData
         ASIN            = $ASIN
