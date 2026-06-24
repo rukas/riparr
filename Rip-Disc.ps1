@@ -103,6 +103,21 @@ function Write-Log {
     }
 }
 
+function Get-ErrorHint {
+    # Map a caught error to an actionable hint so the retry prompt can advise the user
+    # instead of showing only a generic message.
+    param([System.Management.Automation.ErrorRecord]$ErrorRecord)
+
+    switch -Regex ("$($ErrorRecord.Exception.Message)") {
+        'MakeMKV not found' { return "Set -MakeMKVPath to your makemkvcon64.exe." }
+        'Insufficient disk space|not enough space' { return "Free up space on the output drive, then Retry." }
+        'sharing violation|being used by another process|locked' { return "A file is locked (antivirus/indexer/cloud sync). Close it and Retry." }
+        'timed out|timeout|remote name|unable to connect|network|could not be resolved' { return "Network/API problem. Check your connection, then Retry." }
+        'MakeMKV (ripping )?failed|read disc|Exit code' { return "Disc/drive problem (dirty disc, copy protection, or drive). Clean the disc and Retry." }
+        default { return $null }
+    }
+}
+
 function Invoke-GraphQLQuery {
     param(
         [string]$Query,
@@ -998,7 +1013,7 @@ function Get-ReleaseInfo {
         [string]$UPC,
         [string]$ASIN,
         [object]$DiscInfo,
-        [string]$DriveIndex
+        [int]$DriveIndex
     )
 
     Write-Log "Looking up release information..." -Level Info
@@ -1142,6 +1157,71 @@ function Get-DurationSeconds {
     return $null
 }
 
+function Find-LocalTitleMatch {
+    # Tiered matcher: SourceFile -> SegmentMap -> Duration (tight) -> Index (with source-file
+    # sanity check). Returns @{ Title = <local title>; Tier = <name> } or $null. $Claimed is a
+    # HashSet[int] of already-assigned local indices so a title isn't matched twice.
+    param($DbTitle, $LocalTitles, $Claimed, [int]$DurationToleranceSec)
+
+    $available = $LocalTitles | Where-Object { -not $Claimed.Contains([int]$_.Index) }
+
+    # Tier 1: SourceFile (full path or leaf name)
+    if ($DbTitle.sourceFile) {
+        $dbSrc = $DbTitle.sourceFile.Trim()
+        $dbSrcLeaf = Split-Path -Leaf $dbSrc
+        $hit = $available | Where-Object {
+            if (-not $_.SourceFile) { return $false }
+            $tSrc = $_.SourceFile.Trim()
+            $tSrcLeaf = Split-Path -Leaf $tSrc
+            ($tSrc -eq $dbSrc) -or ($tSrcLeaf -eq $dbSrcLeaf)
+        } | Select-Object -First 1
+        if ($hit) { return @{ Title = $hit; Tier = "SourceFile" } }
+    }
+
+    # Tier 2: SegmentMap (exact). Robust against re-presses that renumber playlists.
+    if ($DbTitle.segmentMap) {
+        $dbSeg = $DbTitle.segmentMap.Trim()
+        $hit = $available | Where-Object {
+            $_.SegmentMap -and $_.SegmentMap.Trim() -eq $dbSeg
+        } | Select-Object -First 1
+        if ($hit) { return @{ Title = $hit; Tier = "SegmentMap" } }
+    }
+
+    # Tier 3: Duration within tolerance. Pick the closest match.
+    $dbDur = Get-DurationSeconds $DbTitle.duration
+    if ($null -ne $dbDur) {
+        $best = $null
+        $bestDelta = [int]::MaxValue
+        foreach ($lt in $available) {
+            $ltDur = Get-DurationSeconds $lt.Duration
+            if ($null -eq $ltDur) { continue }
+            $delta = [Math]::Abs($ltDur - $dbDur)
+            if ($delta -le $DurationToleranceSec -and $delta -lt $bestDelta) {
+                $best = $lt
+                $bestDelta = $delta
+            }
+        }
+        if ($best) { return @{ Title = $best; Tier = "Duration (delta ${bestDelta}s)" } }
+    }
+
+    # Tier 4: Index, but reject if DB and local both have SourceFile and they disagree.
+    $candidate = $available | Where-Object { $_.Index -eq $DbTitle.index } | Select-Object -First 1
+    if ($candidate) {
+        if ($DbTitle.sourceFile -and $candidate.SourceFile) {
+            $dbSrc = $DbTitle.sourceFile.Trim()
+            $dbSrcLeaf = Split-Path -Leaf $dbSrc
+            $localSrc = $candidate.SourceFile.Trim()
+            $localSrcLeaf = Split-Path -Leaf $localSrc
+            if ($dbSrc -ne $localSrc -and $dbSrcLeaf -ne $localSrcLeaf) {
+                return $null
+            }
+        }
+        return @{ Title = $candidate; Tier = "Index" }
+    }
+
+    return $null
+}
+
 function New-MappedTitle {
     # Build one mapped-title entry: resolve the edition tag (for discs with multiple
     # main-feature editions) and the output filename, then return the mapping hashtable.
@@ -1235,70 +1315,6 @@ function Get-DiscTitleMapping {
 
     # Track which local title indices have been claimed so we don't assign one twice.
     $claimedLocalIndices = New-Object System.Collections.Generic.HashSet[int]
-
-    # Tiered matcher: SourceFile -> SegmentMap -> Duration (tight) -> Index (with source-file sanity check).
-    # Returns the local title object (and the tier name used) or $null.
-    function Find-LocalTitleMatch {
-        param($DbTitle, $LocalTitles, $Claimed, [int]$DurationToleranceSec)
-
-        $available = $LocalTitles | Where-Object { -not $Claimed.Contains([int]$_.Index) }
-
-        # Tier 1: SourceFile (full path or leaf name)
-        if ($DbTitle.sourceFile) {
-            $dbSrc = $DbTitle.sourceFile.Trim()
-            $dbSrcLeaf = Split-Path -Leaf $dbSrc
-            $hit = $available | Where-Object {
-                if (-not $_.SourceFile) { return $false }
-                $tSrc = $_.SourceFile.Trim()
-                $tSrcLeaf = Split-Path -Leaf $tSrc
-                ($tSrc -eq $dbSrc) -or ($tSrcLeaf -eq $dbSrcLeaf)
-            } | Select-Object -First 1
-            if ($hit) { return @{ Title = $hit; Tier = "SourceFile" } }
-        }
-
-        # Tier 2: SegmentMap (exact). Robust against re-presses that renumber playlists.
-        if ($DbTitle.segmentMap) {
-            $dbSeg = $DbTitle.segmentMap.Trim()
-            $hit = $available | Where-Object {
-                $_.SegmentMap -and $_.SegmentMap.Trim() -eq $dbSeg
-            } | Select-Object -First 1
-            if ($hit) { return @{ Title = $hit; Tier = "SegmentMap" } }
-        }
-
-        # Tier 3: Duration within tolerance. Pick the closest match.
-        $dbDur = Get-DurationSeconds $DbTitle.duration
-        if ($null -ne $dbDur) {
-            $best = $null
-            $bestDelta = [int]::MaxValue
-            foreach ($lt in $available) {
-                $ltDur = Get-DurationSeconds $lt.Duration
-                if ($null -eq $ltDur) { continue }
-                $delta = [Math]::Abs($ltDur - $dbDur)
-                if ($delta -le $DurationToleranceSec -and $delta -lt $bestDelta) {
-                    $best = $lt
-                    $bestDelta = $delta
-                }
-            }
-            if ($best) { return @{ Title = $best; Tier = "Duration (delta ${bestDelta}s)" } }
-        }
-
-        # Tier 4: Index, but reject if DB and local both have SourceFile and they disagree.
-        $candidate = $available | Where-Object { $_.Index -eq $DbTitle.index } | Select-Object -First 1
-        if ($candidate) {
-            if ($DbTitle.sourceFile -and $candidate.SourceFile) {
-                $dbSrc = $DbTitle.sourceFile.Trim()
-                $dbSrcLeaf = Split-Path -Leaf $dbSrc
-                $localSrc = $candidate.SourceFile.Trim()
-                $localSrcLeaf = Split-Path -Leaf $localSrc
-                if ($dbSrc -ne $localSrc -and $dbSrcLeaf -ne $localSrcLeaf) {
-                    return $null
-                }
-            }
-            return @{ Title = $candidate; Tier = "Index" }
-        }
-
-        return $null
-    }
 
     # Pass 1: strict matching (2s duration tolerance).
     $unmatchedDbTitles = @()
@@ -1395,7 +1411,6 @@ function Invoke-DiscRip {
         $ReleaseData = Get-ReleaseInfo -UPC $UPC -ASIN $ASIN -DiscInfo $discInfo -DriveIndex $DriveIndex
         if ($ReleaseData) {
             $ASIN = $ReleaseData.Release.asin
-            if (-not $ASIN) { $ASIN = $ReleaseData.Release.asin } # Ensure ASIN is set
         }
     }
     else {
@@ -1569,6 +1584,8 @@ try {
         }
         catch {
             Write-Log "Error processing disc #$discNumber : $_" -Level Error
+            $hint = Get-ErrorHint -ErrorRecord $_
+            if ($hint) { Write-Log "Hint: $hint" -Level Warning }
             Write-Host ""
             Write-Host "An error occurred. Would you like to retry this disc or skip it?" -ForegroundColor Red
             Write-Host "  [R] Retry this disc" -ForegroundColor White
