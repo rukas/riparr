@@ -1102,6 +1102,36 @@ function Get-DurationSeconds {
     return $null
 }
 
+function New-MappedTitle {
+    # Build one mapped-title entry: resolve the edition tag (for discs with multiple
+    # main-feature editions) and the output filename, then return the mapping hashtable.
+    param(
+        [object]$ReleaseData,
+        [object]$DbTitle,
+        [object]$LocalTitle,
+        [bool]$HasMultipleEditions
+    )
+
+    $edition = ""
+    if ($HasMultipleEditions -and -not $DbTitle.itemType) {
+        if ($DbTitle.description) { $edition = $DbTitle.description }
+        elseif ($DbTitle.comment) { $edition = $DbTitle.comment }
+        else { $edition = "Edition_DB$($DbTitle.id)" }
+        $edition = $edition -replace '[\\/:*?"<>|]', '_' -replace '\s', '_'
+    }
+
+    $fileName = Get-OutputFileName -Release $ReleaseData -Title $DbTitle -TitleIndex $LocalTitle.Index -Edition $edition
+
+    return @{
+        Index       = $LocalTitle.Index
+        FileName    = $fileName
+        Size        = $LocalTitle.Size
+        Duration    = $LocalTitle.Duration
+        SourceFile  = $LocalTitle.SourceFile
+        DiscDBTitle = $DbTitle
+    }
+}
+
 function Get-DiscTitleMapping {
     param(
         [object]$DiscInfo,
@@ -1244,25 +1274,9 @@ function Get-DiscTitleMapping {
             continue
         }
 
-        $edition = ""
-        if ($hasMultipleEditions -and -not $dbTitle.itemType) {
-            if ($dbTitle.description) { $edition = $dbTitle.description }
-            elseif ($dbTitle.comment) { $edition = $dbTitle.comment }
-            else { $edition = "Edition_DB$($dbTitle.id)" }
-            $edition = $edition -replace '[\\/:*?"<>|]', '_' -replace '\s', '_'
-        }
-
-        $fileName = Get-OutputFileName -Release $ReleaseData -Title $dbTitle -TitleIndex $localTitle.Index -Edition $edition
-        Write-Log "  Mapped: DiscDB '$($dbTitle.item.title)' ($($dbTitle.sourceFile)) -> Local Title $($localTitle.Index) -> $fileName" -Level Debug
-
-        $mappedTitles += @{
-            Index       = $localTitle.Index
-            FileName    = $fileName
-            Size        = $localTitle.Size
-            Duration    = $localTitle.Duration
-            SourceFile  = $localTitle.SourceFile
-            DiscDBTitle = $dbTitle
-        }
+        $entry = New-MappedTitle -ReleaseData $ReleaseData -DbTitle $dbTitle -LocalTitle $localTitle -HasMultipleEditions $hasMultipleEditions
+        Write-Log "  Mapped: DiscDB '$($dbTitle.item.title)' ($($dbTitle.sourceFile)) -> Local Title $($localTitle.Index) -> $($entry.FileName)" -Level Debug
+        $mappedTitles += $entry
     }
 
     # Pass 2: try to resolve orphaned DiscDB titles against unclaimed local titles
@@ -1280,23 +1294,7 @@ function Get-DiscTitleMapping {
             Write-Log "  Matched (relaxed) DiscDB Title $($dbTitle.index) -> Local Title $($match.Title.Index) via $($match.Tier)" -Level Info
             $localTitle = $match.Title
 
-            $edition = ""
-            if ($hasMultipleEditions -and -not $dbTitle.itemType) {
-                if ($dbTitle.description) { $edition = $dbTitle.description }
-                elseif ($dbTitle.comment) { $edition = $dbTitle.comment }
-                else { $edition = "Edition_DB$($dbTitle.id)" }
-                $edition = $edition -replace '[\\/:*?"<>|]', '_' -replace '\s', '_'
-            }
-
-            $fileName = Get-OutputFileName -Release $ReleaseData -Title $dbTitle -TitleIndex $localTitle.Index -Edition $edition
-            $mappedTitles += @{
-                Index       = $localTitle.Index
-                FileName    = $fileName
-                Size        = $localTitle.Size
-                Duration    = $localTitle.Duration
-                SourceFile  = $localTitle.SourceFile
-                DiscDBTitle = $dbTitle
-            }
+            $mappedTitles += New-MappedTitle -ReleaseData $ReleaseData -DbTitle $dbTitle -LocalTitle $localTitle -HasMultipleEditions $hasMultipleEditions
         }
     }
     
