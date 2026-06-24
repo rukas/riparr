@@ -1388,10 +1388,10 @@ function Invoke-DiscRip {
     $outputDir = New-OutputDirectory -BasePath $OutputPath -MediaName $mediaName -ReleaseName $releaseTitle -DiscIndex $currentDiscIndex
     Write-Log "Output directory: $outputDir" -Level Info
 
-    # Download Image
+    # Download Image (into the disc folder, beside the MKVs, so Plex/Jellyfin detect it)
     $finalImagePath = $null
     if ($ReleaseData.ImageUrl) {
-        $imagePath = Join-Path (Join-Path $OutputPath $mediaName) "front.jpg"
+        $imagePath = Join-Path $outputDir "front.jpg"
         if (-not (Test-Path $imagePath)) {
             try {
                 Invoke-WebRequest -Uri $ReleaseData.ImageUrl -OutFile $imagePath -UserAgent "Mozilla/5.0"
