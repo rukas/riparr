@@ -596,13 +596,14 @@ function Parse-MakeMKVOutput {
             $tIndex = [int]$matches[1]
             while ($discInfo.Titles.Count -le $tIndex) {
                 $discInfo.Titles += @{
-                    Index      = $discInfo.Titles.Count
-                    Name       = ""
-                    Duration   = ""
-                    Size       = 0
-                    Chapters   = 0
-                    SourceFile = ""
-                    SegmentMap = ""
+                    Index       = $discInfo.Titles.Count
+                    Name        = ""
+                    Duration    = ""
+                    Size        = 0
+                    DisplaySize = ""
+                    Chapters    = 0
+                    SourceFile  = ""
+                    SegmentMap  = ""
                 }
             }
         }
@@ -625,10 +626,17 @@ function Parse-MakeMKVOutput {
             $discInfo.Titles[$titleIndex].Duration = $matches[2]
         }
 
-        # TINFO:0,10,0,"Size"
-        if ($line -match '^TINFO:(\d+),10,0,"(\d+)"') {
+        # TINFO code 11 = size in bytes (e.g. "70584127488"). NOTE: code 10 is the
+        # human-readable string ("65.7 GB"), so it must NOT be used as the byte count.
+        if ($line -match '^TINFO:(\d+),11,0,"(\d+)"') {
             $titleIndex = [int]$matches[1]
             $discInfo.Titles[$titleIndex].Size = [long]$matches[2]
+        }
+
+        # TINFO:0,10,0,"65.7 GB" (human-readable display size)
+        if ($line -match '^TINFO:(\d+),10,0,"(.+)"') {
+            $titleIndex = [int]$matches[1]
+            $discInfo.Titles[$titleIndex].DisplaySize = $matches[2]
         }
 
         # TINFO:0,8,0,"Chapters"
