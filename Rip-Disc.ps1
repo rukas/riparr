@@ -28,8 +28,8 @@
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute("PSUseApprovedVerbs", "")]
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $false)]
-    [string]$UPC = "032429327581",
+    [Parameter(Mandatory = $true)]
+    [string]$UPC,
 
     [Parameter(Mandatory = $false)]
     [string]$OutputPath = ".\Output",
