@@ -1385,15 +1385,15 @@ function Invoke-DiscRip {
     )
 
     # 0. Ensure Absolute Path
-    # Resolve relative paths (like .\Output) to absolute paths to prevent issues with makemkvcon or file checks
-    $OutputPath = Resolve-Path -Path $OutputPath -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Path
-    if (-not $OutputPath) {
-        # If path doesn't exist yet, try to resolve parent... or just expand it manually if possible
-        # Simple approach: if relative, join with CWD
-        if (-not [System.IO.Path]::IsPathRooted($OutputPath)) {
-            $OutputPath = Join-Path (Get-Location).Path $OutputPath
-        }
+    # Root relative paths (like .\Output) against the CWD FIRST, so a not-yet-existing target
+    # still becomes the requested absolute path. (Resolve-Path returns nothing for a missing
+    # path; using it first would null out $OutputPath and silently fall back to the CWD.)
+    if (-not [System.IO.Path]::IsPathRooted($OutputPath)) {
+        $OutputPath = Join-Path (Get-Location).Path $OutputPath
     }
+    # Normalize (e.g. collapse ..\) only if it already exists; otherwise keep the rooted path.
+    $resolved = Resolve-Path -Path $OutputPath -ErrorAction SilentlyContinue
+    if ($resolved) { $OutputPath = $resolved.Path }
 
     # 1. Content Hash
     $contentHash = Get-DiscContentHash -DriveIndex $DriveIndex
