@@ -81,7 +81,7 @@ try {
                         Write-Host "      Title $($title.index): $($title.item.title)" -ForegroundColor White
                     }
                 }
-                if ($titlesWithItems.Count > 5) {
+                if ($titlesWithItems.Count -gt 5) {
                     Write-Host "      ... and $($titlesWithItems.Count - 5) more" -ForegroundColor Gray
                 }
             }
