@@ -55,6 +55,9 @@ param(
 # ============================================================================
 
 $DiscDBApiUrl = "https://thediscdb.com/graphql/"
+# DiscDB stores image fields as relative paths (e.g. "Movie/title-2019/cover.jpg");
+# the site serves them resized from /images/<path>. See TheDiscDb/web MediaImage.razor.
+$DiscDBImageBaseUrl = "https://thediscdb.com/images/"
 $ErrorActionPreference = "Stop"
 
 $script:LogFilePath = Join-Path $PSScriptRoot "ripper.log"
@@ -111,12 +114,28 @@ function Invoke-GraphQLQuery {
 
     try {
         $response = Invoke-RestMethod -Uri $DiscDBApiUrl -Method Post -Body $body -ContentType "application/json"
+        # GraphQL returns HTTP 200 even on query errors; surface them (data may be null/partial).
+        # Callers null-guard the result and fall through to the next lookup tier.
+        if ($response.errors) {
+            $msgs = ($response.errors | ForEach-Object { $_.message }) -join '; '
+            Write-Log "GraphQL returned errors: $msgs" -Level Warning
+        }
         return $response
     }
     catch {
         Write-Log "GraphQL query failed: $_" -Level Error
         throw
     }
+}
+
+function ConvertTo-DiscDbImageUrl {
+    param([string]$ImageRef)
+
+    # DiscDB image fields are relative paths; resolve them against the /images/ host.
+    # Absolute URLs (e.g. from Amazon) are returned unchanged.
+    if ([string]::IsNullOrWhiteSpace($ImageRef)) { return $null }
+    if ($ImageRef -match '^https?://') { return $ImageRef }
+    return $DiscDBImageBaseUrl + $ImageRef.TrimStart('/')
 }
 
 function Get-AmazonMetadata {
@@ -246,21 +265,21 @@ function Get-AmazonMetadata {
     }
 }
 
-function Get-ReleaseFromDiscDB {
-    param([string]$ASIN)
-
-    Write-Log "Querying DiscDB for ASIN: $ASIN"
-
-    $query = @"
-query GetReleaseByASIN {
-  mediaItems(first: 1, where: { releases: { some: { asin: { eq: "$ASIN" } } } }) {
+# Shared field selection for a media item + its matching release(s), discs and titles.
+# Filters are passed as GraphQL *variables* (not interpolated) to prevent injection and
+# to let Get-ReleaseFromDiscDB / Get-ReleaseByContentHash / the UPC lookup reuse one query.
+# Mirrors DiscDB's own GetDiscDetailByContentHash selection (includes imageUrl for cover art).
+$script:ReleaseQuery = @'
+query GetRelease($mediaWhere: MediaItemFilterInput!, $releaseWhere: ReleaseFilterInput!) {
+  mediaItems(first: 1, where: $mediaWhere) {
     nodes {
       id
       title
       year
       type
       plot
-      releases(where: { asin: { eq: "$ASIN" } }) {
+      imageUrl
+      releases(where: $releaseWhere) {
         id
         slug
         title
@@ -272,6 +291,8 @@ query GetReleaseByASIN {
         releaseDate
         type
         fullTitle
+        imageUrl
+        backImageUrl
         discs(order: { index: ASC }) {
           id
           index
@@ -316,112 +337,68 @@ query GetReleaseByASIN {
     }
   }
 }
-"@
+'@
 
-    $result = Invoke-GraphQLQuery -Query $query
+function Get-DiscDbReleaseByFilter {
+    param(
+        [hashtable]$MediaWhere,
+        [hashtable]$ReleaseWhere,
+        [string]$Description
+    )
 
-    if ($result.data.mediaItems.nodes.Count -eq 0) {
-        Write-Log "No release found in DiscDB for ASIN: $ASIN" -Level Warning
+    $variables = @{
+        mediaWhere   = $MediaWhere
+        releaseWhere = $ReleaseWhere
+    }
+
+    $result = Invoke-GraphQLQuery -Query $script:ReleaseQuery -Variables $variables
+
+    # Filter out $null so an error/empty response (where .nodes is null) reports "not found"
+    # rather than yielding a single $null element (@($null).Count -eq 1).
+    $nodes = @($result.data.mediaItems.nodes | Where-Object { $_ })
+    if ($nodes.Count -eq 0) {
+        Write-Log "No release found in DiscDB for $Description" -Level Warning
         return $null
     }
 
-    $mediaItem = $result.data.mediaItems.nodes[0]
-    $release = $mediaItem.releases[0]
+    $mediaItem = $nodes[0]
+    $releases = @($mediaItem.releases | Where-Object { $_ })
+    if ($releases.Count -eq 0) {
+        Write-Log "Media item found but no matching release for $Description" -Level Warning
+        return $null
+    }
 
+    $release = $releases[0]
     Write-Log "Found release: $($release.fullTitle)" -Level Info
+
+    # Prefer the release-specific cover, fall back to the media item poster.
+    $imageRef = if ($release.imageUrl) { $release.imageUrl } else { $mediaItem.imageUrl }
+
     return @{
         MediaItem = $mediaItem
         Release   = $release
+        ImageUrl  = ConvertTo-DiscDbImageUrl $imageRef
     }
+}
+
+function Get-ReleaseFromDiscDB {
+    param([string]$ASIN)
+
+    Write-Log "Querying DiscDB for ASIN: $ASIN"
+    return Get-DiscDbReleaseByFilter `
+        -MediaWhere   @{ releases = @{ some = @{ asin = @{ eq = $ASIN } } } } `
+        -ReleaseWhere @{ asin = @{ eq = $ASIN } } `
+        -Description  "ASIN: $ASIN"
 }
 
 function Get-ReleaseByContentHash {
     param([string]$ContentHash)
 
     Write-Log "Querying DiscDB by content hash: $ContentHash"
-
-    $query = @"
-query GetReleaseByContentHash {
-  mediaItems(first: 1, where: { releases: { some: { discs: { some: { contentHash: { eq: "$ContentHash" } } } } } }) {
-    nodes {
-      id
-      title
-      year
-      type
-      plot
-      releases(where: { discs: { some: { contentHash: { eq: "$ContentHash" } } } }) {
-        id
-        slug
-        title
-        asin
-        upc
-        regionCode
-        locale
-        year
-        releaseDate
-        type
-        fullTitle
-        discs(order: { index: ASC }) {
-          id
-          index
-          name
-          format
-          contentHash
-          titles(order: { index: ASC }) {
-            id
-            index
-            comment
-            sourceFile
-            segmentMap
-            duration
-            size
-            displaySize
-            description
-            itemType
-            season
-            episode
-            hasItem
-            item {
-              title
-              type
-              description
-              season
-              episode
-            }
-            tracks {
-              index
-              name
-              type
-              resolution
-              aspectRatio
-              audioType
-              languageCode
-              language
-              description
-            }
-          }
-        }
-      }
-    }
-  }
-}
-"@
-
-    $result = Invoke-GraphQLQuery -Query $query
-
-    if ($result.data.mediaItems.nodes.Count -eq 0) {
-        Write-Log "No release found in DiscDB for content hash: $ContentHash" -Level Warning
-        return $null
-    }
-
-    $mediaItem = $result.data.mediaItems.nodes[0]
-    $release = $mediaItem.releases[0]
-
-    Write-Log "Found release by content hash: $($release.fullTitle)" -Level Info
-    return @{
-        MediaItem = $mediaItem
-        Release   = $release
-    }
+    return Get-DiscDbReleaseByFilter `
+        -MediaWhere   @{ releases = @{ some = @{ discs = @{ some = @{ contentHash = @{ eq = $ContentHash } } } } } } `
+        -ReleaseWhere @{ discs = @{ some = @{ contentHash = @{ eq = $ContentHash } } } } `
+        -Description  "content hash: $ContentHash"
 }
 
 function Get-MakeMKVDiscInfo {
@@ -999,30 +976,15 @@ function Get-ReleaseInfo {
     # 2. Try UPC/ASIN lookup
     Write-Log "Content hash lookup failed or no hash available, trying UPC lookup..." -Level Info
     
-    # Try DiscDB by UPC
-    $upcQuery = @"
-query GetReleaseByUPC {
-  mediaItems(first: 1, where: { releases: { some: { upc: { eq: "$UPC" } } } }) {
-    nodes {
-      releases(where: { upc: { eq: "$UPC" } }) {
-        asin
-      }
-    }
-  }
-}
-"@
+    # Try DiscDB by UPC directly (one round-trip; the full release is fetched, not just the ASIN)
     try {
-        $upcResult = Invoke-GraphQLQuery -Query $upcQuery
-        if ($upcResult.data.mediaItems.nodes.Count -gt 0) {
-            $release = $upcResult.data.mediaItems.nodes[0].releases[0]
-            if ($release.asin) {
-                Write-Log "Found ASIN from DiscDB: $($release.asin)" -Level Info
-                $releaseData = Get-ReleaseFromDiscDB -ASIN $release.asin
-                if ($releaseData) {
-                    Show-ReleaseDebugInfo -Release $releaseData.Release
-                    return $releaseData
-                }
-            }
+        $releaseData = Get-DiscDbReleaseByFilter `
+            -MediaWhere   @{ releases = @{ some = @{ upc = @{ eq = $UPC } } } } `
+            -ReleaseWhere @{ upc = @{ eq = $UPC } } `
+            -Description  "UPC: $UPC"
+        if ($releaseData) {
+            Show-ReleaseDebugInfo -Release $releaseData.Release
+            return $releaseData
         }
     }
     catch {
@@ -1039,8 +1001,8 @@ query GetReleaseByUPC {
             $releaseData = Get-ReleaseFromDiscDB -ASIN $amazonMeta.ASIN
             if ($releaseData) {
                 Write-Log "Found match in DiscDB using Amazon ASIN!" -Level Info
-                # Attach Amazon image if DiscDB one is missing (optional, but good to have)
-                $releaseData.ImageUrl = $amazonMeta.ImageUrl
+                # Prefer DiscDB's cover; only fall back to the Amazon image if DiscDB has none.
+                if (-not $releaseData.ImageUrl) { $releaseData.ImageUrl = $amazonMeta.ImageUrl }
                 Show-ReleaseDebugInfo -Release $releaseData.Release
                 return $releaseData
             }
