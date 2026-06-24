@@ -58,6 +58,8 @@ $DiscDBApiUrl = "https://thediscdb.com/graphql/"
 # DiscDB stores image fields as relative paths (e.g. "Movie/title-2019/cover.jpg");
 # the site serves them resized from /images/<path>. See TheDiscDb/web MediaImage.razor.
 $DiscDBImageBaseUrl = "https://thediscdb.com/images/"
+$WebUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+$WebTimeoutSec = 30
 $ErrorActionPreference = "Stop"
 
 $script:LogFilePath = Join-Path $PSScriptRoot "ripper.log"
@@ -138,6 +140,21 @@ function ConvertTo-DiscDbImageUrl {
     return $DiscDBImageBaseUrl + $ImageRef.TrimStart('/')
 }
 
+function Get-AmazonPageContent {
+    param([string]$Url)
+
+    # Fetch with a timeout and detect bot/CAPTCHA walls so a blocked request fails loudly
+    # instead of feeding an error page to the scraping regexes (which would "match nothing").
+    $resp = Invoke-WebRequest -Uri $Url -UserAgent $WebUserAgent -UseBasicParsing -TimeoutSec $WebTimeoutSec
+    if ($resp.StatusCode -ne 200) {
+        throw "Amazon returned HTTP $($resp.StatusCode) for $Url"
+    }
+    if ($resp.Content -match 'Robot Check|Enter the characters you see below|To discuss automated access|api-services-support@amazon\.com') {
+        throw "Amazon served a bot/CAPTCHA challenge (request blocked)"
+    }
+    return $resp.Content
+}
+
 function Get-AmazonMetadata {
     param([string]$UPC)
 
@@ -146,8 +163,7 @@ function Get-AmazonMetadata {
     try {
         # Step 1: Find ASIN
         $searchUrl = "https://www.amazon.com/s?k=$UPC"
-        $response = Invoke-WebRequest -Uri $searchUrl -UserAgent "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36" -UseBasicParsing
-        $content = $response.Content
+        $content = Get-AmazonPageContent -Url $searchUrl
 
         # Check for no results
         if ($content -match 'No results for|did not match any products') {
@@ -183,8 +199,7 @@ function Get-AmazonMetadata {
 
         # Step 2: Get Product Page
         $productUrl = "https://www.amazon.com/dp/$asin"
-        $productResponse = Invoke-WebRequest -Uri $productUrl -UserAgent "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36" -UseBasicParsing
-        $content = $productResponse.Content
+        $content = Get-AmazonPageContent -Url $productUrl
 
         # Step 3: Scrape Metadata
         $metadata = @{
@@ -1392,7 +1407,7 @@ function Invoke-DiscRip {
         $imagePath = Join-Path $outputDir "front.jpg"
         if (-not (Test-Path $imagePath)) {
             try {
-                Invoke-WebRequest -Uri $ReleaseData.ImageUrl -OutFile $imagePath -UserAgent "Mozilla/5.0"
+                Invoke-WebRequest -Uri $ReleaseData.ImageUrl -OutFile $imagePath -UserAgent $WebUserAgent -TimeoutSec $WebTimeoutSec
                 $finalImagePath = $imagePath
             }
             catch { Write-Log "Failed to download cover image: $_" -Level Warning }
