@@ -1,7 +1,200 @@
-﻿@page "/"
+@page "/"
+@rendermode InteractiveServer
+@using Ripper.Core.Abstractions
+@using Ripper.Core.Models
+@using Ripper.Core.Util
+@using Ripper.Infrastructure.Services
+@inject ScanService Scanner
+@inject IDriveService Drives
 
-<PageTitle>Home</PageTitle>
+<PageTitle>Ripper — Scan</PageTitle>
 
-<h1>Hello, world!</h1>
+<h1>Scan a disc</h1>
 
-Welcome to your new app.
+@if (_state == State.Idle)
+{
+    @if (_drives.Count == 0)
+    {
+        <div class="alert alert-warning">
+            No optical drive detected. See <a href="health">host health</a> for details.
+        </div>
+    }
+    else
+    {
+        <div class="row g-3" style="max-width: 40rem;">
+            <div class="col-12">
+                <label class="form-label">Drive</label>
+                <select class="form-select" @bind="_driveIndex">
+                    @foreach (var d in _drives)
+                    {
+                        <option value="@d.Index">[@d.Index] @d.Name @d.Description</option>
+                    }
+                </select>
+            </div>
+            <div class="col-12">
+                <label class="form-label">UPC (barcode on the box)</label>
+                <input class="form-control" @bind="_upc" placeholder="e.g. 032429244482" />
+            </div>
+            <div class="col-12">
+                <button class="btn btn-primary" @onclick="RunScan" disabled="@string.IsNullOrWhiteSpace(_upc)">
+                    Scan disc
+                </button>
+            </div>
+        </div>
+    }
+}
+else if (_state == State.Scanning)
+{
+    <div class="d-flex align-items-center gap-2">
+        <div class="spinner-border" role="status" aria-hidden="true"></div>
+        <span>Scanning disc @_driveIndex … this can take a minute while MakeMKV reads the disc.</span>
+    </div>
+}
+else if (_state == State.Error)
+{
+    <div class="alert alert-danger">
+        <strong>Scan failed.</strong> @_error
+    </div>
+    <button class="btn btn-secondary" @onclick="Reset">Back</button>
+}
+else if (_state == State.Review && _result is not null)
+{
+    <div class="d-flex gap-3 mb-3">
+        @if (!string.IsNullOrEmpty(_result.CoverUrl))
+        {
+            <img src="@_result.CoverUrl" alt="cover" style="height: 8rem; border-radius: .25rem;" />
+        }
+        <div>
+            <h3 class="mb-1">@(_result.MediaTitle ?? _result.DiscName) @(_result.Year is int y ? $"({y})" : "")</h3>
+            <div class="text-muted">@_result.ReleaseFullTitle</div>
+            <div>
+                <span class="badge bg-info">@(_result.Source?.ToString() ?? "Unresolved")</span>
+                <span class="text-muted ms-2">Disc: @_result.DiscName</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="mb-2 d-flex gap-2">
+        <button class="btn btn-sm btn-outline-primary" @onclick="KeepMainOnly">Keep mapped only</button>
+        <button class="btn btn-sm btn-outline-primary" @onclick="KeepAll">Keep all</button>
+        <button class="btn btn-sm btn-outline-secondary" @onclick="KeepNone">Keep none</button>
+        <span class="ms-auto align-self-center text-muted">@KeptCount of @_result.Titles.Count selected</span>
+    </div>
+
+    <table class="table table-sm align-middle">
+        <thead>
+            <tr>
+                <th style="width: 3rem;">Keep</th>
+                <th style="width: 3rem;">#</th>
+                <th>Resolved name</th>
+                <th>Type</th>
+                <th>Duration</th>
+                <th>Size</th>
+                <th>Match</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var t in _result.Titles)
+            {
+                <tr class="@(_keep[t.LocalIndex] ? "" : "text-muted")">
+                    <td><input type="checkbox" class="form-check-input" checked="@_keep[t.LocalIndex]"
+                               @onchange="e => Toggle(t.LocalIndex, e)" /></td>
+                    <td>@t.LocalIndex</td>
+                    <td>
+                        @if (t.ResolvedName is not null)
+                        {
+                            <span>@t.ResolvedName</span>
+                        }
+                        else
+                        {
+                            <span class="fst-italic">— unmapped (@t.SourceFile) —</span>
+                        }
+                    </td>
+                    <td>@(t.ItemType ?? "")</td>
+                    <td>@t.Duration</td>
+                    <td>@t.DisplaySize</td>
+                    <td>@(t.MatchTier ?? "")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    <div class="d-flex gap-2">
+        <button class="btn btn-success" disabled title="Ripping arrives in a later session">
+            Rip selected (@KeptCount)
+        </button>
+        <button class="btn btn-secondary" @onclick="Reset">Scan another</button>
+    </div>
+
+    @if (_result.Messages.Count > 0)
+    {
+        <details class="mt-3">
+            <summary>MakeMKV messages (@_result.Messages.Count)</summary>
+            <pre class="small">@string.Join("\n", _result.Messages)</pre>
+        </details>
+    }
+}
+
+@code {
+    private enum State { Idle, Scanning, Review, Error }
+
+    private State _state = State.Idle;
+    private IReadOnlyList<OpticalDrive> _drives = [];
+    private int _driveIndex;
+    private string _upc = "";
+    private ScanResult? _result;
+    private string? _error;
+    private readonly Dictionary<int, bool> _keep = [];
+
+    private int KeptCount => _keep.Count(kv => kv.Value);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _drives = await Drives.ListDrivesAsync();
+    }
+
+    private async Task RunScan()
+    {
+        _error = null;
+        _state = State.Scanning;
+        StateHasChanged(); // show the spinner before the long await
+
+        try
+        {
+            _result = await Scanner.ScanAsync(_driveIndex, _upc?.Trim());
+            _keep.Clear();
+            foreach (var t in _result.Titles) _keep[t.LocalIndex] = t.SuggestedKeep;
+            _state = State.Review;
+        }
+        catch (Exception ex)
+        {
+            _error = ErrorHintProvider.GetHint(ex) ?? ex.Message;
+            _state = State.Error;
+        }
+    }
+
+    private void Toggle(int index, ChangeEventArgs e) => _keep[index] = (bool)(e.Value ?? false);
+
+    private void KeepMainOnly()
+    {
+        if (_result is null) return;
+        foreach (var t in _result.Titles) _keep[t.LocalIndex] = t.IsMapped;
+    }
+
+    private void KeepAll()
+    {
+        foreach (var k in _keep.Keys.ToList()) _keep[k] = true;
+    }
+
+    private void KeepNone()
+    {
+        foreach (var k in _keep.Keys.ToList()) _keep[k] = false;
+    }
+
+    private void Reset()
+    {
+        _result = null;
+        _error = null;
+        _state = State.Idle;
+    }
+}

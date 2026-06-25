@@ -12,13 +12,11 @@ Master spec: [PLAN.md](PLAN.md). Update + commit this file at the **end of every
 
 ## Next up
 
-**Session 9 — MVP: Scan/Review UI.** Build a `ScanService` (orchestrate
-`IDriveService.ReadDiscStructureAsync` → `DiscContentHasher` → `IMakeMkvClient.ScanDiscAsync` →
-`ReleaseResolver` → `TitleMapper`; detect main-feature dup → policy) returning a `ScanResult`, and
-the Blazor UI states Idle (drive list) → Scanning (spinner + MakeMKV log tail) → Review (title grid:
-checkbox, resolved name, duration, size, type badge, cover; main/all/none). **Done = insert disc →
-see resolved names + keep/skip.** This completes the MVP. (UPC input needed — the user supplies the
-box barcode; mandatory like the PS `-UPC`.)
+**Session 10 — Job queue + progress parser.** New `RipJob` + `IRipJobQueue`
+(`System.Threading.Channels`) + `IRipJobStore` (in-memory `ConcurrentDictionary`) +
+`RipJobWorker : BackgroundService` (dequeues serially). Port the `--robot --progress=-same`
+`PRGV/PRGC/PRGT` lines into a pure `MakeMkvProgressParser` → `RipProgress`. **Done =
+progress-parser tests green + worker dequeues.** (No rip execution yet — that's Session 11.)
 
 ## Session log
 
@@ -33,7 +31,7 @@ box barcode; mandatory like the PS `-UPC`.)
 | 6 | Abstractions + DI + Blazor host | [x] | 4 abstractions (`IMakeMkvClient`/`IDriveService`/`IDiscDbClient`/`IAmazonScraper`) + models (`OpticalDrive`/`DiscStructure`/`MakeMkvScanResult`/`RipProgress`/`AmazonMetadata`), `RipperOptions`, `Null*` impls + `HealthService`, DI extension, `/health` page; app boots → health page shows **degraded** (verified live, 200) |
 | 7 | MakeMKV scan + Windows drives | [x] | `MakeMkvCliClient` (shell out + robot parse, exe resolve), `WindowsDriveService` (CIM enum, BDMV/VIDEO_TS read, IOCTL eject), platform DI (Windows→real, else Null), `Ripper.Cli scan` harness; **live-verified**: real path ran end-to-end (drive enumerated, scan→parse, 0 titles on empty drive) |
 | 8 | DiscDB + Amazon + resolver | [x] | `DiscDbGraphQlClient` (GetRelease query, by hash/UPC/ASIN), `AmazonScraper`, `ReleaseResolver` waterfall + HttpClient DI + `Ripper.Cli resolve`; **live-verified**: UPC 032429244482 → DiscDb "10 Cloverfield Lane (2016)", 2 discs/72 titles. 6 resolver tests → 57 green |
-| 9 | MVP: Scan/Review UI | [ ] | |
+| 9 | **MVP: Scan/Review UI** | [x] | `ScanService` (hash→scan→resolve→map→merge) + `ScanResult`/`ScanTitle` DTOs; `MappedTitle.MatchTier` added; Blazor `/` Idle→Scanning→Review (drive+UPC, title grid, keep/skip, cover); `Ripper.Cli mvp`. **Live-verified**: real Willy Wonka BD + UPC 883929692606 → main feature + 2 extras + trailer resolved & suggested-keep. 59 green |
 | 10 | Job queue + progress parser | [ ] | |
 | 11 | Rip execution | [ ] | |
 | 12 | Ripping/Done UI + cancel | [ ] | |
@@ -93,3 +91,16 @@ box barcode; mandatory like the PS `-UPC`.)
   UPC tier works live. `Get-ReleaseInfo`'s unused `$ASIN` param was dropped from `ResolveAsync`.
 - 2026-06-25 (S8): `Ripper.Cli resolve <UPC>` added. Verified against UPCs harvested live from the
   DiscDB API (e.g. 032429244482, 786936795271).
+- 2026-06-25 (S9): **Single-disc scan applies NO cross-disc dedup policy.** Defaulting to HighestOnly
+  wrongly dropped the inserted Blu-ray's main feature because the release also has a UHD disc
+  (higher rank). The dedup is correct only when ripping a whole multi-disc release at once → moved to
+  the Phase 5 multi-disc queue. `ScanService` calls `GetDiscTitleMapping` with no policy.
+  `ResolutionRanker` stays unused by the scan path for now (kept for the queue).
+- 2026-06-25 (S9): Disc→DiscDB-disc selection works via the **contentHash field comparison** inside
+  `GetDiscTitleMapping` (local hash vs each release disc's stored `contentHash`) — this is a *local*
+  compare, distinct from the broken server-side content-hash *query*. Live: matched BD disc index 1
+  of the Willy Wonka release even though `discIndex` arg was 0.
+- 2026-06-25 (S9): Added `MappedTitle.MatchTier` (threaded `TitleMatch.Tier` through
+  `NewMappedTitle`) for the Review grid. `ScanResult`/`ScanTitle` DTOs in Core. Removed the template
+  `Counter`/`Weather` pages; `/` is now the Scan page, nav = Scan + Health. `Ripper.Cli mvp <UPC>`
+  runs the exact `ScanService` the UI uses.
