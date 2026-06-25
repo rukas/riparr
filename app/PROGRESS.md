@@ -12,11 +12,12 @@ Master spec: [PLAN.md](PLAN.md). Update + commit this file at the **end of every
 
 ## Next up
 
-**Session 10 — Job queue + progress parser.** New `RipJob` + `IRipJobQueue`
-(`System.Threading.Channels`) + `IRipJobStore` (in-memory `ConcurrentDictionary`) +
-`RipJobWorker : BackgroundService` (dequeues serially). Port the `--robot --progress=-same`
-`PRGV/PRGC/PRGT` lines into a pure `MakeMkvProgressParser` → `RipProgress`. **Done =
-progress-parser tests green + worker dequeues.** (No rip execution yet — that's Session 11.)
+**Session 11 — Rip execution.** Implement `MakeMkvCliClient.RipTitleAsync` (port
+`Invoke-MakeMKVRip` 907-988: `makemkvcon --progress=-same mkv disc:N <title> <out>`, stream stdout
+through `MakeMkvProgressParser`, exit-code check). Post-rip: find `title00.mkv` → rename to the
+mapped name with file-unlock polling (port `Wait-FileUnlock` 885-905); write `front.jpg` /
+`disc_summary.txt` / `makemkv_output.txt` / `title_mapping.csv`. Worker calls into this; needs the
+output-dir construction (`New-OutputDirectory` 713-729). **Done = one title rips + renames.**
 
 ## Session log
 
@@ -32,7 +33,7 @@ progress-parser tests green + worker dequeues.** (No rip execution yet — that'
 | 7 | MakeMKV scan + Windows drives | [x] | `MakeMkvCliClient` (shell out + robot parse, exe resolve), `WindowsDriveService` (CIM enum, BDMV/VIDEO_TS read, IOCTL eject), platform DI (Windows→real, else Null), `Ripper.Cli scan` harness; **live-verified**: real path ran end-to-end (drive enumerated, scan→parse, 0 titles on empty drive) |
 | 8 | DiscDB + Amazon + resolver | [x] | `DiscDbGraphQlClient` (GetRelease query, by hash/UPC/ASIN), `AmazonScraper`, `ReleaseResolver` waterfall + HttpClient DI + `Ripper.Cli resolve`; **live-verified**: UPC 032429244482 → DiscDb "10 Cloverfield Lane (2016)", 2 discs/72 titles. 6 resolver tests → 57 green |
 | 9 | **MVP: Scan/Review UI** | [x] | `ScanService` (hash→scan→resolve→map→merge) + `ScanResult`/`ScanTitle` DTOs; `MappedTitle.MatchTier` added; Blazor `/` Idle→Scanning→Review (drive+UPC, title grid, keep/skip, cover); `Ripper.Cli mvp`. **Live-verified**: real Willy Wonka BD + UPC 883929692606 → main feature + 2 extras + trailer resolved & suggested-keep. 59 green |
-| 10 | Job queue + progress parser | [ ] | |
+| 10 | Job queue + progress parser | [x] | `MakeMkvProgressParser` (PRGC/PRGV → `RipProgress`, stateful), `RipJob`/`RipJobTitle`/`RipJobStatus`, `IRipJobQueue`+`ChannelRipJobQueue`, `IRipJobStore`+`InMemoryRipJobStore`, `RipJobWorker : BackgroundService` (serial dequeue, per-title status); 11 tests → 70 green; app boots with worker idling |
 | 11 | Rip execution | [ ] | |
 | 12 | Ripping/Done UI + cancel | [ ] | |
 | 13 | Linux drives | [ ] | |
@@ -104,3 +105,9 @@ progress-parser tests green + worker dequeues.** (No rip execution yet — that'
   `NewMappedTitle`) for the Review grid. `ScanResult`/`ScanTitle` DTOs in Core. Removed the template
   `Counter`/`Weather` pages; `/` is now the Scan page, nav = Scan + Health. `Ripper.Cli mvp <UPC>`
   runs the exact `ScanService` the UI uses.
+- 2026-06-25 (S10): The PS script never parsed `PRGV/PRGC/PRGT` (progress just streamed to console),
+  so `MakeMkvProgressParser` is new, built from the robot format: `PRGV:current,total,max` →
+  percentages (guard max=0), `PRGC:code,id,"name"` → current-op. The worker is wired to consume
+  `IMakeMkvClient.RipTitleAsync` (still NotImplemented until S11); S11's real `RipTitleAsync` is what
+  feeds stdout through the parser. Infra added Hosting.Abstractions + Logging.Abstractions.
+  Worker registered via `AddHostedService` — idles on the empty channel; UI enqueue is Session 12.
