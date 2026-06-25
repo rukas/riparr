@@ -67,6 +67,8 @@ public sealed class ScanService(
             CoverUrl: release?.ImageUrl,
             MatchedDiscIndex: mapping.MatchedDiscIndex,
             Titles: titles,
-            Messages: discInfo.Errors);
+            Messages: discInfo.Errors,
+            DiscInfo: discInfo,
+            RawMakeMkvOutput: scan.RawOutput);
     }
 }

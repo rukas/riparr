@@ -18,6 +18,13 @@ public static partial class FileNameSanitizer
     public static string SanitizeEdition(string? edition) =>
         SingleWhitespace().Replace(IllegalChars().Replace(edition ?? "", "_"), "_");
 
+    /// <summary>
+    /// <c>[\\/:*?"&lt;&gt;|]</c> → underscore, keeping spaces. Used for output path segments
+    /// (media folder / release folder), mirroring the script's <c>-replace '[\\/:*?"&lt;&gt;|]', '_'</c>.
+    /// </summary>
+    public static string SanitizePathSegment(string? segment) =>
+        IllegalChars().Replace(segment ?? "", "_");
+
     [GeneratedRegex(@"[\\/:*?""<>|]")]
     private static partial Regex IllegalChars();
 
