@@ -4,6 +4,7 @@ using Ripper.Infrastructure.Amazon;
 using Ripper.Infrastructure.Degraded;
 using Ripper.Infrastructure.DiscDb;
 using Ripper.Infrastructure.Drives;
+using Ripper.Infrastructure.Jobs;
 using Ripper.Infrastructure.MakeMkv;
 using Ripper.Infrastructure.Services;
 
@@ -49,6 +50,11 @@ public static class DependencyInjection
         services.AddScoped<ReleaseResolver>();
         services.AddScoped<ScanService>();
         services.AddScoped<HealthService>();
+
+        // Rip job queue/store + the single serial worker (rip execution lands in Session 11).
+        services.AddSingleton<IRipJobQueue, ChannelRipJobQueue>();
+        services.AddSingleton<IRipJobStore, InMemoryRipJobStore>();
+        services.AddHostedService<RipJobWorker>();
         return services;
     }
 }
