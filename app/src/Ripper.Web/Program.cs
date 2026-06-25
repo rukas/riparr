@@ -1,6 +1,7 @@
 using Ripper.Core.Configuration;
 using Ripper.Infrastructure;
 using Ripper.Web.Components;
+using Ripper.Web.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -11,6 +12,9 @@ builder.Services.AddRazorComponents()
 // Bind app options (appsettings + env overrides) and register Ripper services.
 builder.Services.Configure<RipperOptions>(builder.Configuration.GetSection(RipperOptions.SectionName));
 builder.Services.AddRipperInfrastructure();
+
+// Per-circuit scan/rip flow state so navigation between pages doesn't lose an in-progress scan/rip.
+builder.Services.AddScoped<SessionState>();
 
 var app = builder.Build();
 
