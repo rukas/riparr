@@ -66,6 +66,7 @@ public sealed class ScanService(
             ReleaseFullTitle: release?.Release?.FullTitle,
             CoverUrl: release?.ImageUrl,
             MatchedDiscIndex: mapping.MatchedDiscIndex,
+            DiscCount: release?.Release?.Discs.Count ?? 0,
             Titles: titles,
             Messages: discInfo.Errors,
             DiscInfo: discInfo,

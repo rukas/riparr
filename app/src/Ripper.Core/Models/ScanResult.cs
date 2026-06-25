@@ -12,6 +12,7 @@ public sealed record ScanResult(
     string? ReleaseFullTitle,
     string? CoverUrl,
     int? MatchedDiscIndex,
+    int DiscCount,
     IReadOnlyList<ScanTitle> Titles,
     IReadOnlyList<string> Messages,
     DiscInfo DiscInfo,

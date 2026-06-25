@@ -54,6 +54,8 @@ public static class DependencyInjection
             c.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);
         });
 
+        // Process-lifetime cache so the next disc of a set reuses the first disc's resolved release.
+        services.AddSingleton<IReleaseCache, InMemoryReleaseCache>();
         services.AddScoped<ReleaseResolver>();
         services.AddScoped<ScanService>();
         services.AddScoped<HealthService>();
