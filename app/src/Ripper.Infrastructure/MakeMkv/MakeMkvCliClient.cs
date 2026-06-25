@@ -55,9 +55,12 @@ public sealed class MakeMkvCliClient(IOptions<RipperOptions> options) : IMakeMkv
             UseShellExecute = false,
             CreateNoWindow = true,
         };
+        // --robot makes makemkvcon emit machine-readable progress (PRGC/PRGV/PRGT) to stdout, which
+        // MakeMkvProgressParser reads. Without it the progress is human-readable text and won't parse,
+        // leaving the current-title bar stuck at "Starting…".
         foreach (var a in new[]
                  {
-                     $"--minlength={minLengthSec}", "--progress=-same", "mkv",
+                     "--robot", $"--minlength={minLengthSec}", "--progress=-same", "mkv",
                      $"disc:{driveIndex}", titleIndex.ToString(), outDir,
                  })
         {
