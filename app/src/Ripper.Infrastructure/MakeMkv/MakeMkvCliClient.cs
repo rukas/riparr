@@ -1,0 +1,97 @@
+using System.Diagnostics;
+using Microsoft.Extensions.Options;
+using Ripper.Core.Abstractions;
+using Ripper.Core.Configuration;
+using Ripper.Core.Models;
+using Ripper.Core.Parsing;
+
+namespace Ripper.Infrastructure.MakeMkv;
+
+/// <summary>
+/// Real MakeMKV client: shells out to <c>makemkvcon</c> and feeds robot output to
+/// <see cref="MakeMkvRobotParser"/>. Ports <c>Get-MakeMKVDiscInfo</c> (Rip-Disc.ps1 469-485). The
+/// executable is resolved from options, falling back to the platform default
+/// (<c>makemkvcon64.exe</c> on Windows, <c>makemkvcon</c> on PATH on Linux).
+/// </summary>
+public sealed class MakeMkvCliClient(IOptions<RipperOptions> options) : IMakeMkvClient
+{
+    private readonly RipperOptions _options = options.Value;
+
+    public Task<bool> IsAvailableAsync(CancellationToken ct = default) =>
+        Task.FromResult(ExecutableExists(ResolveExecutable()));
+
+    public async Task<MakeMkvScanResult> ScanDiscAsync(int driveIndex, int minLengthSec, CancellationToken ct = default)
+    {
+        var exe = ResolveExecutable();
+        if (!ExecutableExists(exe))
+            throw new InvalidOperationException($"MakeMKV not found at: {exe}");
+
+        var (exitCode, stdout) = await RunAsync(
+            exe, [$"--minlength={minLengthSec}", "--robot", "info", $"disc:{driveIndex}"], ct);
+
+        if (exitCode != 0)
+            throw new InvalidOperationException($"MakeMKV failed to read disc. Exit code: {exitCode}");
+
+        var discInfo = MakeMkvRobotParser.Parse(stdout);
+        return new MakeMkvScanResult(discInfo, stdout);
+    }
+
+    // Ripping is implemented in Session 11.
+    public IAsyncEnumerable<RipProgress> RipTitleAsync(
+        int driveIndex, int titleIndex, string outDir, int minLengthSec, CancellationToken ct = default) =>
+        throw new NotImplementedException("Rip execution lands in Session 11.");
+
+    private string ResolveExecutable()
+    {
+        var configured = _options.MakeMkv.ExecutablePath;
+        if (!string.IsNullOrWhiteSpace(configured)) return configured;
+        return OperatingSystem.IsWindows()
+            ? @"C:\Program Files (x86)\MakeMKV\makemkvcon64.exe"
+            : "makemkvcon";
+    }
+
+    private static bool ExecutableExists(string exe)
+    {
+        if (Path.IsPathRooted(exe)) return File.Exists(exe);
+
+        // Bare command name (e.g. Linux): look it up on PATH.
+        var paths = Environment.GetEnvironmentVariable("PATH")?.Split(Path.PathSeparator) ?? [];
+        return paths.Any(dir =>
+        {
+            try { return File.Exists(Path.Combine(dir, exe)); }
+            catch { return false; }
+        });
+    }
+
+    private static async Task<(int ExitCode, string StdOut)> RunAsync(string exe, string[] args, CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = exe,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (var a in args) psi.ArgumentList.Add(a);
+
+        using var proc = new Process { StartInfo = psi };
+        proc.Start();
+
+        var stdoutTask = proc.StandardOutput.ReadToEndAsync(ct);
+        var stderrTask = proc.StandardError.ReadToEndAsync(ct);
+        try
+        {
+            await proc.WaitForExitAsync(ct);
+        }
+        catch (OperationCanceledException)
+        {
+            try { proc.Kill(entireProcessTree: true); } catch { /* best effort */ }
+            throw;
+        }
+
+        var stdout = await stdoutTask;
+        await stderrTask; // drain so the process can exit cleanly
+        return (proc.ExitCode, stdout);
+    }
+}
