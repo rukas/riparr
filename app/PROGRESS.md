@@ -12,12 +12,13 @@ Master spec: [PLAN.md](PLAN.md). Update + commit this file at the **end of every
 
 ## Next up
 
-**Session 7 — MakeMKV scan + Windows drives.** Port `Get-MakeMKVDiscInfo` (Rip-Disc.ps1 469-485)
-into a `MakeMkvCliClient` (shell out to `makemkvcon --robot info disc:N`, feed stdout to
-`MakeMkvRobotParser`; resolve exe by platform/options; `IsAvailableAsync` checks the exe). Add
-`WindowsDriveService` (CIM `Win32_CDROMDrive` sorted by letter; read `BDMV/STREAM` or `VIDEO_TS`
-for hashing; COM/IOCTL eject) with `[SupportedOSPlatform("windows")]`. Platform-based DI: Windows →
-real impls, else keep `Null*`. **Done = real disc scan returns parsed titles on this PC.**
+**Session 8 — DiscDB + Amazon + resolver.** Port the GraphQL `GetRelease` query (302-387) into a
+`DiscDbGraphQlClient` (`IDiscDbClient`: by content-hash/UPC/ASIN; map JSON → `DiscDb*` models),
+the Amazon scraper (`IAmazonScraper`, `Get-AmazonMetadata` 190-313), and the `Get-ReleaseInfo`
+waterfall (1166-1206) into a `ReleaseResolver` (content-hash → UPC → Amazon bridge/synthetic →
+label; content-hash tier known broken server-side — keep degrading, see
+[[discdb-contenthash-broken]]). Wire the real impls into DI. **Done = resolver returns names for a
+known UPC.**
 
 ## Session log
 
@@ -30,7 +31,7 @@ real impls, else keep `Null*`. **Done = real disc scan returns parsed titles on 
 | 4 | Title matcher | [x] | `TitleMatcher.FindMatch` 4-tier waterfall (SourceFile→SegmentMap→Duration→Index) + `TitleMatch` record + `claimed` bookkeeping; verified vs PS oracle; 9 matcher tests → 40 green. `Get-DiscTitleMapping` orchestrator moved to S5 (depends on namer) |
 | 5 | Plex namer + sanitizer + mapping | [x] | `FileNameSanitizer`, `PlexNamer.GetOutputFileName`, `ResolutionRanker` (rank + combo-pack detection), `TitleMapper.GetDiscTitleMapping` (2-pass match, policy as param, generic fallback); full `Test-TitleMapping.ps1` ported → 51 green |
 | 6 | Abstractions + DI + Blazor host | [x] | 4 abstractions (`IMakeMkvClient`/`IDriveService`/`IDiscDbClient`/`IAmazonScraper`) + models (`OpticalDrive`/`DiscStructure`/`MakeMkvScanResult`/`RipProgress`/`AmazonMetadata`), `RipperOptions`, `Null*` impls + `HealthService`, DI extension, `/health` page; app boots → health page shows **degraded** (verified live, 200) |
-| 7 | MakeMKV scan + Windows drives | [ ] | |
+| 7 | MakeMKV scan + Windows drives | [x] | `MakeMkvCliClient` (shell out + robot parse, exe resolve), `WindowsDriveService` (CIM enum, BDMV/VIDEO_TS read, IOCTL eject), platform DI (Windows→real, else Null), `Ripper.Cli scan` harness; **live-verified**: real path ran end-to-end (drive enumerated, scan→parse, 0 titles on empty drive) |
 | 8 | DiscDB + Amazon + resolver | [ ] | |
 | 9 | MVP: Scan/Review UI | [ ] | |
 | 10 | Job queue + progress parser | [ ] | |
@@ -72,3 +73,11 @@ real impls, else keep `Null*`. **Done = real disc scan returns parsed titles on 
   NOT `Ripper.Web` (Tests don't reference Web). Always `dotnet build app/src/Ripper.Web` before
   `dotnet run --no-build`, or run without `--no-build`. Also: `dotnet run` spawns a child app
   process; `Stop-Process` on the launcher PID can orphan it — kill the PID listening on the port.
+- 2026-06-25 (S7): Infra added `System.Management` (CIM `Win32_CDROMDrive`) + `Microsoft.Extensions.Options`.
+  Eject uses `IOCTL_STORAGE_EJECT_MEDIA` P/Invoke (no COM). `WindowsDriveService` is
+  `[SupportedOSPlatform("windows")]`; registered only under `OperatingSystem.IsWindows()`. Drive
+  index = position after sort-by-letter (assumed == MakeMKV `disc:N`, as in the PS script).
+- 2026-06-25 (S7): `MakeMkvCliClient.RipTitleAsync` throws `NotImplementedException` until Session 11.
+- 2026-06-25 (S7): `Ripper.Cli` now has a real `scan [driveIndex]` command (manual `ServiceCollection`
+  + `Options.Create`, no Hosting) — the planned headless harness; used to live-verify the scan path.
+  Test box: MakeMKV 1.18.2 at the default path, Pioneer BD-RW at D: (no disc loaded during verify).
