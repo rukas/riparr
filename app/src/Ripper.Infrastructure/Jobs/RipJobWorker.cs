@@ -17,6 +17,7 @@ namespace Ripper.Infrastructure.Jobs;
 public sealed class RipJobWorker(
     IRipJobQueue queue,
     IRipJobStore store,
+    IRipHistoryStore history,
     IMakeMkvClient makeMkv,
     IDriveService drives,
     IHttpClientFactory httpClientFactory,
@@ -91,7 +92,21 @@ public sealed class RipJobWorker(
             logger.LogInformation("Rip job for disc '{DiscName}' canceled", job.DiscName);
         }
 
+        await RecordHistoryAsync(job);
         await TryEjectAsync(job.DriveIndex);
+    }
+
+    // Persist the finished job so it survives a restart (best-effort; never fails the rip).
+    private async Task RecordHistoryAsync(RipJob job)
+    {
+        try
+        {
+            await history.RecordAsync(job);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to record history for disc '{DiscName}'", job.DiscName);
+        }
     }
 
     // Rename MakeMKV's freshly-written title*.mkv to the resolved Plex name (collision-safe), after
