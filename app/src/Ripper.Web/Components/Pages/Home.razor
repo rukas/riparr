@@ -1,11 +1,18 @@
 @page "/"
 @rendermode InteractiveServer
+@implements IDisposable
+@using Microsoft.Extensions.Options
 @using Ripper.Core.Abstractions
+@using Ripper.Core.Configuration
 @using Ripper.Core.Models
 @using Ripper.Core.Util
+@using Ripper.Infrastructure.Jobs
 @using Ripper.Infrastructure.Services
 @inject ScanService Scanner
 @inject IDriveService Drives
+@inject IRipJobQueue Queue
+@inject IRipJobStore JobStore
+@inject IOptions<RipperOptions> Options
 
 <PageTitle>Ripper — Scan</PageTitle>
 
@@ -52,9 +59,7 @@ else if (_state == State.Scanning)
 }
 else if (_state == State.Error)
 {
-    <div class="alert alert-danger">
-        <strong>Scan failed.</strong> @_error
-    </div>
+    <div class="alert alert-danger"><strong>Scan failed.</strong> @_error</div>
     <button class="btn btn-secondary" @onclick="Reset">Back</button>
 }
 else if (_state == State.Review && _result is not null)
@@ -101,14 +106,8 @@ else if (_state == State.Review && _result is not null)
                                @onchange="e => Toggle(t.LocalIndex, e)" /></td>
                     <td>@t.LocalIndex</td>
                     <td>
-                        @if (t.ResolvedName is not null)
-                        {
-                            <span>@t.ResolvedName</span>
-                        }
-                        else
-                        {
-                            <span class="fst-italic">— unmapped (@t.SourceFile) —</span>
-                        }
+                        @if (t.ResolvedName is not null) { <span>@t.ResolvedName</span> }
+                        else { <span class="fst-italic">— unmapped (@t.SourceFile) —</span> }
                     </td>
                     <td>@(t.ItemType ?? "")</td>
                     <td>@t.Duration</td>
@@ -120,23 +119,75 @@ else if (_state == State.Review && _result is not null)
     </table>
 
     <div class="d-flex gap-2">
-        <button class="btn btn-success" disabled title="Ripping arrives in a later session">
+        <button class="btn btn-success" @onclick="RipSelected" disabled="@(KeptCount == 0)">
             Rip selected (@KeptCount)
         </button>
         <button class="btn btn-secondary" @onclick="Reset">Scan another</button>
     </div>
+}
+else if (_state == State.Ripping && _currentJob is not null)
+{
+    var job = _currentJob;
+    var terminal = job.Status is RipJobStatus.Completed or RipJobStatus.Failed or RipJobStatus.Canceled;
 
-    @if (_result.Messages.Count > 0)
+    <h3>@job.DiscName <span class="badge bg-@StatusColor(job.Status)">@job.Status</span></h3>
+
+    @if (!terminal)
     {
-        <details class="mt-3">
-            <summary>MakeMKV messages (@_result.Messages.Count)</summary>
-            <pre class="small">@string.Join("\n", _result.Messages)</pre>
-        </details>
+        <div class="mb-3" style="max-width: 40rem;">
+            <label class="form-label mb-1">Overall (@CompletedCount(job)/@job.Titles.Count titles)</label>
+            <div class="progress mb-2"><div class="progress-bar" style="width:@(JobOverall(job))%">@(JobOverall(job))%</div></div>
+
+            <label class="form-label mb-1">@(job.Progress?.CurrentOp ?? "Starting…")</label>
+            <div class="progress"><div class="progress-bar bg-info" style="width:@(job.Progress?.CurrentTitlePercent ?? 0)%">
+                @(job.Progress?.CurrentTitlePercent ?? 0)%</div></div>
+        </div>
+
+        <button class="btn btn-danger" @onclick="CancelJob">Cancel</button>
+    }
+
+    <table class="table table-sm mt-3" style="max-width: 40rem;">
+        <tbody>
+            @foreach (var t in job.Titles)
+            {
+                <tr>
+                    <td style="width:3rem;">@t.TitleIndex</td>
+                    <td>@(t.OutputFileName).mkv</td>
+                    <td><span class="badge bg-@StatusColor(t.Status)">@t.Status</span></td>
+                    <td class="text-danger small">
+                        @if (t.Status == RipJobStatus.Failed)
+                        {
+                            <div>@t.Error</div>
+                            @if (ErrorHintProvider.GetHint(t.Error) is { } hint) { <div><em>@hint</em></div> }
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    @if (terminal)
+    {
+        @if (job.Status == RipJobStatus.Completed || RippedFiles(job).Count > 0)
+        {
+            <div class="mt-2">
+                <strong>Output:</strong> <code>@job.OutputDirectory</code>
+                <ul>@foreach (var f in RippedFiles(job)) { <li>@f</li> }</ul>
+            </div>
+        }
+        <div class="d-flex gap-2">
+            @if (job.Status == RipJobStatus.Failed)
+            {
+                <button class="btn btn-warning" @onclick="RetryFailed">Retry failed</button>
+            }
+            <button class="btn btn-secondary" @onclick="Reset">Scan another</button>
+            <a class="btn btn-outline-secondary" href="jobs">All jobs</a>
+        </div>
     }
 }
 
 @code {
-    private enum State { Idle, Scanning, Review, Error }
+    private enum State { Idle, Scanning, Review, Error, Ripping }
 
     private State _state = State.Idle;
     private IReadOnlyList<OpticalDrive> _drives = [];
@@ -145,20 +196,18 @@ else if (_state == State.Review && _result is not null)
     private ScanResult? _result;
     private string? _error;
     private readonly Dictionary<int, bool> _keep = [];
+    private RipJob? _currentJob;
+    private CancellationTokenSource? _pollCts;
 
     private int KeptCount => _keep.Count(kv => kv.Value);
 
-    protected override async Task OnInitializedAsync()
-    {
-        _drives = await Drives.ListDrivesAsync();
-    }
+    protected override async Task OnInitializedAsync() => _drives = await Drives.ListDrivesAsync();
 
     private async Task RunScan()
     {
         _error = null;
         _state = State.Scanning;
-        StateHasChanged(); // show the spinner before the long await
-
+        StateHasChanged();
         try
         {
             _result = await Scanner.ScanAsync(_driveIndex, _upc?.Trim());
@@ -173,28 +222,93 @@ else if (_state == State.Review && _result is not null)
         }
     }
 
-    private void Toggle(int index, ChangeEventArgs e) => _keep[index] = (bool)(e.Value ?? false);
-
-    private void KeepMainOnly()
+    private async Task RipSelected()
     {
         if (_result is null) return;
-        foreach (var t in _result.Titles) _keep[t.LocalIndex] = t.IsMapped;
+        var selected = _result.Titles.Where(t => _keep[t.LocalIndex]).Select(t => t.LocalIndex);
+        await EnqueueAsync(selected);
     }
 
-    private void KeepAll()
+    private async Task RetryFailed()
     {
-        foreach (var k in _keep.Keys.ToList()) _keep[k] = true;
+        if (_result is null || _currentJob is null) return;
+        var failed = _currentJob.Titles.Where(t => t.Status == RipJobStatus.Failed).Select(t => t.TitleIndex);
+        await EnqueueAsync(failed);
     }
 
-    private void KeepNone()
+    private async Task EnqueueAsync(IEnumerable<int> titleIndices)
     {
-        foreach (var k in _keep.Keys.ToList()) _keep[k] = false;
+        if (_result is null) return;
+        var basePath = Path.GetFullPath(Options.Value.Output.BasePath);
+        _currentJob = RipJobFactory.Create(_result, _driveIndex, titleIndices, basePath);
+        JobStore.Add(_currentJob);
+        await Queue.EnqueueAsync(_currentJob);
+        _state = State.Ripping;
+        StartPolling();
     }
+
+    private void CancelJob() => _currentJob?.Cancellation.Cancel();
+
+    private void StartPolling()
+    {
+        _pollCts?.Cancel();
+        _pollCts = new CancellationTokenSource();
+        var ct = _pollCts.Token;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (!ct.IsCancellationRequested)
+                {
+                    await Task.Delay(500, ct);
+                    await InvokeAsync(StateHasChanged);
+                    if (_currentJob is null ||
+                        _currentJob.Status is not (RipJobStatus.Queued or RipJobStatus.Running))
+                        break;
+                }
+            }
+            catch (OperationCanceledException) { }
+        });
+    }
+
+    private static int CompletedCount(RipJob job) => job.Titles.Count(t => t.Status == RipJobStatus.Completed);
+
+    private static int JobOverall(RipJob job)
+    {
+        if (job.Titles.Count == 0) return 0;
+        var current = (job.Progress?.CurrentTitlePercent ?? 0) / 100.0;
+        var running = job.Titles.Any(t => t.Status == RipJobStatus.Running) ? current : 0;
+        return (int)Math.Round((CompletedCount(job) + running) / job.Titles.Count * 100);
+    }
+
+    private static List<string> RippedFiles(RipJob job)
+    {
+        try { return [.. Directory.GetFiles(job.OutputDirectory, "*.mkv").Select(Path.GetFileName)!]; }
+        catch { return []; }
+    }
+
+    private static string StatusColor(RipJobStatus s) => s switch
+    {
+        RipJobStatus.Completed => "success",
+        RipJobStatus.Failed => "danger",
+        RipJobStatus.Running => "info",
+        RipJobStatus.Canceled => "secondary",
+        _ => "secondary",
+    };
+
+    private void Toggle(int index, ChangeEventArgs e) => _keep[index] = (bool)(e.Value ?? false);
+    private void KeepMainOnly() { if (_result is not null) foreach (var t in _result.Titles) _keep[t.LocalIndex] = t.IsMapped; }
+    private void KeepAll() { foreach (var k in _keep.Keys.ToList()) _keep[k] = true; }
+    private void KeepNone() { foreach (var k in _keep.Keys.ToList()) _keep[k] = false; }
 
     private void Reset()
     {
+        _pollCts?.Cancel();
         _result = null;
         _error = null;
+        _currentJob = null;
         _state = State.Idle;
     }
+
+    public void Dispose() => _pollCts?.Cancel();
 }

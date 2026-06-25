@@ -44,4 +44,7 @@ public sealed class RipJob
     public string? RawMakeMkvOutput { get; init; }
     public string? CoverUrl { get; init; }
     public DiscInfo? DiscInfo { get; init; }
+
+    /// <summary>Per-job cancellation; the UI's Cancel button triggers this and the worker kills the rip.</summary>
+    public CancellationTokenSource Cancellation { get; } = new();
 }
