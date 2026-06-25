@@ -15,11 +15,11 @@ Master spec: [PLAN.md](PLAN.md). Update + commit this file at the **end of every
 **Phase 5 (Polish) in progress.** User picked: settings page (S16 ✓), multi-disc queue + release cache,
 SQLite job history. REST endpoints + cover-art-in-UI skipped (cover art was already wired in Review).
 
-**Session 17 — SQLite job history.** Persist rip jobs so history survives an app restart (the in-memory
-store loses everything on restart). Keep `InMemoryRipJobStore` for the live queue; add a SQLite-backed
-history store that records a job snapshot when it reaches a terminal state, plus a `/history` page.
-`RipJob` carries a `CancellationTokenSource` + live `Progress`, so persist a flat snapshot (don't try to
-serialize the runtime object). **Done = past rips list after a restart.**
+**Session 18 — Multi-disc queue + release cache.** Cache the resolved `ReleaseResult` keyed by
+UPC/ASIN so scanning the next disc of a box set reuses it (no re-hitting DiscDB/Amazon) and so
+cross-disc main-feature dedup becomes correct (the whole release is known). Add an `IReleaseCache`
+(in-memory), have `ReleaseResolver` populate/consult it, and a UI affordance to "scan next disc of the
+same release". **Done = disc 2 of a set reuses disc 1's resolved release.**
 
 **Before first real Docker build:** bump `MAKEMKV_VERSION` in `app/Dockerfile` to the current MakeMKV
 release, and replace the placeholder repo/icon URLs in `app/unraid/ripper.xml` with the published image.
@@ -45,7 +45,7 @@ release, and replace the placeholder repo/icon URLs in `app/unraid/ripper.xml` w
 | 14 | Dockerfile + config | [x] | 3-stage `app/Dockerfile` (sdk:10.0 publish → makemkv build on aspnet:10.0 base → aspnet:10.0 runtime); MakeMKV oss+bin compiled `--disable-gui`, libs copied + `ldconfig`; `docker-entrypoint.sh` (PUID/PGID/UMASK via gosu, chown /output, grant `/dev/sr*`); env config (`Ripper__*`, `ASPNETCORE_URLS=:8080`), `EXPOSE 8080`, `VOLUME /output`, `.dockerignore`. Build/run unverified on this Windows box — real check on Linux host |
 | 15 | Unraid template | [x] | `app/unraid/ripper.xml` CA template: WebUI port 8080, `/output`→`/mnt/user/Media` share, `--device=/dev/sr0` passthrough via `ExtraParams`, `PUID`/`PGID`/`UMASK` + optional `MinLengthSeconds` vars. XML well-formed. Placeholder repo/icon URLs to swap on publish. **Phase 4 complete** |
 | 16 | Settings page (Polish) | [x] | `/settings` Blazor page edits `RipperOptions` (MakeMKV path/min-length, output base, DiscDB URLs); `SettingsService` writes `data/ripper-settings.json` registered as the highest-precedence **reloadable** config source; consumers switched `IOptions`→`IOptionsMonitor` so saves apply live. Live-verified (page 200, form renders). 83 green |
-| 17 | SQLite job history (Polish) | [ ] | |
+| 17 | SQLite job history (Polish) | [x] | `IRipHistoryStore`+`SqliteRipHistoryStore` (Microsoft.Data.Sqlite, `data/ripper-history.db`, one row/job, titles as JSON); worker records each finished job (best-effort); `RipHistoryEntry`/`RipHistoryTitle` flat snapshot; `/history` page (expandable titles). New `RipperOptions.DataPath` (default `data`). CLI fixed (`AddOptions<>` so `IOptionsMonitor` resolves). 3 store tests → 86 green; `/history` 200 + DB created live |
 | 18 | Multi-disc queue + cache (Polish) | [ ] | |
 | 19+ | Polish (more) | [ ] | REST endpoints (deferred), etc. |
 
@@ -134,6 +134,20 @@ release, and replace the placeholder repo/icon URLs in `app/unraid/ripper.xml` w
   component is `IDisposable` to stop polling). `/jobs` page auto-refreshes. UI rendering verified via
   HTTP (pages 200); the end-to-end rip path itself is the CLI-proven backend (browser click-through
   not automatable here — browsers are read-tier for computer-use). **Phase 3 complete.**
+- 2026-06-25 (S17): History is **separate from the live job store** — `RipJob` is a runtime object
+  (owns a `CancellationTokenSource`, mutating `Progress`), so `IRipHistoryStore` persists a flat
+  `RipHistoryEntry` snapshot (titles serialized to a JSON column) keyed by job id (`INSERT OR REPLACE`).
+  `InMemoryRipJobStore` still backs the live queue; the worker calls `history.RecordAsync(job)` once a
+  job reaches terminal state (best-effort, wrapped in try/catch). `SqliteRipHistoryStore` uses
+  **Microsoft.Data.Sqlite** (no EF Core), opens a connection per call, DB at
+  `{DataPath}/ripper-history.db`. New `RipperOptions.DataPath` (default `data`, resolved via
+  `Path.GetFullPath`) is the shared app-state dir (also where S16's settings file lives); set
+  `Ripper__DataPath=/config` + map a volume to persist in Docker. **CLI fix:** S16 made infra need
+  `IOptionsMonitor`, but the CLI registered only `IOptions` (`Options.Create`) → would fail at runtime;
+  switched it to `services.AddOptions<RipperOptions>()` which wires IOptions+IOptionsMonitor+Snapshot.
+  Gotcha: `EnsureSchema()` must call `conn.Open()` (the async paths use `OpenAsync`; the sync ctor path
+  didn't) — caught by the new tests. **Known warning:** NU1903 on `SQLitePCLRaw.lib.e_sqlite3` 2.1.11 —
+  that's the latest published version (nothing to bump to); surface is a local-only history DB.
 - 2026-06-25 (S16): Settings persistence uses a **writable overrides file** `data/ripper-settings.json`
   (`SettingsService.ResolvePath`), added in `Program.cs` via `AddJsonFile(reloadOnChange: true)` as the
   **last/highest-precedence** source — so the UI is authoritative over appsettings + env (intentional
