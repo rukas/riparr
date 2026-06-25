@@ -12,15 +12,16 @@ Master spec: [PLAN.md](PLAN.md). Update + commit this file at the **end of every
 
 ## Next up
 
-**Session 1 — Models + small helpers.** Port `Get-DurationSeconds`, `ConvertTo-DiscDbImageUrl`,
-`Get-ErrorHint` and the core DTOs into `Ripper.Core`; port `Test-UnitHelpers.ps1` cases to xUnit.
+**Session 2 — MakeMKV robot parser.** Port `Parse-MakeMKVOutput` (Rip-Disc.ps1 576-694) into
+`Ripper.Core/Parsing/MakeMkvRobotParser` (populates `DiscInfo`/`LocalTitle` from Session 1); port
+`Tests/Test-ParseMakeMKVOutput.ps1` to `MakeMkvRobotParserTests`.
 
 ## Session log
 
 | # | Session | Status | Notes |
 |---|---|---|---|
 | 0 | Scaffold | [x] | branch, `app/` slnx + 5 projects (Core, Infrastructure, Web=Blazor Server, Cli, Tests=xUnit), refs wired, `Directory.Build.props`, build + test green |
-| 1 | Models + small helpers | [ ] | |
+| 1 | Models + small helpers | [x] | DTOs (`DiscInfo`/`LocalTitle`/`ReleaseResult`+`ReleaseSource`/`MappedTitle`/`DiscDb*`), helpers (`DurationParser`/`DiscDbImageUrlResolver`/`ErrorHintProvider`); `Test-UnitHelpers.ps1` ported → 23 tests green |
 | 2 | MakeMKV robot parser | [ ] | |
 | 3 | Content hasher | [ ] | |
 | 4 | Title matcher + mapping | [ ] | |
@@ -42,3 +43,10 @@ Master spec: [PLAN.md](PLAN.md). Update + commit this file at the **end of every
 - 2026-06-25: SDK is .NET 10 (LTS) rather than the plan's original net8.0 — newer LTS for a fresh project.
 - 2026-06-25: Solution uses `.slnx`; default `dotnet new sln` on .NET 10 produces it.
 - Existing `Rip-Disc.ps1` + `Tests/` at repo root stay untouched as the parity oracle.
+- 2026-06-25 (S1): Helpers are pure `static` classes (`DurationParser.ToSeconds`,
+  `DiscDbImageUrlResolver.Resolve`, `ErrorHintProvider.GetHint`). DiscDB image base URL is a
+  `const` for now; will move to options when config lands (Session 14).
+- 2026-06-25 (S1): DiscDB GraphQL shapes (`DiscDbMediaItem/Release/Disc/Title/Item/Track`) are
+  strongly typed and reused for the synthetic Amazon/Label releases (props nullable/settable so
+  both JSON deserialization and synthetic construction work). `ReleaseResult.ImageUrl` is settable
+  (Amazon bridge backfills it).
