@@ -1,24 +1,18 @@
 @page "/"
 @rendermode InteractiveServer
 @implements IDisposable
-@using Microsoft.Extensions.Options
 @using Ripper.Core.Abstractions
-@using Ripper.Core.Configuration
 @using Ripper.Core.Models
 @using Ripper.Core.Util
-@using Ripper.Infrastructure.Jobs
-@using Ripper.Infrastructure.Services
-@inject ScanService Scanner
+@using Ripper.Web.Services
+@inject SessionState Session
 @inject IDriveService Drives
-@inject IRipJobQueue Queue
-@inject IRipJobStore JobStore
-@inject IOptions<RipperOptions> Options
 
 <PageTitle>Ripper — Scan</PageTitle>
 
 <h1>Scan a disc</h1>
 
-@if (_state == State.Idle)
+@if (Session.Current == SessionState.Phase.Idle)
 {
     @if (_drives.Count == 0)
     {
@@ -31,7 +25,7 @@
         <div class="row g-3" style="max-width: 40rem;">
             <div class="col-12">
                 <label class="form-label">Drive</label>
-                <select class="form-select" @bind="_driveIndex">
+                <select class="form-select" @bind="Session.DriveIndex">
                     @foreach (var d in _drives)
                     {
                         <option value="@d.Index">[@d.Index] @d.Name @d.Description</option>
@@ -40,41 +34,42 @@
             </div>
             <div class="col-12">
                 <label class="form-label">UPC (barcode on the box)</label>
-                <input class="form-control" @bind="_upc" placeholder="e.g. 032429244482" />
+                <input class="form-control" @bind="Session.Upc" placeholder="e.g. 032429244482" />
             </div>
             <div class="col-12">
-                <button class="btn btn-primary" @onclick="RunScan" disabled="@string.IsNullOrWhiteSpace(_upc)">
+                <button class="btn btn-primary" @onclick="Session.BeginScan" disabled="@string.IsNullOrWhiteSpace(Session.Upc)">
                     Scan disc
                 </button>
             </div>
         </div>
     }
 }
-else if (_state == State.Scanning)
+else if (Session.Current == SessionState.Phase.Scanning)
 {
     <div class="d-flex align-items-center gap-2">
         <div class="spinner-border" role="status" aria-hidden="true"></div>
-        <span>Scanning disc @_driveIndex … this can take a minute while MakeMKV reads the disc.</span>
+        <span>Scanning disc @Session.DriveIndex … this can take a minute while MakeMKV reads the disc.</span>
     </div>
 }
-else if (_state == State.Error)
+else if (Session.Current == SessionState.Phase.Error)
 {
-    <div class="alert alert-danger"><strong>Scan failed.</strong> @_error</div>
-    <button class="btn btn-secondary" @onclick="Reset">Back</button>
+    <div class="alert alert-danger"><strong>Scan failed.</strong> @Session.Error</div>
+    <button class="btn btn-secondary" @onclick="Session.Reset">Back</button>
 }
-else if (_state == State.Review && _result is not null)
+else if (Session.Current == SessionState.Phase.Review && Session.Result is not null)
 {
+    var result = Session.Result;
     <div class="d-flex gap-3 mb-3">
-        @if (!string.IsNullOrEmpty(_result.CoverUrl))
+        @if (!string.IsNullOrEmpty(result.CoverUrl))
         {
-            <img src="@_result.CoverUrl" alt="cover" style="height: 8rem; border-radius: .25rem;" />
+            <img src="@result.CoverUrl" alt="cover" style="height: 8rem; border-radius: .25rem;" />
         }
         <div>
-            <h3 class="mb-1">@(_result.MediaTitle ?? _result.DiscName) @(_result.Year is int y ? $"({y})" : "")</h3>
-            <div class="text-muted">@_result.ReleaseFullTitle</div>
+            <h3 class="mb-1">@(result.MediaTitle ?? result.DiscName) @(result.Year is int y ? $"({y})" : "")</h3>
+            <div class="text-muted">@result.ReleaseFullTitle</div>
             <div>
-                <span class="badge bg-info">@(_result.Source?.ToString() ?? "Unresolved")</span>
-                <span class="text-muted ms-2">Disc: @_result.DiscName</span>
+                <span class="badge bg-info">@(result.Source?.ToString() ?? "Unresolved")</span>
+                <span class="text-muted ms-2">Disc: @result.DiscName</span>
             </div>
         </div>
     </div>
@@ -83,7 +78,7 @@ else if (_state == State.Review && _result is not null)
         <button class="btn btn-sm btn-outline-primary" @onclick="KeepMainOnly">Keep mapped only</button>
         <button class="btn btn-sm btn-outline-primary" @onclick="KeepAll">Keep all</button>
         <button class="btn btn-sm btn-outline-secondary" @onclick="KeepNone">Keep none</button>
-        <span class="ms-auto align-self-center text-muted">@KeptCount of @_result.Titles.Count selected</span>
+        <span class="ms-auto align-self-center text-muted">@KeptCount of @result.Titles.Count selected</span>
     </div>
 
     <table class="table table-sm align-middle">
@@ -99,10 +94,10 @@ else if (_state == State.Review && _result is not null)
             </tr>
         </thead>
         <tbody>
-            @foreach (var t in _result.Titles)
+            @foreach (var t in result.Titles)
             {
-                <tr class="@(_keep[t.LocalIndex] ? "" : "text-muted")">
-                    <td><input type="checkbox" class="form-check-input" checked="@_keep[t.LocalIndex]"
+                <tr class="@(Session.Keep.GetValueOrDefault(t.LocalIndex) ? "" : "text-muted")">
+                    <td><input type="checkbox" class="form-check-input" checked="@Session.Keep.GetValueOrDefault(t.LocalIndex)"
                                @onchange="e => Toggle(t.LocalIndex, e)" /></td>
                     <td>@t.LocalIndex</td>
                     <td>
@@ -119,15 +114,15 @@ else if (_state == State.Review && _result is not null)
     </table>
 
     <div class="d-flex gap-2">
-        <button class="btn btn-success" @onclick="RipSelected" disabled="@(KeptCount == 0)">
+        <button class="btn btn-success" @onclick="Session.RipSelectedAsync" disabled="@(KeptCount == 0)">
             Rip selected (@KeptCount)
         </button>
-        <button class="btn btn-secondary" @onclick="Reset">Scan another</button>
+        <button class="btn btn-secondary" @onclick="Session.Reset">Scan another</button>
     </div>
 }
-else if (_state == State.Ripping && _currentJob is not null)
+else if (Session.Current == SessionState.Phase.Ripping && Session.CurrentJob is not null)
 {
-    var job = _currentJob;
+    var job = Session.CurrentJob;
     var terminal = job.Status is RipJobStatus.Completed or RipJobStatus.Failed or RipJobStatus.Canceled;
 
     <h3>@job.DiscName <span class="badge bg-@StatusColor(job.Status)">@job.Status</span></h3>
@@ -143,7 +138,7 @@ else if (_state == State.Ripping && _currentJob is not null)
                 @(job.Progress?.CurrentTitlePercent ?? 0)%</div></div>
         </div>
 
-        <button class="btn btn-danger" @onclick="CancelJob">Cancel</button>
+        <button class="btn btn-danger" @onclick="Session.CancelJob">Cancel</button>
     }
 
     <table class="table table-sm mt-3" style="max-width: 40rem;">
@@ -178,98 +173,26 @@ else if (_state == State.Ripping && _currentJob is not null)
         <div class="d-flex gap-2">
             @if (job.Status == RipJobStatus.Failed)
             {
-                <button class="btn btn-warning" @onclick="RetryFailed">Retry failed</button>
+                <button class="btn btn-warning" @onclick="Session.RetryFailedAsync">Retry failed</button>
             }
-            <button class="btn btn-secondary" @onclick="Reset">Scan another</button>
+            <button class="btn btn-secondary" @onclick="Session.Reset">Scan another</button>
             <a class="btn btn-outline-secondary" href="jobs">All jobs</a>
         </div>
     }
 }
 
 @code {
-    private enum State { Idle, Scanning, Review, Error, Ripping }
-
-    private State _state = State.Idle;
     private IReadOnlyList<OpticalDrive> _drives = [];
-    private int _driveIndex;
-    private string _upc = "";
-    private ScanResult? _result;
-    private string? _error;
-    private readonly Dictionary<int, bool> _keep = [];
-    private RipJob? _currentJob;
-    private CancellationTokenSource? _pollCts;
 
-    private int KeptCount => _keep.Count(kv => kv.Value);
+    private int KeptCount => Session.Result?.Titles.Count(t => Session.Keep.GetValueOrDefault(t.LocalIndex)) ?? 0;
 
-    protected override async Task OnInitializedAsync() => _drives = await Drives.ListDrivesAsync();
-
-    private async Task RunScan()
+    protected override async Task OnInitializedAsync()
     {
-        _error = null;
-        _state = State.Scanning;
-        StateHasChanged();
-        try
-        {
-            _result = await Scanner.ScanAsync(_driveIndex, _upc?.Trim());
-            _keep.Clear();
-            foreach (var t in _result.Titles) _keep[t.LocalIndex] = t.SuggestedKeep;
-            _state = State.Review;
-        }
-        catch (Exception ex)
-        {
-            _error = ErrorHintProvider.GetHint(ex) ?? ex.Message;
-            _state = State.Error;
-        }
+        Session.Changed += OnSessionChanged;
+        _drives = await Drives.ListDrivesAsync();
     }
 
-    private async Task RipSelected()
-    {
-        if (_result is null) return;
-        var selected = _result.Titles.Where(t => _keep[t.LocalIndex]).Select(t => t.LocalIndex);
-        await EnqueueAsync(selected);
-    }
-
-    private async Task RetryFailed()
-    {
-        if (_result is null || _currentJob is null) return;
-        var failed = _currentJob.Titles.Where(t => t.Status == RipJobStatus.Failed).Select(t => t.TitleIndex);
-        await EnqueueAsync(failed);
-    }
-
-    private async Task EnqueueAsync(IEnumerable<int> titleIndices)
-    {
-        if (_result is null) return;
-        var basePath = Path.GetFullPath(Options.Value.Output.BasePath);
-        _currentJob = RipJobFactory.Create(_result, _driveIndex, titleIndices, basePath);
-        JobStore.Add(_currentJob);
-        await Queue.EnqueueAsync(_currentJob);
-        _state = State.Ripping;
-        StartPolling();
-    }
-
-    private void CancelJob() => _currentJob?.Cancellation.Cancel();
-
-    private void StartPolling()
-    {
-        _pollCts?.Cancel();
-        _pollCts = new CancellationTokenSource();
-        var ct = _pollCts.Token;
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                while (!ct.IsCancellationRequested)
-                {
-                    await Task.Delay(500, ct);
-                    await InvokeAsync(StateHasChanged);
-                    if (_currentJob is null ||
-                        _currentJob.Status is not (RipJobStatus.Queued or RipJobStatus.Running))
-                        break;
-                }
-            }
-            catch (OperationCanceledException) { }
-        });
-    }
+    private void OnSessionChanged() => InvokeAsync(StateHasChanged);
 
     private static int CompletedCount(RipJob job) => job.Titles.Count(t => t.Status == RipJobStatus.Completed);
 
@@ -296,19 +219,10 @@ else if (_state == State.Ripping && _currentJob is not null)
         _ => "secondary",
     };
 
-    private void Toggle(int index, ChangeEventArgs e) => _keep[index] = (bool)(e.Value ?? false);
-    private void KeepMainOnly() { if (_result is not null) foreach (var t in _result.Titles) _keep[t.LocalIndex] = t.IsMapped; }
-    private void KeepAll() { foreach (var k in _keep.Keys.ToList()) _keep[k] = true; }
-    private void KeepNone() { foreach (var k in _keep.Keys.ToList()) _keep[k] = false; }
+    private void Toggle(int index, ChangeEventArgs e) => Session.Keep[index] = (bool)(e.Value ?? false);
+    private void KeepMainOnly() { if (Session.Result is not null) foreach (var t in Session.Result.Titles) Session.Keep[t.LocalIndex] = t.IsMapped; }
+    private void KeepAll() { if (Session.Result is not null) foreach (var t in Session.Result.Titles) Session.Keep[t.LocalIndex] = true; }
+    private void KeepNone() { if (Session.Result is not null) foreach (var t in Session.Result.Titles) Session.Keep[t.LocalIndex] = false; }
 
-    private void Reset()
-    {
-        _pollCts?.Cancel();
-        _result = null;
-        _error = null;
-        _currentJob = null;
-        _state = State.Idle;
-    }
-
-    public void Dispose() => _pollCts?.Cancel();
+    public void Dispose() => Session.Changed -= OnSessionChanged;
 }
