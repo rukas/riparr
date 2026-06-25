@@ -4,19 +4,22 @@ using Microsoft.Extensions.Options;
 using Ripper.Core.Abstractions;
 using Ripper.Core.Configuration;
 using Ripper.Core.Models;
+using Ripper.Infrastructure.Io;
 
 namespace Ripper.Infrastructure.Jobs;
 
 /// <summary>
-/// Background service that dequeues rip jobs serially (a single optical drive) and rips each
-/// selected title via <see cref="IMakeMkvClient"/>, updating the job's progress and status. The
-/// actual MakeMKV rip + post-rip rename/metadata is fleshed out in Session 11; this worker owns the
-/// dequeue loop and per-title status bookkeeping.
+/// Background service that dequeues rip jobs serially (a single optical drive) and, for each job,
+/// writes the metadata files, rips each selected title via <see cref="IMakeMkvClient"/> (renaming
+/// MakeMKV's <c>title*.mkv</c> output to the resolved Plex name with file-unlock polling), then
+/// ejects. Ports the rip half of <c>Invoke-DiscRip</c> / <c>Invoke-MakeMKVRip</c> (Rip-Disc.ps1).
 /// </summary>
 public sealed class RipJobWorker(
     IRipJobQueue queue,
     IRipJobStore store,
     IMakeMkvClient makeMkv,
+    IDriveService drives,
+    IHttpClientFactory httpClientFactory,
     IOptions<RipperOptions> options,
     ILogger<RipJobWorker> logger) : BackgroundService
 {
@@ -47,6 +50,8 @@ public sealed class RipJobWorker(
 
         try
         {
+            await WriteMetadataAsync(job, ct);
+
             foreach (var title in job.Titles)
             {
                 ct.ThrowIfCancellationRequested();
@@ -59,6 +64,8 @@ public sealed class RipJobWorker(
                     {
                         job.Progress = progress;
                     }
+
+                    FinalizeTitle(job.OutputDirectory, title);
                     title.Status = RipJobStatus.Completed;
                 }
                 catch (OperationCanceledException)
@@ -80,6 +87,73 @@ public sealed class RipJobWorker(
         {
             job.Status = RipJobStatus.Canceled;
             logger.LogInformation("Rip job for disc '{DiscName}' canceled", job.DiscName);
+        }
+
+        await TryEjectAsync(job.DriveIndex);
+    }
+
+    // Rename MakeMKV's freshly-written title*.mkv to the resolved Plex name (collision-safe), after
+    // waiting for the file to be unlocked. Port of the rename block in Invoke-MakeMKVRip.
+    private void FinalizeTitle(string outDir, RipJobTitle title)
+    {
+        var newest = new DirectoryInfo(outDir)
+            .GetFiles("*.mkv")
+            .OrderByDescending(f => f.LastWriteTimeUtc)
+            .FirstOrDefault();
+
+        if (newest is null)
+            throw new InvalidOperationException($"Rip finished but no .mkv file appeared in {outDir}.");
+
+        var target = OutputPathBuilder.NonColliding(Path.Combine(outDir, title.OutputFileName + ".mkv"));
+
+        if (!FileUnlocker.WaitForUnlockAsync(newest.FullName).GetAwaiter().GetResult())
+            logger.LogWarning("Output file {File} still locked after waiting; attempting rename anyway.", newest.Name);
+
+        File.Move(newest.FullName, target);
+        logger.LogInformation("Renamed '{Old}' -> '{New}'", newest.Name, Path.GetFileName(target));
+    }
+
+    private async Task WriteMetadataAsync(RipJob job, CancellationToken ct)
+    {
+        try
+        {
+            await DiscMetadataWriter.WriteAsync(job.OutputDirectory, job.DiscInfo, job.RawMakeMkvOutput, job.Titles, ct);
+            await TryDownloadCoverAsync(job, ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to write metadata for disc '{DiscName}'", job.DiscName);
+        }
+    }
+
+    private async Task TryDownloadCoverAsync(RipJob job, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(job.CoverUrl)) return;
+        var path = Path.Combine(job.OutputDirectory, "front.jpg");
+        if (File.Exists(path)) return;
+
+        try
+        {
+            using var client = httpClientFactory.CreateClient();
+            client.Timeout = TimeSpan.FromSeconds(30);
+            var bytes = await client.GetByteArrayAsync(job.CoverUrl, ct);
+            await File.WriteAllBytesAsync(path, bytes, ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to download cover art for disc '{DiscName}'", job.DiscName);
+        }
+    }
+
+    private async Task TryEjectAsync(int driveIndex)
+    {
+        try
+        {
+            await drives.EjectAsync(driveIndex);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to eject drive {DriveIndex}", driveIndex);
         }
     }
 }

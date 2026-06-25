@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Options;
 using Ripper.Core.Abstractions;
 using Ripper.Core.Configuration;
@@ -36,10 +37,60 @@ public sealed class MakeMkvCliClient(IOptions<RipperOptions> options) : IMakeMkv
         return new MakeMkvScanResult(discInfo, stdout);
     }
 
-    // Ripping is implemented in Session 11.
-    public IAsyncEnumerable<RipProgress> RipTitleAsync(
-        int driveIndex, int titleIndex, string outDir, int minLengthSec, CancellationToken ct = default) =>
-        throw new NotImplementedException("Rip execution lands in Session 11.");
+    public async IAsyncEnumerable<RipProgress> RipTitleAsync(
+        int driveIndex, int titleIndex, string outDir, int minLengthSec,
+        [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        var exe = ResolveExecutable();
+        if (!ExecutableExists(exe))
+            throw new InvalidOperationException($"MakeMKV not found at: {exe}");
+
+        Directory.CreateDirectory(outDir);
+
+        var psi = new ProcessStartInfo
+        {
+            FileName = exe,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (var a in new[]
+                 {
+                     $"--minlength={minLengthSec}", "--progress=-same", "mkv",
+                     $"disc:{driveIndex}", titleIndex.ToString(), outDir,
+                 })
+        {
+            psi.ArgumentList.Add(a);
+        }
+
+        using var proc = new Process { StartInfo = psi };
+        proc.Start();
+        var stderrTask = proc.StandardError.ReadToEndAsync(ct);
+        var parser = new MakeMkvProgressParser();
+
+        try
+        {
+            string? line;
+            while ((line = await proc.StandardOutput.ReadLineAsync(ct)) is not null)
+            {
+                var progress = parser.ProcessLine(line);
+                if (progress is not null) yield return progress;
+            }
+            await proc.WaitForExitAsync(ct);
+            await stderrTask;
+        }
+        finally
+        {
+            if (!proc.HasExited)
+            {
+                try { proc.Kill(entireProcessTree: true); } catch { /* best effort */ }
+            }
+        }
+
+        if (proc.ExitCode != 0)
+            throw new InvalidOperationException($"MakeMKV ripping failed for title {titleIndex}. Exit code: {proc.ExitCode}");
+    }
 
     private string ResolveExecutable()
     {
