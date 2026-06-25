@@ -55,27 +55,8 @@ public sealed class WindowsDriveService : IDriveService
         var letter = drives[driveIndex].Name;
         var root = letter.EndsWith(':') ? letter + Path.DirectorySeparatorChar : letter;
 
-        var bdmvStream = Path.Combine(root, "BDMV", "STREAM");
-        if (Directory.Exists(bdmvStream))
-        {
-            var files = EnumerateDiscFiles(bdmvStream, "*.m2ts");
-            if (files.Count > 0) return new DiscStructure(DiscMediaType.BluRay, files);
-        }
-
-        var videoTs = Path.Combine(root, "VIDEO_TS");
-        if (Directory.Exists(videoTs))
-        {
-            var files = EnumerateDiscFiles(videoTs, "*.VOB");
-            if (files.Count > 0) return new DiscStructure(DiscMediaType.Dvd, files);
-        }
-
-        return null;
+        return DiscStructureReader.ReadFromRoot(root);
     }
-
-    private static List<DiscFile> EnumerateDiscFiles(string dir, string pattern) =>
-        [.. new DirectoryInfo(dir).GetFiles(pattern)
-            .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(f => new DiscFile(f.Name, f.Length))];
 
     private static void Eject(string driveLetter)
     {

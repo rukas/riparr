@@ -14,10 +14,11 @@ namespace Ripper.Infrastructure;
 public static class DependencyInjection
 {
     /// <summary>
-    /// Register the Ripper infrastructure services. On Windows, wires the real MakeMKV client and
-    /// the CIM-based drive service; otherwise falls back to the degraded-mode (<c>Null*</c>)
-    /// implementations (Linux support lands in Session 13). DiscDB + Amazon stay <c>Null*</c> until
-    /// Session 8. Options are bound by the host (see Web's <c>Program.cs</c>).
+    /// Register the Ripper infrastructure services. The MakeMKV client + drive service are chosen by
+    /// platform: Windows uses CIM enumeration, Linux (the Docker/Unraid runtime) uses
+    /// <c>/dev/sr*</c>; any other OS falls back to the degraded-mode (<c>Null*</c>) implementations
+    /// so the app reports "no drive" instead of crashing. Options are bound by the host (see Web's
+    /// <c>Program.cs</c>).
     /// </summary>
     public static IServiceCollection AddRipperInfrastructure(this IServiceCollection services)
     {
@@ -25,6 +26,11 @@ public static class DependencyInjection
         {
             services.AddSingleton<IMakeMkvClient, MakeMkvCliClient>();
             services.AddSingleton<IDriveService, WindowsDriveService>();
+        }
+        else if (OperatingSystem.IsLinux())
+        {
+            services.AddSingleton<IMakeMkvClient, MakeMkvCliClient>();
+            services.AddSingleton<IDriveService, LinuxDriveService>();
         }
         else
         {
