@@ -1,0 +1,138 @@
+using Ripper.Core.Matching;
+using Ripper.Core.Models;
+
+namespace Ripper.Tests;
+
+// Covers the four-tier matcher (Find-LocalTitleMatch). The end-to-end Get-DiscTitleMapping /
+// naming cases from Tests/Test-TitleMapping.ps1 land in Session 5 with the Plex namer.
+public class TitleMatcherTests
+{
+    private static HashSet<int> Claimed(params int[] indices) => [.. indices];
+
+    [Fact]
+    public void Tier1_MatchesBySourceFileDespiteShuffledIndex()
+    {
+        // DB main feature is sourceFile 00800; locals are in reverse index order, so a
+        // position-based match would grab the wrong title. SourceFile must win.
+        var db = new DiscDbTitle { Index = 0, SourceFile = "00800.mpls", SegmentMap = "1", Duration = "1:55:00" };
+        var locals = new[]
+        {
+            new LocalTitle { Index = 0, SourceFile = "00801.mpls", SegmentMap = "9", Duration = "0:02:00" },
+            new LocalTitle { Index = 1, SourceFile = "00800.mpls", SegmentMap = "1", Duration = "1:55:00" },
+        };
+
+        var match = TitleMatcher.FindMatch(db, locals, Claimed(), 2);
+
+        Assert.NotNull(match);
+        Assert.Equal(1, match.Title.Index);
+        Assert.Equal("SourceFile", match.Tier);
+    }
+
+    [Fact]
+    public void Tier1_MatchesByLeafNameWhenDbHasFullPath()
+    {
+        var db = new DiscDbTitle { Index = 5, SourceFile = "BDMV/STREAM/00800.m2ts" };
+        var locals = new[] { new LocalTitle { Index = 0, SourceFile = "00800.m2ts" } };
+
+        var match = TitleMatcher.FindMatch(db, locals, Claimed(), 2);
+
+        Assert.NotNull(match);
+        Assert.Equal("SourceFile", match.Tier);
+    }
+
+    [Fact]
+    public void Tier2_MatchesBySegmentMapWhenSourceFileAbsent()
+    {
+        var db = new DiscDbTitle { Index = 9, SegmentMap = "1,2,3" };
+        var locals = new[]
+        {
+            new LocalTitle { Index = 0, SegmentMap = "8,9" },
+            new LocalTitle { Index = 1, SegmentMap = "1,2,3" },
+        };
+
+        var match = TitleMatcher.FindMatch(db, locals, Claimed(), 2);
+
+        Assert.NotNull(match);
+        Assert.Equal(1, match.Title.Index);
+        Assert.Equal("SegmentMap", match.Tier);
+    }
+
+    [Fact]
+    public void Tier3_PicksClosestDurationWithinTolerance()
+    {
+        var db = new DiscDbTitle { Index = 9, Duration = "1:00:00" }; // 3600s
+        var locals = new[]
+        {
+            new LocalTitle { Index = 0, Duration = "3603" },
+            new LocalTitle { Index = 1, Duration = "3601" },
+        };
+
+        var match = TitleMatcher.FindMatch(db, locals, Claimed(), 5);
+
+        Assert.NotNull(match);
+        Assert.Equal(1, match.Title.Index);
+        Assert.Equal("Duration (delta 1s)", match.Tier);
+    }
+
+    [Fact]
+    public void Tier3_RespectsTolerance_TightMissesButRelaxedHits()
+    {
+        var db = new DiscDbTitle { Index = 9, Duration = "1:00:00" }; // 3600s
+        var locals = new[] { new LocalTitle { Index = 0, Duration = "3604" } }; // 4s off
+
+        Assert.Null(TitleMatcher.FindMatch(db, locals, Claimed(), 2));
+
+        var relaxed = TitleMatcher.FindMatch(db, locals, Claimed(), 5);
+        Assert.NotNull(relaxed);
+        Assert.Equal("Duration (delta 4s)", relaxed.Tier);
+    }
+
+    [Fact]
+    public void Tier4_MatchesByIndexWhenNoOtherSignal()
+    {
+        var db = new DiscDbTitle { Index = 1 };
+        var locals = new[]
+        {
+            new LocalTitle { Index = 0 },
+            new LocalTitle { Index = 1 },
+        };
+
+        var match = TitleMatcher.FindMatch(db, locals, Claimed(), 2);
+
+        Assert.NotNull(match);
+        Assert.Equal(1, match.Title.Index);
+        Assert.Equal("Index", match.Tier);
+    }
+
+    [Fact]
+    public void Tier4_RejectsIndexMatchWhenSourceFilesDisagree()
+    {
+        var db = new DiscDbTitle { Index = 0, SourceFile = "A.mpls" };
+        var locals = new[] { new LocalTitle { Index = 0, SourceFile = "B.mpls" } };
+
+        Assert.Null(TitleMatcher.FindMatch(db, locals, Claimed(), 2));
+    }
+
+    [Fact]
+    public void SkipsClaimedLocalIndices()
+    {
+        var db = new DiscDbTitle { Index = 0, SourceFile = "00800.mpls", SegmentMap = "1", Duration = "1:55:00" };
+        var locals = new[]
+        {
+            new LocalTitle { Index = 0, SourceFile = "00801.mpls", SegmentMap = "9", Duration = "0:02:00" },
+            new LocalTitle { Index = 1, SourceFile = "00800.mpls", SegmentMap = "1", Duration = "1:55:00" },
+        };
+
+        // Local index 1 (the real match) is already claimed; nothing else fits any tier.
+        Assert.Null(TitleMatcher.FindMatch(db, locals, Claimed(1), 2));
+    }
+
+    [Fact]
+    public void ReturnsNullWhenNothingMatches()
+    {
+        var db = new DiscDbTitle { Index = 7, SourceFile = "zzz.mpls", Duration = "9:00:00" };
+        var locals = new[] { new LocalTitle { Index = 0, SourceFile = "aaa.mpls", Duration = "0:01:00" } };
+
+        Assert.Null(TitleMatcher.FindMatch(db, locals, Claimed(), 2));
+    }
+}
