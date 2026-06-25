@@ -1,16 +1,19 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Ripper.Core.Abstractions;
 using Ripper.Core.Configuration;
 using Ripper.Core.Models;
 using Ripper.Infrastructure;
+using Ripper.Infrastructure.Jobs;
 using Ripper.Infrastructure.Services;
 
 // Minimal headless harness over the real Ripper services (no web UI), for exercising scans and
 // release lookups against real hardware / network.
 //   Ripper.Cli scan [driveIndex]
 //   Ripper.Cli resolve <UPC>
-//   Ripper.Cli mvp <UPC> [driveIndex]   (full scan->resolve->map pipeline, as the UI uses it)
+//   Ripper.Cli mvp <UPC> [driveIndex]          (full scan->resolve->map pipeline, as the UI uses it)
+//   Ripper.Cli rip <UPC> <titleIndex> [drive]  (scan, then rip one title to ./Output)
 
 var services = new ServiceCollection();
 services.AddSingleton<IOptions<RipperOptions>>(Options.Create(new RipperOptions()));
@@ -31,8 +34,14 @@ switch (command)
     case "mvp":
         await MvpAsync(provider, args.Length > 1 ? args[1] : "", args.Length > 2 && int.TryParse(args[2], out var mi) ? mi : 0);
         break;
+    case "rip":
+        await RipAsync(provider,
+            args.Length > 1 ? args[1] : "",
+            args.Length > 2 && int.TryParse(args[2], out var ti) ? ti : -1,
+            args.Length > 3 && int.TryParse(args[3], out var rd) ? rd : 0);
+        break;
     default:
-        Console.WriteLine($"Unknown command '{command}'. Try: scan [driveIndex] | resolve <UPC> | mvp <UPC> [driveIndex]");
+        Console.WriteLine($"Unknown command '{command}'. Try: scan [driveIndex] | resolve <UPC> | mvp <UPC> [driveIndex] | rip <UPC> <titleIndex> [drive]");
         break;
 }
 
@@ -74,6 +83,49 @@ static async Task ResolveAsync(IServiceProvider provider, string upc)
     Console.WriteLine($"Discs:      {discs.Count}");
     foreach (var d in discs)
         Console.WriteLine($"  Disc {d.Index} '{d.Name}' [{d.Format}] — {d.Titles.Count} catalogued titles");
+}
+
+static async Task RipAsync(IServiceProvider provider, string upc, int titleIndex, int driveIndex)
+{
+    if (string.IsNullOrWhiteSpace(upc) || titleIndex < 0) { Console.WriteLine("Usage: rip <UPC> <titleIndex> [drive]"); return; }
+
+    var scanner = provider.GetRequiredService<ScanService>();
+    var basePath = Path.GetFullPath(provider.GetRequiredService<IOptions<RipperOptions>>().Value.Output.BasePath);
+
+    Console.WriteLine($"Scanning disc:{driveIndex} with UPC {upc} ...");
+    var scan = await scanner.ScanAsync(driveIndex, upc);
+    Console.WriteLine($"Resolved: {scan.MediaTitle} ({scan.Year}) [{scan.Source}]");
+
+    var job = RipJobFactory.Create(scan, driveIndex, [titleIndex], basePath);
+    var title = job.Titles.FirstOrDefault();
+    if (title is null) { Console.WriteLine($"Title {titleIndex} not present in scan."); return; }
+    Console.WriteLine($"Ripping title {titleIndex} -> {title.OutputFileName}.mkv");
+    Console.WriteLine($"Output dir: {job.OutputDirectory}");
+
+    // Start the hosted worker, enqueue the job, and follow progress to completion.
+    var hosted = provider.GetServices<IHostedService>().ToList();
+    foreach (var h in hosted) await h.StartAsync(CancellationToken.None);
+
+    provider.GetRequiredService<IRipJobStore>().Add(job);
+    await provider.GetRequiredService<IRipJobQueue>().EnqueueAsync(job);
+
+    while (job.Status is RipJobStatus.Queued or RipJobStatus.Running)
+    {
+        await Task.Delay(500);
+        if (job.Progress is { } p)
+            Console.Write($"\r  {p.CurrentOp}  title {p.CurrentTitlePercent}%  overall {p.OverallPercent}%      ");
+    }
+    Console.WriteLine();
+    Console.WriteLine($"Job: {job.Status}   Title: {title.Status}   {title.Error}");
+
+    foreach (var h in hosted) await h.StopAsync(CancellationToken.None);
+
+    if (Directory.Exists(job.OutputDirectory))
+    {
+        Console.WriteLine("Output directory contents:");
+        foreach (var f in Directory.GetFiles(job.OutputDirectory))
+            Console.WriteLine($"  {Path.GetFileName(f),-50} {new FileInfo(f).Length,12:n0} bytes");
+    }
 }
 
 static async Task MvpAsync(IServiceProvider provider, string upc, int driveIndex)

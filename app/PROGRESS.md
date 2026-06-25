@@ -12,12 +12,12 @@ Master spec: [PLAN.md](PLAN.md). Update + commit this file at the **end of every
 
 ## Next up
 
-**Session 11 — Rip execution.** Implement `MakeMkvCliClient.RipTitleAsync` (port
-`Invoke-MakeMKVRip` 907-988: `makemkvcon --progress=-same mkv disc:N <title> <out>`, stream stdout
-through `MakeMkvProgressParser`, exit-code check). Post-rip: find `title00.mkv` → rename to the
-mapped name with file-unlock polling (port `Wait-FileUnlock` 885-905); write `front.jpg` /
-`disc_summary.txt` / `makemkv_output.txt` / `title_mapping.csv`. Worker calls into this; needs the
-output-dir construction (`New-OutputDirectory` 713-729). **Done = one title rips + renames.**
+**Session 12 — Ripping/Done UI + cancel.** Wire the Review screen's "Rip selected" to
+`RipJobFactory.Create` → `IRipJobQueue.EnqueueAsync`. Add Blazor `Ripping` state (per-title +
+overall progress bars driven by `RipJob.Progress`, polled or via a notifier on the SignalR circuit)
+→ `Done` (file list). Cancel via `CancellationToken` → kill child process. A `Jobs` panel lists the
+queue; per-title `Failed` + `ErrorHint` with retry/skip. **Done = live single-disc rip end-to-end in
+the UI.** (Backend already proven via `Ripper.Cli rip`.)
 
 ## Session log
 
@@ -34,7 +34,7 @@ output-dir construction (`New-OutputDirectory` 713-729). **Done = one title rips
 | 8 | DiscDB + Amazon + resolver | [x] | `DiscDbGraphQlClient` (GetRelease query, by hash/UPC/ASIN), `AmazonScraper`, `ReleaseResolver` waterfall + HttpClient DI + `Ripper.Cli resolve`; **live-verified**: UPC 032429244482 → DiscDb "10 Cloverfield Lane (2016)", 2 discs/72 titles. 6 resolver tests → 57 green |
 | 9 | **MVP: Scan/Review UI** | [x] | `ScanService` (hash→scan→resolve→map→merge) + `ScanResult`/`ScanTitle` DTOs; `MappedTitle.MatchTier` added; Blazor `/` Idle→Scanning→Review (drive+UPC, title grid, keep/skip, cover); `Ripper.Cli mvp`. **Live-verified**: real Willy Wonka BD + UPC 883929692606 → main feature + 2 extras + trailer resolved & suggested-keep. 59 green |
 | 10 | Job queue + progress parser | [x] | `MakeMkvProgressParser` (PRGC/PRGV → `RipProgress`, stateful), `RipJob`/`RipJobTitle`/`RipJobStatus`, `IRipJobQueue`+`ChannelRipJobQueue`, `IRipJobStore`+`InMemoryRipJobStore`, `RipJobWorker : BackgroundService` (serial dequeue, per-title status); 11 tests → 70 green; app boots with worker idling |
-| 11 | Rip execution | [ ] | |
+| 11 | Rip execution | [x] | `MakeMkvCliClient.RipTitleAsync` (mkv + stream progress via parser), worker rename (`FileUnlocker`, collision-safe) + metadata (`DiscMetadataWriter`: summary/raw/csv) + `front.jpg` + eject; `OutputPathBuilder`, `RipJobFactory`; `Ripper.Cli rip`. **Live-verified**: ripped Willy Wonka trailer → `Trailer-trailer.mkv` (100MB) + all metadata. 76 green |
 | 12 | Ripping/Done UI + cancel | [ ] | |
 | 13 | Linux drives | [ ] | |
 | 14 | Dockerfile + config | [ ] | |
@@ -111,3 +111,12 @@ output-dir construction (`New-OutputDirectory` 713-729). **Done = one title rips
   `IMakeMkvClient.RipTitleAsync` (still NotImplemented until S11); S11's real `RipTitleAsync` is what
   feeds stdout through the parser. Infra added Hosting.Abstractions + Logging.Abstractions.
   Worker registered via `AddHostedService` — idles on the empty channel; UI enqueue is Session 12.
+- 2026-06-25 (S11): `RipTitleAsync` streams `makemkvcon ... mkv` stdout through `MakeMkvProgressParser`
+  (async iterator, drains stderr, kills on cancel, throws on non-zero exit). The worker owns the
+  post-rip rename ("newest *.mkv" → resolved name, `FileUnlocker` polling, collision-safe via
+  `OutputPathBuilder.NonColliding` — note: PS *skipped* on collision; we append " (N)" to avoid
+  leaving `title00.mkv`) + metadata (`DiscMetadataWriter`) + `front.jpg` (via `IHttpClientFactory`) +
+  best-effort eject. `RipJob` carries `RawMakeMkvOutput`/`CoverUrl`/`DiscInfo`; `ScanResult` gained
+  `DiscInfo`+`RawMakeMkvOutput` so `RipJobFactory` can build a complete job from one scan.
+  `FileNameSanitizer.SanitizePathSegment` (illegal→`_`, keeps spaces) for folder names.
+  `Ripper.Cli rip <UPC> <title>` starts the hosted worker + enqueues; verified a real 100MB rip.

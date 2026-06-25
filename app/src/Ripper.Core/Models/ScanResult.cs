@@ -13,7 +13,9 @@ public sealed record ScanResult(
     string? CoverUrl,
     int? MatchedDiscIndex,
     IReadOnlyList<ScanTitle> Titles,
-    IReadOnlyList<string> Messages);
+    IReadOnlyList<string> Messages,
+    DiscInfo DiscInfo,
+    string RawMakeMkvOutput);
 
 /// <summary>One row in the Review grid: a local (MakeMKV) title with its resolved name + match info.</summary>
 public sealed record ScanTitle(

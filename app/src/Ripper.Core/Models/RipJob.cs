@@ -39,4 +39,9 @@ public sealed class RipJob
     public RipProgress? Progress { get; set; }
 
     public DateTimeOffset CreatedAt { get; } = DateTimeOffset.UtcNow;
+
+    // Carried for the metadata files written beside the MKVs (best-effort).
+    public string? RawMakeMkvOutput { get; init; }
+    public string? CoverUrl { get; init; }
+    public DiscInfo? DiscInfo { get; init; }
 }
