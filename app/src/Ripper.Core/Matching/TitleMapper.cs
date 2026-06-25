@@ -106,7 +106,7 @@ public static class TitleMapper
                 continue;
             }
             claimed.Add(match.Title.Index);
-            mappedTitles.Add(NewMappedTitle(releaseData, dbTitle, match.Title, hasMultipleEditions, resolutionEdition));
+            mappedTitles.Add(NewMappedTitle(releaseData, dbTitle, match, hasMultipleEditions, resolutionEdition));
         }
 
         // Pass 2: relaxed tolerance (5s) for orphaned DiscDB titles. Catches re-presses where the
@@ -116,7 +116,7 @@ public static class TitleMapper
             var match = TitleMatcher.FindMatch(dbTitle, discInfo.Titles, claimed, 5);
             if (match is null) continue;
             claimed.Add(match.Title.Index);
-            mappedTitles.Add(NewMappedTitle(releaseData, dbTitle, match.Title, hasMultipleEditions, resolutionEdition));
+            mappedTitles.Add(NewMappedTitle(releaseData, dbTitle, match, hasMultipleEditions, resolutionEdition));
         }
 
         return new TitleMappingResult
@@ -131,10 +131,11 @@ public static class TitleMapper
     private static MappedTitle NewMappedTitle(
         ReleaseResult releaseData,
         DiscDbTitle dbTitle,
-        LocalTitle localTitle,
+        TitleMatch match,
         bool hasMultipleEditions,
         string resolutionEdition)
     {
+        var localTitle = match.Title;
         var edition = "";
         if (hasMultipleEditions && string.IsNullOrEmpty(dbTitle.ItemType))
         {
@@ -159,6 +160,7 @@ public static class TitleMapper
             Duration = localTitle.Duration,
             SourceFile = localTitle.SourceFile,
             DiscDbTitle = dbTitle,
+            MatchTier = match.Tier,
         };
     }
 

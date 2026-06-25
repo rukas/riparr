@@ -12,4 +12,7 @@ public sealed class MappedTitle
     public string Duration { get; init; } = "";
     public string SourceFile { get; init; } = "";
     public DiscDbTitle? DiscDbTitle { get; init; }
+
+    /// <summary>Which matcher tier produced this mapping (SourceFile/SegmentMap/Duration/Index), or null for generic.</summary>
+    public string? MatchTier { get; init; }
 }
