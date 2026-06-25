@@ -8,7 +8,7 @@ namespace Ripper.Core.Models;
 public sealed record AmazonMetadata(
     string Asin,
     string? Title,
-    string? Year,
+    int? Year,
     string? ReleaseDate,
     string? ImageUrl,
     string Format = "Unknown Format");
