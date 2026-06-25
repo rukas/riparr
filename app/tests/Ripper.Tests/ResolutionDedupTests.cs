@@ -20,12 +20,12 @@ public class ResolutionDedupTests
             [
                 new DiscDbDisc { Index = 0, ContentHash = "C4K", Format = "4K UHD", Titles =
                 [
-                    new DiscDbTitle { Index = 0, HasItem = true, ItemType = "MainMovie", SourceFile = "00800.mpls", Duration = "2:00:00", Id = "100", Item = new DiscDbItem { Title = "Combo Movie", Type = "MainMovie" } },
+                    new DiscDbTitle { Index = 0, HasItem = true, ItemType = "MainMovie", SourceFile = "00800.mpls", Duration = "2:00:00", Id = 100, Item = new DiscDbItem { Title = "Combo Movie", Type = "MainMovie" } },
                 ] },
                 new DiscDbDisc { Index = 1, ContentHash = "CBD", Format = "Blu-ray", Titles =
                 [
-                    new DiscDbTitle { Index = 0, HasItem = true, ItemType = "MainMovie", SourceFile = "00800.mpls", Duration = "2:00:00", Id = "101", Item = new DiscDbItem { Title = "Combo Movie", Type = "MainMovie" } },
-                    new DiscDbTitle { Index = 1, HasItem = true, ItemType = "Trailer", SourceFile = "00801.mpls", Duration = "0:02:00", Id = "102", Item = new DiscDbItem { Title = "Teaser", Type = "Trailer" } },
+                    new DiscDbTitle { Index = 0, HasItem = true, ItemType = "MainMovie", SourceFile = "00800.mpls", Duration = "2:00:00", Id = 101, Item = new DiscDbItem { Title = "Combo Movie", Type = "MainMovie" } },
+                    new DiscDbTitle { Index = 1, HasItem = true, ItemType = "Trailer", SourceFile = "00801.mpls", Duration = "0:02:00", Id = 102, Item = new DiscDbItem { Title = "Teaser", Type = "Trailer" } },
                 ] },
             ],
         },
