@@ -12,12 +12,12 @@ Master spec: [PLAN.md](PLAN.md). Update + commit this file at the **end of every
 
 ## Next up
 
-**Session 5 — Plex namer + sanitizer + mapping orchestrator.** Port `Get-OutputFileName` /
-`New-MappedTitle` (Rip-Disc.ps1 808-883, 1295-1328) into `Ripper.Core/Naming/PlexNamer` +
-`FileNameSanitizer`, **plus** `Get-DiscTitleMapping` / `Get-ResolutionRank` /
-`Get-MainFeatureDuplication` (1330-1552) — moved here from Session 4 because the mapping
-orchestrator depends on the namer. Port the full `Test-TitleMapping.ps1` end-to-end (movie+trailer,
-TV S01E01, illegal chars, combo-pack HighestOnly/Both) as `PlexNamerTests` + mapping tests.
+**Session 6 — Abstractions + DI + Blazor host.** Define the swappable boundaries in
+`Ripper.Core/Abstractions` (`IMakeMkvClient`, `IDriveService`, `IDiscDbClient`, `IAmazonScraper`)
++ `Null*` degraded-mode impls in `Ripper.Infrastructure`, options pattern, and a `HealthService`.
+Wire DI in `Ripper.Web` and add a health page that shows degraded when no drive/MakeMKV is present.
+**Done = Blazor app boots and the health page reports degraded.** (First session that makes the web
+app meaningfully ripper-related.)
 
 ## Session log
 
@@ -28,7 +28,7 @@ TV S01E01, illegal chars, combo-pack HighestOnly/Both) as `PlexNamerTests` + map
 | 2 | MakeMKV robot parser | [x] | `MakeMkvRobotParser.Parse` (CINFO/TINFO/MSG → `DiscInfo`); `Test-ParseMakeMKVOutput.ps1` ported + dedup/info-filter/empty cases → 27 tests green |
 | 3 | Content hasher | [x] | `DiscContentHasher.ComputeHash` (MD5 over Int64-LE sizes, name-sorted) + `DiscFile` record; known-vectors captured from PS oracle → 31 tests green |
 | 4 | Title matcher | [x] | `TitleMatcher.FindMatch` 4-tier waterfall (SourceFile→SegmentMap→Duration→Index) + `TitleMatch` record + `claimed` bookkeeping; verified vs PS oracle; 9 matcher tests → 40 green. `Get-DiscTitleMapping` orchestrator moved to S5 (depends on namer) |
-| 5 | Plex namer + sanitizer + mapping | [ ] | (now also `Get-DiscTitleMapping`/`Get-ResolutionRank`/`Get-MainFeatureDuplication` + full `Test-TitleMapping.ps1`) |
+| 5 | Plex namer + sanitizer + mapping | [x] | `FileNameSanitizer`, `PlexNamer.GetOutputFileName`, `ResolutionRanker` (rank + combo-pack detection), `TitleMapper.GetDiscTitleMapping` (2-pass match, policy as param, generic fallback); full `Test-TitleMapping.ps1` ported → 51 green |
 | 6 | Abstractions + DI + Blazor host | [ ] | |
 | 7 | MakeMKV scan + Windows drives | [ ] | |
 | 8 | DiscDB + Amazon + resolver | [ ] | |
@@ -58,3 +58,8 @@ TV S01E01, illegal chars, combo-pack HighestOnly/Both) as `PlexNamerTests` + map
   landed in S4; the mapping orchestrator + resolution-dedup helpers moved to S5 with the namer so
   the full `Test-TitleMapping.ps1` can be ported end-to-end there. (Plan's S4 line range was
   approximate.)
+- 2026-06-25 (S5): The interactive `Resolve-MainFeaturePolicy` (Read-Host) is UI-layer, not ported.
+  The resolution-dedup policy + max-rank are passed into `TitleMapper.GetDiscTitleMapping` as
+  parameters (`MainFeaturePolicy?`, `int`) instead of side-channel fields on the release object;
+  `ResolutionRanker.DetectMainFeatureDuplication` supplies the max-rank. The scan/UI layer
+  (Session 9) will detect → resolve policy → call the mapper per disc.
