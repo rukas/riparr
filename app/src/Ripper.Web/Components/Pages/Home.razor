@@ -70,6 +70,12 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
             <div>
                 <span class="badge bg-info">@(result.Source?.ToString() ?? "Unresolved")</span>
                 <span class="text-muted ms-2">Disc: @result.DiscName</span>
+                @if (result.DiscCount > 1)
+                {
+                    <span class="badge bg-secondary ms-2">
+                        Disc set: @result.DiscCount discs@(result.MatchedDiscIndex is int mi ? $" — matched #{mi}" : "")
+                    </span>
+                }
             </div>
         </div>
     </div>
@@ -170,10 +176,22 @@ else if (Session.Current == SessionState.Phase.Ripping && Session.CurrentJob is 
                 <ul>@foreach (var f in RippedFiles(job)) { <li>@f</li> }</ul>
             </div>
         }
+        @if (Session.Result is { DiscCount: > 1 })
+        {
+            <div class="alert alert-info mt-2 mb-2">
+                This release has @Session.Result.DiscCount discs. Insert the next disc and
+                <strong>Scan next disc</strong> — the resolved release is reused (no re-lookup).
+            </div>
+        }
+
         <div class="d-flex gap-2">
             @if (job.Status == RipJobStatus.Failed)
             {
                 <button class="btn btn-warning" @onclick="Session.RetryFailedAsync">Retry failed</button>
+            }
+            @if (Session.Result is { DiscCount: > 1 })
+            {
+                <button class="btn btn-primary" @onclick="Session.Reset">Scan next disc</button>
             }
             <button class="btn btn-secondary" @onclick="Session.Reset">Scan another</button>
             <a class="btn btn-outline-secondary" href="jobs">All jobs</a>

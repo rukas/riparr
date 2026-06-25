@@ -12,14 +12,9 @@ Master spec: [PLAN.md](PLAN.md). Update + commit this file at the **end of every
 
 ## Next up
 
-**Phase 5 (Polish) in progress.** User picked: settings page (S16 ✓), multi-disc queue + release cache,
-SQLite job history. REST endpoints + cover-art-in-UI skipped (cover art was already wired in Review).
-
-**Session 18 — Multi-disc queue + release cache.** Cache the resolved `ReleaseResult` keyed by
-UPC/ASIN so scanning the next disc of a box set reuses it (no re-hitting DiscDB/Amazon) and so
-cross-disc main-feature dedup becomes correct (the whole release is known). Add an `IReleaseCache`
-(in-memory), have `ReleaseResolver` populate/consult it, and a UI affordance to "scan next disc of the
-same release". **Done = disc 2 of a set reuses disc 1's resolved release.**
+**Phase 5 (Polish) — the three picked items are done (S16 settings, S17 SQLite history, S18 multi-disc
+cache).** Cover-art-in-UI was already present (Review); REST endpoints were declined. The C# rebuild now
+covers Phases 1–5; remaining ideas are optional (REST API, richer TV handling, auth).
 
 **Before first real Docker build:** bump `MAKEMKV_VERSION` in `app/Dockerfile` to the current MakeMKV
 release, and replace the placeholder repo/icon URLs in `app/unraid/ripper.xml` with the published image.
@@ -46,8 +41,8 @@ release, and replace the placeholder repo/icon URLs in `app/unraid/ripper.xml` w
 | 15 | Unraid template | [x] | `app/unraid/ripper.xml` CA template: WebUI port 8080, `/output`→`/mnt/user/Media` share, `--device=/dev/sr0` passthrough via `ExtraParams`, `PUID`/`PGID`/`UMASK` + optional `MinLengthSeconds` vars. XML well-formed. Placeholder repo/icon URLs to swap on publish. **Phase 4 complete** |
 | 16 | Settings page (Polish) | [x] | `/settings` Blazor page edits `RipperOptions` (MakeMKV path/min-length, output base, DiscDB URLs); `SettingsService` writes `data/ripper-settings.json` registered as the highest-precedence **reloadable** config source; consumers switched `IOptions`→`IOptionsMonitor` so saves apply live. Live-verified (page 200, form renders). 83 green |
 | 17 | SQLite job history (Polish) | [x] | `IRipHistoryStore`+`SqliteRipHistoryStore` (Microsoft.Data.Sqlite, `data/ripper-history.db`, one row/job, titles as JSON); worker records each finished job (best-effort); `RipHistoryEntry`/`RipHistoryTitle` flat snapshot; `/history` page (expandable titles). New `RipperOptions.DataPath` (default `data`). CLI fixed (`AddOptions<>` so `IOptionsMonitor` resolves). 3 store tests → 86 green; `/history` 200 + DB created live |
-| 18 | Multi-disc queue + cache (Polish) | [ ] | |
-| 19+ | Polish (more) | [ ] | REST endpoints (deferred), etc. |
+| 18 | Multi-disc queue + cache (Polish) | [x] | `IReleaseCache`+`InMemoryReleaseCache` (keyed by lookup-UPC + release UPC/ASIN); `ReleaseResolver` consults/populates it (`ResolveUncachedAsync` split out) so the next disc of a set reuses disc 1's release (no re-query); `ScanResult.DiscCount`; Review shows "Disc set: N — matched #i"; Done screen "Scan next disc" affordance. **No auto cross-disc dedup** (unsafe for insert-one-disc-at-a-time, per S9). 3 tests → 89 green; all pages 200 live |
+| 19+ | Polish (more) | [ ] | REST endpoints (declined), richer TV handling, auth — all optional |
 
 ## Decisions / notes
 
@@ -134,6 +129,18 @@ release, and replace the placeholder repo/icon URLs in `app/unraid/ripper.xml` w
   component is `IDisposable` to stop polling). `/jobs` page auto-refreshes. UI rendering verified via
   HTTP (pages 200); the end-to-end rip path itself is the CLI-proven backend (browser click-through
   not automatable here — browsers are read-tier for computer-use). **Phase 3 complete.**
+- 2026-06-25 (S18): `IReleaseCache` (singleton `InMemoryReleaseCache`) indexes a resolved release under
+  the lookup UPC **and** the release's own UPC/ASIN (ASIN case-insensitive); `ReleaseResolver` gained an
+  **optional** `IReleaseCache? cache = null` 4th ctor arg (keeps the 6 existing resolver-test call sites
+  compiling) — checks the cache first, caches any non-null result, with the prior body moved to
+  `ResolveUncachedAsync`. So scanning disc 2 of a set with the same UPC is a cache hit (no DiscDB/Amazon
+  re-query) and each disc still maps against the same disc list via `TitleMapper`'s contentHash compare.
+  **Deliberately NO automatic cross-disc main-feature dedup:** the plan listed it here, but S9 established
+  it's only safe when ripping a whole release at once — this UI inserts/rips one disc at a time, so
+  HighestOnly would wrongly drop a lower-res disc's main feature. Left to manual keep/skip. UI: added
+  `ScanResult.DiscCount`; Review header shows "Disc set: N discs — matched #i"; the Done screen shows a
+  "Scan next disc" button + hint when `DiscCount > 1` (both it and "Scan another" call `Reset`, which
+  preserves the typed UPC, so the re-scan hits the cache).
 - 2026-06-25 (S17): History is **separate from the live job store** — `RipJob` is a runtime object
   (owns a `CancellationTokenSource`, mutating `Progress`), so `IRipHistoryStore` persists a flat
   `RipHistoryEntry` snapshot (titles serialized to a JSON column) keyed by job id (`INSERT OR REPLACE`).

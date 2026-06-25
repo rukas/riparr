@@ -8,10 +8,24 @@ namespace Ripper.Infrastructure.Services;
 /// (Rip-Disc.ps1 1166-1206): content hash → DiscDB-by-UPC → Amazon (bridge back to DiscDB by ASIN,
 /// else a synthetic release) → disc label. Each tier degrades gracefully to the next.
 /// </summary>
-public sealed class ReleaseResolver(IDiscDbClient discDb, IAmazonScraper amazon, IDriveService drives)
+public sealed class ReleaseResolver(
+    IDiscDbClient discDb, IAmazonScraper amazon, IDriveService drives, IReleaseCache? cache = null)
 {
     public async Task<ReleaseResult?> ResolveAsync(
         string? upc, DiscInfo discInfo, int driveIndex, CancellationToken ct = default)
+    {
+        // Cache hit: a prior disc of the same set (same UPC) already resolved the release — reuse it
+        // so we don't re-query DiscDB/Amazon and so each disc maps against the same disc list.
+        var cached = cache?.Get(upc);
+        if (cached is not null) return cached;
+
+        var resolved = await ResolveUncachedAsync(upc, discInfo, driveIndex, ct);
+        if (resolved is not null) cache?.Put(upc, resolved);
+        return resolved;
+    }
+
+    private async Task<ReleaseResult?> ResolveUncachedAsync(
+        string? upc, DiscInfo discInfo, int driveIndex, CancellationToken ct)
     {
         // 1. Content hash (most reliable; known broken server-side, so it usually falls through).
         if (!string.IsNullOrEmpty(discInfo.ContentHash))
