@@ -20,7 +20,7 @@ public sealed class RipJobWorker(
     IMakeMkvClient makeMkv,
     IDriveService drives,
     IHttpClientFactory httpClientFactory,
-    IOptions<RipperOptions> options,
+    IOptionsMonitor<RipperOptions> options,
     ILogger<RipJobWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -47,7 +47,7 @@ public sealed class RipJobWorker(
     {
         store.Add(job); // ensure it's tracked even if enqueued without storing
         job.Status = RipJobStatus.Running;
-        var minLength = options.Value.MakeMkv.MinLengthSeconds;
+        var minLength = options.CurrentValue.MakeMkv.MinLengthSeconds;
         var anyFailed = false;
 
         try

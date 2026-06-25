@@ -7,6 +7,9 @@ ripper.log
 # .NET build artifacts (app/)
 app/**/bin/
 app/**/obj/
+
+# Runtime settings overrides written by the /settings page
+app/**/data/
 [Dd]ebug/
 [Rr]elease/
 *.user
