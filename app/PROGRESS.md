@@ -12,12 +12,12 @@ Master spec: [PLAN.md](PLAN.md). Update + commit this file at the **end of every
 
 ## Next up
 
-**Session 6 — Abstractions + DI + Blazor host.** Define the swappable boundaries in
-`Ripper.Core/Abstractions` (`IMakeMkvClient`, `IDriveService`, `IDiscDbClient`, `IAmazonScraper`)
-+ `Null*` degraded-mode impls in `Ripper.Infrastructure`, options pattern, and a `HealthService`.
-Wire DI in `Ripper.Web` and add a health page that shows degraded when no drive/MakeMKV is present.
-**Done = Blazor app boots and the health page reports degraded.** (First session that makes the web
-app meaningfully ripper-related.)
+**Session 7 — MakeMKV scan + Windows drives.** Port `Get-MakeMKVDiscInfo` (Rip-Disc.ps1 469-485)
+into a `MakeMkvCliClient` (shell out to `makemkvcon --robot info disc:N`, feed stdout to
+`MakeMkvRobotParser`; resolve exe by platform/options; `IsAvailableAsync` checks the exe). Add
+`WindowsDriveService` (CIM `Win32_CDROMDrive` sorted by letter; read `BDMV/STREAM` or `VIDEO_TS`
+for hashing; COM/IOCTL eject) with `[SupportedOSPlatform("windows")]`. Platform-based DI: Windows →
+real impls, else keep `Null*`. **Done = real disc scan returns parsed titles on this PC.**
 
 ## Session log
 
@@ -29,7 +29,7 @@ app meaningfully ripper-related.)
 | 3 | Content hasher | [x] | `DiscContentHasher.ComputeHash` (MD5 over Int64-LE sizes, name-sorted) + `DiscFile` record; known-vectors captured from PS oracle → 31 tests green |
 | 4 | Title matcher | [x] | `TitleMatcher.FindMatch` 4-tier waterfall (SourceFile→SegmentMap→Duration→Index) + `TitleMatch` record + `claimed` bookkeeping; verified vs PS oracle; 9 matcher tests → 40 green. `Get-DiscTitleMapping` orchestrator moved to S5 (depends on namer) |
 | 5 | Plex namer + sanitizer + mapping | [x] | `FileNameSanitizer`, `PlexNamer.GetOutputFileName`, `ResolutionRanker` (rank + combo-pack detection), `TitleMapper.GetDiscTitleMapping` (2-pass match, policy as param, generic fallback); full `Test-TitleMapping.ps1` ported → 51 green |
-| 6 | Abstractions + DI + Blazor host | [ ] | |
+| 6 | Abstractions + DI + Blazor host | [x] | 4 abstractions (`IMakeMkvClient`/`IDriveService`/`IDiscDbClient`/`IAmazonScraper`) + models (`OpticalDrive`/`DiscStructure`/`MakeMkvScanResult`/`RipProgress`/`AmazonMetadata`), `RipperOptions`, `Null*` impls + `HealthService`, DI extension, `/health` page; app boots → health page shows **degraded** (verified live, 200) |
 | 7 | MakeMKV scan + Windows drives | [ ] | |
 | 8 | DiscDB + Amazon + resolver | [ ] | |
 | 9 | MVP: Scan/Review UI | [ ] | |
@@ -63,3 +63,12 @@ app meaningfully ripper-related.)
   parameters (`MainFeaturePolicy?`, `int`) instead of side-channel fields on the release object;
   `ResolutionRanker.DetectMainFeatureDuplication` supplies the max-rank. The scan/UI layer
   (Session 9) will detect → resolve policy → call the mapper per disc.
+- 2026-06-25 (S6): Infrastructure now references `Microsoft.Extensions.DependencyInjection.Abstractions`
+  10.0.0 (for the `AddRipperInfrastructure` DI extension). Options are bound by the host
+  (`Program.cs`), keeping Infra package-light; Session 7's real impls will add
+  `Microsoft.Extensions.Options` for `IOptions<RipperOptions>`. DI registers `Null*` for all four
+  abstractions in degraded mode.
+- 2026-06-25 (S6): **Build/run gotcha** — `dotnet test app/Ripper.slnx` builds Core+Infra+Tests but
+  NOT `Ripper.Web` (Tests don't reference Web). Always `dotnet build app/src/Ripper.Web` before
+  `dotnet run --no-build`, or run without `--no-build`. Also: `dotnet run` spawns a child app
+  process; `Stop-Process` on the launcher PID can orphan it — kill the PID listening on the port.
