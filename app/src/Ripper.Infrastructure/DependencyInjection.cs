@@ -47,6 +47,7 @@ public static class DependencyInjection
         });
 
         services.AddScoped<ReleaseResolver>();
+        services.AddScoped<ScanService>();
         services.AddScoped<HealthService>();
         return services;
     }

@@ -10,6 +10,7 @@ using Ripper.Infrastructure.Services;
 // release lookups against real hardware / network.
 //   Ripper.Cli scan [driveIndex]
 //   Ripper.Cli resolve <UPC>
+//   Ripper.Cli mvp <UPC> [driveIndex]   (full scan->resolve->map pipeline, as the UI uses it)
 
 var services = new ServiceCollection();
 services.AddSingleton<IOptions<RipperOptions>>(Options.Create(new RipperOptions()));
@@ -27,8 +28,11 @@ switch (command)
     case "resolve":
         await ResolveAsync(provider, args.Length > 1 ? args[1] : "");
         break;
+    case "mvp":
+        await MvpAsync(provider, args.Length > 1 ? args[1] : "", args.Length > 2 && int.TryParse(args[2], out var mi) ? mi : 0);
+        break;
     default:
-        Console.WriteLine($"Unknown command '{command}'. Try: scan [driveIndex] | resolve <UPC>");
+        Console.WriteLine($"Unknown command '{command}'. Try: scan [driveIndex] | resolve <UPC> | mvp <UPC> [driveIndex]");
         break;
 }
 
@@ -70,4 +74,23 @@ static async Task ResolveAsync(IServiceProvider provider, string upc)
     Console.WriteLine($"Discs:      {discs.Count}");
     foreach (var d in discs)
         Console.WriteLine($"  Disc {d.Index} '{d.Name}' [{d.Format}] — {d.Titles.Count} catalogued titles");
+}
+
+static async Task MvpAsync(IServiceProvider provider, string upc, int driveIndex)
+{
+    if (string.IsNullOrWhiteSpace(upc)) { Console.WriteLine("Usage: mvp <UPC> [driveIndex]"); return; }
+
+    var scanner = provider.GetRequiredService<ScanService>();
+    Console.WriteLine($"Scanning disc:{driveIndex} with UPC {upc} (full pipeline)...");
+
+    var r = await scanner.ScanAsync(driveIndex, upc);
+    Console.WriteLine($"Resolved:   {r.MediaTitle} ({r.Year})  [source={r.Source}]  matchedDisc={r.MatchedDiscIndex}");
+    Console.WriteLine($"Release:    {r.ReleaseFullTitle}");
+    Console.WriteLine($"Titles ({r.Titles.Count}):  keep* = suggested");
+    foreach (var t in r.Titles)
+    {
+        var keep = t.SuggestedKeep ? "keep*" : "skip ";
+        var name = t.ResolvedName ?? $"— unmapped ({t.SourceFile}) —";
+        Console.WriteLine($"  [{keep}] {t.LocalIndex,2}  {t.Duration,-9} {t.DisplaySize,-9} {name}  ({t.ItemType}/{t.MatchTier})");
+    }
 }
