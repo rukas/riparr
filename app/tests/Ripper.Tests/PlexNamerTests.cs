@@ -23,8 +23,8 @@ public class PlexNamerTests
                 [
                     new DiscDbDisc { Index = 0, ContentHash = "H1", Titles =
                     [
-                        new DiscDbTitle { Index = 0, HasItem = true, ItemType = "MainMovie", SourceFile = "00800.mpls", SegmentMap = "1", Duration = "1:55:00", Id = "1", Item = new DiscDbItem { Title = "Rocketman", Type = "MainMovie" } },
-                        new DiscDbTitle { Index = 1, HasItem = true, ItemType = "Trailer", SourceFile = "00801.mpls", SegmentMap = "9", Duration = "0:02:00", Id = "2", Item = new DiscDbItem { Title = "Teaser", Type = "Trailer" } },
+                        new DiscDbTitle { Index = 0, HasItem = true, ItemType = "MainMovie", SourceFile = "00800.mpls", SegmentMap = "1", Duration = "1:55:00", Id = 1, Item = new DiscDbItem { Title = "Rocketman", Type = "MainMovie" } },
+                        new DiscDbTitle { Index = 1, HasItem = true, ItemType = "Trailer", SourceFile = "00801.mpls", SegmentMap = "9", Duration = "0:02:00", Id = 2, Item = new DiscDbItem { Title = "Teaser", Type = "Trailer" } },
                     ] },
                 ],
             },
@@ -67,8 +67,8 @@ public class PlexNamerTests
                 [
                     new DiscDbDisc { Index = 0, ContentHash = "H2", Titles =
                     [
-                        new DiscDbTitle { Index = 0, HasItem = true, ItemType = "episode", SourceFile = "1.mpls", Duration = "0:42:00", Id = "10", Item = new DiscDbItem { Title = "Pilot", Type = "episode", Season = 1, Episode = 1 } },
-                        new DiscDbTitle { Index = 1, HasItem = true, ItemType = "episode", SourceFile = "2.mpls", Duration = "0:43:00", Id = "11", Item = new DiscDbItem { Title = "Second", Type = "episode", Season = 1, Episode = 2 } },
+                        new DiscDbTitle { Index = 0, HasItem = true, ItemType = "episode", SourceFile = "1.mpls", Duration = "0:42:00", Id = 10, Item = new DiscDbItem { Title = "Pilot", Type = "episode", Season = 1, Episode = 1 } },
+                        new DiscDbTitle { Index = 1, HasItem = true, ItemType = "episode", SourceFile = "2.mpls", Duration = "0:43:00", Id = 11, Item = new DiscDbItem { Title = "Second", Type = "episode", Season = 1, Episode = 2 } },
                     ] },
                 ],
             },
@@ -106,7 +106,7 @@ public class PlexNamerTests
                 [
                     new DiscDbDisc { Index = 0, ContentHash = "H3", Titles =
                     [
-                        new DiscDbTitle { Index = 0, HasItem = true, ItemType = "MainMovie", SourceFile = "0.mpls", Duration = "1:30:00", Id = "20", Item = new DiscDbItem { Title = "Sci-Fi: A/B*Test?", Type = "MainMovie" } },
+                        new DiscDbTitle { Index = 0, HasItem = true, ItemType = "MainMovie", SourceFile = "0.mpls", Duration = "1:30:00", Id = 20, Item = new DiscDbItem { Title = "Sci-Fi: A/B*Test?", Type = "MainMovie" } },
                     ] },
                 ],
             },

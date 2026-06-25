@@ -7,7 +7,7 @@ namespace Ripper.Core.Models;
 /// <summary>A DiscDB media item (movie or TV series) plus its matching releases.</summary>
 public sealed class DiscDbMediaItem
 {
-    public string? Id { get; set; }
+    public long? Id { get; set; }
     public string? Title { get; set; }
     public int? Year { get; set; }
     public string? Type { get; set; }
@@ -19,7 +19,7 @@ public sealed class DiscDbMediaItem
 /// <summary>A specific physical release (a particular edition/region/format) of a media item.</summary>
 public sealed class DiscDbRelease
 {
-    public string? Id { get; set; }
+    public long? Id { get; set; }
     public string? Slug { get; set; }
     public string? Title { get; set; }
     public string? Asin { get; set; }
@@ -38,7 +38,7 @@ public sealed class DiscDbRelease
 /// <summary>One physical disc within a release.</summary>
 public sealed class DiscDbDisc
 {
-    public string? Id { get; set; }
+    public long? Id { get; set; }
     public int Index { get; set; }
     public string? Name { get; set; }
     public string? Format { get; set; }
@@ -49,7 +49,7 @@ public sealed class DiscDbDisc
 /// <summary>A DiscDB-catalogued title on a disc, used to resolve a local title to a proper name.</summary>
 public sealed class DiscDbTitle
 {
-    public string? Id { get; set; }
+    public long? Id { get; set; }
     public int Index { get; set; }
     public string? Comment { get; set; }
     public string? SourceFile { get; set; }

@@ -1,6 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using Ripper.Core.Abstractions;
+using Ripper.Infrastructure.Amazon;
 using Ripper.Infrastructure.Degraded;
+using Ripper.Infrastructure.DiscDb;
 using Ripper.Infrastructure.Drives;
 using Ripper.Infrastructure.MakeMkv;
 using Ripper.Infrastructure.Services;
@@ -29,8 +31,22 @@ public static class DependencyInjection
             services.AddSingleton<IDriveService, NullDriveService>();
         }
 
-        services.AddSingleton<IDiscDbClient, NullDiscDbClient>();
-        services.AddSingleton<IAmazonScraper, NullAmazonScraper>();
+        // DiscDB + Amazon over HTTP. A browser-like User-Agent + 30s timeout mirror the PS script;
+        // Amazon blocks obvious bots, and the scraper detects CAPTCHA walls.
+        const string userAgent =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+
+        services.AddHttpClient<IDiscDbClient, DiscDbGraphQlClient>(c =>
+        {
+            c.Timeout = TimeSpan.FromSeconds(30);
+        });
+        services.AddHttpClient<IAmazonScraper, AmazonScraper>(c =>
+        {
+            c.Timeout = TimeSpan.FromSeconds(30);
+            c.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);
+        });
+
+        services.AddScoped<ReleaseResolver>();
         services.AddScoped<HealthService>();
         return services;
     }

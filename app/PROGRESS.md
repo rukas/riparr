@@ -12,13 +12,13 @@ Master spec: [PLAN.md](PLAN.md). Update + commit this file at the **end of every
 
 ## Next up
 
-**Session 8 — DiscDB + Amazon + resolver.** Port the GraphQL `GetRelease` query (302-387) into a
-`DiscDbGraphQlClient` (`IDiscDbClient`: by content-hash/UPC/ASIN; map JSON → `DiscDb*` models),
-the Amazon scraper (`IAmazonScraper`, `Get-AmazonMetadata` 190-313), and the `Get-ReleaseInfo`
-waterfall (1166-1206) into a `ReleaseResolver` (content-hash → UPC → Amazon bridge/synthetic →
-label; content-hash tier known broken server-side — keep degrading, see
-[[discdb-contenthash-broken]]). Wire the real impls into DI. **Done = resolver returns names for a
-known UPC.**
+**Session 9 — MVP: Scan/Review UI.** Build a `ScanService` (orchestrate
+`IDriveService.ReadDiscStructureAsync` → `DiscContentHasher` → `IMakeMkvClient.ScanDiscAsync` →
+`ReleaseResolver` → `TitleMapper`; detect main-feature dup → policy) returning a `ScanResult`, and
+the Blazor UI states Idle (drive list) → Scanning (spinner + MakeMKV log tail) → Review (title grid:
+checkbox, resolved name, duration, size, type badge, cover; main/all/none). **Done = insert disc →
+see resolved names + keep/skip.** This completes the MVP. (UPC input needed — the user supplies the
+box barcode; mandatory like the PS `-UPC`.)
 
 ## Session log
 
@@ -32,7 +32,7 @@ known UPC.**
 | 5 | Plex namer + sanitizer + mapping | [x] | `FileNameSanitizer`, `PlexNamer.GetOutputFileName`, `ResolutionRanker` (rank + combo-pack detection), `TitleMapper.GetDiscTitleMapping` (2-pass match, policy as param, generic fallback); full `Test-TitleMapping.ps1` ported → 51 green |
 | 6 | Abstractions + DI + Blazor host | [x] | 4 abstractions (`IMakeMkvClient`/`IDriveService`/`IDiscDbClient`/`IAmazonScraper`) + models (`OpticalDrive`/`DiscStructure`/`MakeMkvScanResult`/`RipProgress`/`AmazonMetadata`), `RipperOptions`, `Null*` impls + `HealthService`, DI extension, `/health` page; app boots → health page shows **degraded** (verified live, 200) |
 | 7 | MakeMKV scan + Windows drives | [x] | `MakeMkvCliClient` (shell out + robot parse, exe resolve), `WindowsDriveService` (CIM enum, BDMV/VIDEO_TS read, IOCTL eject), platform DI (Windows→real, else Null), `Ripper.Cli scan` harness; **live-verified**: real path ran end-to-end (drive enumerated, scan→parse, 0 titles on empty drive) |
-| 8 | DiscDB + Amazon + resolver | [ ] | |
+| 8 | DiscDB + Amazon + resolver | [x] | `DiscDbGraphQlClient` (GetRelease query, by hash/UPC/ASIN), `AmazonScraper`, `ReleaseResolver` waterfall + HttpClient DI + `Ripper.Cli resolve`; **live-verified**: UPC 032429244482 → DiscDb "10 Cloverfield Lane (2016)", 2 discs/72 titles. 6 resolver tests → 57 green |
 | 9 | MVP: Scan/Review UI | [ ] | |
 | 10 | Job queue + progress parser | [ ] | |
 | 11 | Rip execution | [ ] | |
@@ -80,4 +80,16 @@ known UPC.**
 - 2026-06-25 (S7): `MakeMkvCliClient.RipTitleAsync` throws `NotImplementedException` until Session 11.
 - 2026-06-25 (S7): `Ripper.Cli` now has a real `scan [driveIndex]` command (manual `ServiceCollection`
   + `Options.Create`, no Hosting) — the planned headless harness; used to live-verify the scan path.
-  Test box: MakeMKV 1.18.2 at the default path, Pioneer BD-RW at D: (no disc loaded during verify).
+  Test box: MakeMKV 1.18.2 at the default path, Pioneer BD-RW at D:.
+- 2026-06-25 (S8): **DiscDB JSON gotchas** (cost a debug cycle) — (1) DiscDB returns `id` as Int64,
+  so `DiscDb*.Id` changed `string?` → `long?`; (2) DiscDB returns title-level `season`/`episode` as
+  *strings* (often `""`), which broke `int?` deserialization — added lenient `int?`/`long?` JSON
+  converters in `DiscDb/LenientNumericConverters.cs`, registered in the client's `JsonOptions`. The
+  swallow-and-degrade `catch` hid both as "not found" → resolver fell through to Amazon; surface
+  exceptions when debugging the resolver.
+- 2026-06-25 (S8): `IDiscDbClient`/`IAmazonScraper` registered via `AddHttpClient` (typed clients,
+  30s timeout; browser UA on the Amazon client). `NullDiscDbClient`/`NullAmazonScraper` are now
+  unused by DI but kept for tests/degraded scenarios. Content-hash tier confirmed still degrades;
+  UPC tier works live. `Get-ReleaseInfo`'s unused `$ASIN` param was dropped from `ResolveAsync`.
+- 2026-06-25 (S8): `Ripper.Cli resolve <UPC>` added. Verified against UPCs harvested live from the
+  DiscDB API (e.g. 032429244482, 786936795271).
