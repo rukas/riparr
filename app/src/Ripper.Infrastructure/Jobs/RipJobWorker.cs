@@ -37,7 +37,9 @@ public sealed class RipJobWorker(
                 break;
             }
 
-            await ProcessJobAsync(job, stoppingToken);
+            // Link app-shutdown with the job's own cancellation (the UI Cancel button).
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, job.Cancellation.Token);
+            await ProcessJobAsync(job, linked.Token);
         }
     }
 
