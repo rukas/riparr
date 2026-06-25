@@ -9,12 +9,19 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
-// Bind app options (appsettings + env overrides) and register Ripper services.
+// Runtime settings overrides edited on the /settings page. Registered last so it wins over
+// appsettings + env defaults, and reloadOnChange so saves apply live via IOptionsMonitor.
+builder.Configuration.AddJsonFile(
+    SettingsService.ResolvePath(builder.Environment.ContentRootPath),
+    optional: true, reloadOnChange: true);
+
+// Bind app options (appsettings + env overrides + settings file) and register Ripper services.
 builder.Services.Configure<RipperOptions>(builder.Configuration.GetSection(RipperOptions.SectionName));
 builder.Services.AddRipperInfrastructure();
 
 // Per-circuit scan/rip flow state so navigation between pages doesn't lose an in-progress scan/rip.
 builder.Services.AddScoped<SessionState>();
+builder.Services.AddScoped<SettingsService>();
 
 var app = builder.Build();
 

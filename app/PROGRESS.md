@@ -12,12 +12,17 @@ Master spec: [PLAN.md](PLAN.md). Update + commit this file at the **end of every
 
 ## Next up
 
-**Phase 4 (Docker/Unraid) complete.** Remaining is **Session 16+ — Polish** (per PLAN.md Phase 5):
-cover-art in UI, multi-disc queue (cached `ReleaseResult` reuse keyed by UPC/ASIN), optional SQLite job
-history, a settings page for the Options, and optional minimal REST endpoints. None are blocking; each
-is an independent stopping point. **Before first real Docker build:** bump `MAKEMKV_VERSION` in
-`app/Dockerfile` to the current MakeMKV release, and replace the placeholder repo/icon URLs in
-`app/unraid/ripper.xml` with the published image.
+**Phase 5 (Polish) in progress.** User picked: settings page (S16 ✓), multi-disc queue + release cache,
+SQLite job history. REST endpoints + cover-art-in-UI skipped (cover art was already wired in Review).
+
+**Session 17 — SQLite job history.** Persist rip jobs so history survives an app restart (the in-memory
+store loses everything on restart). Keep `InMemoryRipJobStore` for the live queue; add a SQLite-backed
+history store that records a job snapshot when it reaches a terminal state, plus a `/history` page.
+`RipJob` carries a `CancellationTokenSource` + live `Progress`, so persist a flat snapshot (don't try to
+serialize the runtime object). **Done = past rips list after a restart.**
+
+**Before first real Docker build:** bump `MAKEMKV_VERSION` in `app/Dockerfile` to the current MakeMKV
+release, and replace the placeholder repo/icon URLs in `app/unraid/ripper.xml` with the published image.
 
 ## Session log
 
@@ -39,7 +44,10 @@ is an independent stopping point. **Before first real Docker build:** bump `MAKE
 | 13 | Linux drives | [x] | `LinuxDriveService` (`/dev/sr*` numeric-ordered, mount via `/proc/mounts`, `CDROMEJECT` ioctl + `eject` fallback), shared `DiscStructureReader` (case-insensitive ext match) used by Win+Linux, `LinuxMountTable` parser (octal-escape aware); platform DI `IsLinux → LinuxDriveService`+`MakeMkvCliClient`; 7 pure tests → 83 green. Real Linux check deferred to Docker session |
 | 14 | Dockerfile + config | [x] | 3-stage `app/Dockerfile` (sdk:10.0 publish → makemkv build on aspnet:10.0 base → aspnet:10.0 runtime); MakeMKV oss+bin compiled `--disable-gui`, libs copied + `ldconfig`; `docker-entrypoint.sh` (PUID/PGID/UMASK via gosu, chown /output, grant `/dev/sr*`); env config (`Ripper__*`, `ASPNETCORE_URLS=:8080`), `EXPOSE 8080`, `VOLUME /output`, `.dockerignore`. Build/run unverified on this Windows box — real check on Linux host |
 | 15 | Unraid template | [x] | `app/unraid/ripper.xml` CA template: WebUI port 8080, `/output`→`/mnt/user/Media` share, `--device=/dev/sr0` passthrough via `ExtraParams`, `PUID`/`PGID`/`UMASK` + optional `MinLengthSeconds` vars. XML well-formed. Placeholder repo/icon URLs to swap on publish. **Phase 4 complete** |
-| 16+ | Polish | [ ] | |
+| 16 | Settings page (Polish) | [x] | `/settings` Blazor page edits `RipperOptions` (MakeMKV path/min-length, output base, DiscDB URLs); `SettingsService` writes `data/ripper-settings.json` registered as the highest-precedence **reloadable** config source; consumers switched `IOptions`→`IOptionsMonitor` so saves apply live. Live-verified (page 200, form renders). 83 green |
+| 17 | SQLite job history (Polish) | [ ] | |
+| 18 | Multi-disc queue + cache (Polish) | [ ] | |
+| 19+ | Polish (more) | [ ] | REST endpoints (deferred), etc. |
 
 ## Decisions / notes
 
@@ -126,6 +134,16 @@ is an independent stopping point. **Before first real Docker build:** bump `MAKE
   component is `IDisposable` to stop polling). `/jobs` page auto-refreshes. UI rendering verified via
   HTTP (pages 200); the end-to-end rip path itself is the CLI-proven backend (browser click-through
   not automatable here — browsers are read-tier for computer-use). **Phase 3 complete.**
+- 2026-06-25 (S16): Settings persistence uses a **writable overrides file** `data/ripper-settings.json`
+  (`SettingsService.ResolvePath`), added in `Program.cs` via `AddJsonFile(reloadOnChange: true)` as the
+  **last/highest-precedence** source — so the UI is authoritative over appsettings + env (intentional
+  for a personal app; in Docker map a volume to `/app/data` to persist). Saving writes
+  `{ "Ripper": <options> }` and `reloadOnChange` triggers `IOptionsMonitor`. Switched all option
+  consumers from `IOptions` (ctor snapshot) to `IOptionsMonitor` reading `.CurrentValue` at use:
+  `MakeMkvCliClient`, `ScanService`, `RipJobWorker`, `DiscDbGraphQlClient`, `SessionState` (output base
+  now resolved per-enqueue). Tests build these directly, so added `TestOptionsMonitor.Of(...)` helper.
+  Razor gotcha: a page named `Settings.razor` can't `@inject SettingsService Settings` (member ==
+  enclosing type) → injected as `SettingsSvc`. `app/**/data/` gitignored. Live-verified page renders 200.
 - 2026-06-25 (S15): `app/unraid/ripper.xml` is a standard CA `<Container version="2">` template.
   Device passthrough goes in `ExtraParams` (`--device=/dev/sr0`) rather than a `Type="Device"` config
   — simplest CA form; change the node if the host's drive isn't `sr0`. `Privileged=false` (the

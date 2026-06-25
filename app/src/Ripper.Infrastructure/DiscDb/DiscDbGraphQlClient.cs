@@ -16,9 +16,9 @@ namespace Ripper.Infrastructure.DiscDb;
 /// GraphQL returns HTTP 200 even on query errors, so a null/empty result simply reports "not found"
 /// and the resolver waterfall keeps degrading (the content-hash tier is known broken server-side).
 /// </summary>
-public sealed class DiscDbGraphQlClient(HttpClient http, IOptions<RipperOptions> options) : IDiscDbClient
+public sealed class DiscDbGraphQlClient(HttpClient http, IOptionsMonitor<RipperOptions> options) : IDiscDbClient
 {
-    private readonly string _apiUrl = options.Value.DiscDb.ApiUrl;
+    private string ApiUrl => options.CurrentValue.DiscDb.ApiUrl;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -53,7 +53,7 @@ public sealed class DiscDbGraphQlClient(HttpClient http, IOptions<RipperOptions>
         GraphQlResponse? response;
         try
         {
-            using var httpResponse = await http.PostAsJsonAsync(_apiUrl, request, JsonOptions, ct);
+            using var httpResponse = await http.PostAsJsonAsync(ApiUrl, request, JsonOptions, ct);
             // GraphQL reports query errors in the body (HTTP 200); a transport failure is a genuine miss.
             if (!httpResponse.IsSuccessStatusCode) return null;
             response = await httpResponse.Content.ReadFromJsonAsync<GraphQlResponse>(JsonOptions, ct);

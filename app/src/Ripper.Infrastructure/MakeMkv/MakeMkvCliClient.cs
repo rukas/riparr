@@ -14,9 +14,9 @@ namespace Ripper.Infrastructure.MakeMkv;
 /// executable is resolved from options, falling back to the platform default
 /// (<c>makemkvcon64.exe</c> on Windows, <c>makemkvcon</c> on PATH on Linux).
 /// </summary>
-public sealed class MakeMkvCliClient(IOptions<RipperOptions> options) : IMakeMkvClient
+public sealed class MakeMkvCliClient(IOptionsMonitor<RipperOptions> options) : IMakeMkvClient
 {
-    private readonly RipperOptions _options = options.Value;
+    private readonly IOptionsMonitor<RipperOptions> _options = options;
 
     public Task<bool> IsAvailableAsync(CancellationToken ct = default) =>
         Task.FromResult(ExecutableExists(ResolveExecutable()));
@@ -97,7 +97,7 @@ public sealed class MakeMkvCliClient(IOptions<RipperOptions> options) : IMakeMkv
 
     private string ResolveExecutable()
     {
-        var configured = _options.MakeMkv.ExecutablePath;
+        var configured = _options.CurrentValue.MakeMkv.ExecutablePath;
         if (!string.IsNullOrWhiteSpace(configured)) return configured;
         return OperatingSystem.IsWindows()
             ? @"C:\Program Files (x86)\MakeMKV\makemkvcon64.exe"
