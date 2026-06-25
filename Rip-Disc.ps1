@@ -19,6 +19,11 @@
     Only generate disc metadata files (disc_summary.txt and makemkv_output.txt) without ripping
 .PARAMETER Eject
     Eject the disc after ripping (default: $true)
+.PARAMETER MainFeature
+    How to handle a main feature that appears on multiple discs at different resolutions
+    (e.g. a 4K UHD + 1080p Blu-ray combo). 'Ask' (default) prompts once; 'HighestOnly'
+    keeps only the highest-resolution copy (extras still ripped from every disc); 'Both'
+    keeps every copy, tagged by resolution.
 .EXAMPLE
     .\Rip-Disc.ps1 -UPC "123456789012"
 .EXAMPLE
@@ -47,7 +52,11 @@ param(
     [switch]$MetadataOnly,
 
     [Parameter(Mandatory = $false)]
-    [bool]$Eject = $true
+    [bool]$Eject = $true,
+
+    [Parameter(Mandatory = $false)]
+    [ValidateSet('Ask', 'HighestOnly', 'Both')]
+    [string]$MainFeature = 'Ask'
 )
 
 # ============================================================================
@@ -1282,7 +1291,8 @@ function New-MappedTitle {
         [object]$ReleaseData,
         [object]$DbTitle,
         [object]$LocalTitle,
-        [bool]$HasMultipleEditions
+        [bool]$HasMultipleEditions,
+        [string]$ResolutionEdition = ""
     )
 
     $edition = ""
@@ -1291,6 +1301,10 @@ function New-MappedTitle {
         elseif ($DbTitle.comment) { $edition = $DbTitle.comment }
         else { $edition = "Edition_DB$($DbTitle.id)" }
         $edition = $edition -replace '[\\/:*?"<>|]', '_' -replace '\s', '_'
+    }
+    elseif ($ResolutionEdition -and $DbTitle.itemType -eq 'MainMovie') {
+        # Keeping both resolutions: tag the main feature so 4K/1080p copies don't collide.
+        $edition = $ResolutionEdition
     }
 
     $fileName = Get-OutputFileName -Release $ReleaseData -Title $DbTitle -TitleIndex $LocalTitle.Index -Edition $edition
@@ -1303,6 +1317,101 @@ function New-MappedTitle {
         SourceFile  = $LocalTitle.SourceFile
         DiscDBTitle = $DbTitle
     }
+}
+
+function Get-ResolutionRank {
+    # Map a DiscDB disc's format (falling back to its main-feature video track resolution)
+    # to a numeric rank + friendly label, used both to spot cross-disc resolution duplicates
+    # and as the {edition-<label>} tag when keeping both copies.
+    param([object]$Disc)
+
+    $hint = "$($Disc.format)"
+    if ($hint -notmatch '\d') {
+        # The format string carried no resolution; peek at the main feature's video track.
+        $mainTitle = $Disc.titles | Where-Object { $_.hasItem -and $_.itemType -eq 'MainMovie' } | Select-Object -First 1
+        if ($mainTitle -and $mainTitle.tracks) {
+            $videoTrack = $mainTitle.tracks | Where-Object { $_.type -eq 'Video' -and $_.resolution } | Select-Object -First 1
+            if ($videoTrack) { $hint = "$hint $($videoTrack.resolution)" }
+        }
+    }
+
+    $h = $hint.ToLower()
+    if ($h -match '2160|4k|uhd|ultra') { return @{ Rank = 3; Label = '4K' } }
+    if ($h -match '1080|blu-?ray|bd')  { return @{ Rank = 2; Label = '1080p' } }
+    if ($h -match '720')               { return @{ Rank = 1; Label = '720p' } }
+    if ($h -match '480|dvd')           { return @{ Rank = 0; Label = 'DVD' } }
+    $label = if ($Disc.format) { $Disc.format } else { 'Disc' }
+    return @{ Rank = 1; Label = $label }
+}
+
+function Get-MainFeatureDuplication {
+    # Detect when the same main feature appears on more than one disc at *different*
+    # resolutions (e.g. a 4K UHD + 1080p Blu-ray combo). Returns $null when there's no such
+    # cross-disc duplicate: single disc, no DiscDB disc list, or every copy is the same
+    # resolution (those are treated as editions and left untouched).
+    param([object]$ReleaseData)
+
+    if (-not $ReleaseData -or -not $ReleaseData.Release -or -not $ReleaseData.Release.discs) { return $null }
+
+    $mainDiscs = @()
+    foreach ($disc in $ReleaseData.Release.discs) {
+        $mainTitle = $disc.titles | Where-Object { $_.hasItem -and $_.itemType -eq 'MainMovie' } | Select-Object -First 1
+        if (-not $mainTitle) { continue }
+        $res = Get-ResolutionRank -Disc $disc
+        $mainTitleName = if ($mainTitle.item) { $mainTitle.item.title } else { $mainTitle.description }
+        $mainDiscs += @{
+            DiscIndex = $disc.index
+            Label     = $res.Label
+            Rank      = $res.Rank
+            MainTitle = $mainTitleName
+            HasExtras = (@($disc.titles | Where-Object { $_.hasItem -and $_.itemType -ne 'MainMovie' }).Count -gt 0)
+        }
+    }
+
+    if (@($mainDiscs).Count -lt 2) { return $null }
+
+    $distinctRanks = @($mainDiscs | ForEach-Object { $_.Rank } | Select-Object -Unique)
+    if ($distinctRanks.Count -lt 2) { return $null }
+
+    return @{
+        Discs   = $mainDiscs
+        MaxRank = ($mainDiscs | Measure-Object -Property Rank -Maximum).Maximum
+    }
+}
+
+function Resolve-MainFeaturePolicy {
+    # Given a detected cross-disc main-feature duplicate, return 'HighestOnly' or 'Both'.
+    # Honors the -MainFeature switch; otherwise prompts the user once (recommended: HighestOnly).
+    param([object]$Duplication)
+
+    if ($MainFeature -eq 'HighestOnly' -or $MainFeature -eq 'Both') {
+        Write-Log "Main-feature policy preset via -MainFeature: $MainFeature" -Level Info
+        return $MainFeature
+    }
+
+    Write-Host ""
+    Write-Host "============================================================" -ForegroundColor Yellow
+    Write-Host "  Multiple resolutions of the main feature detected" -ForegroundColor Yellow
+    Write-Host "============================================================" -ForegroundColor Yellow
+    Write-Host ""
+    Write-Host "This release has the main feature on more than one disc at different resolutions:" -ForegroundColor White
+    foreach ($d in ($Duplication.Discs | Sort-Object { - $_.Rank })) {
+        $extra = if ($d.HasExtras) { "  (+ extras)" } else { "" }
+        Write-Host ("    - {0,-6} disc -> {1}{2}" -f $d.Label, $d.MainTitle, $extra) -ForegroundColor White
+    }
+    Write-Host ""
+    Write-Host "How do you want to handle the duplicate main movie?" -ForegroundColor Yellow
+    Write-Host "  [H] Highest resolution only - main movie from the highest-res disc, extras from the rest (recommended)" -ForegroundColor White
+    Write-Host "  [B] Both - rip the main movie from every disc (tagged by resolution)" -ForegroundColor White
+    Write-Host ""
+
+    $response = Read-Host "Choose an option (H/B)"
+    if ($response -match '^[Bb]') {
+        Write-Log "Main-feature policy: Both (keep all resolutions)" -Level Info
+        return 'Both'
+    }
+    Write-Log "Main-feature policy: HighestOnly (drop lower-res duplicate main features)" -Level Info
+    return 'HighestOnly'
 }
 
 function Get-DiscTitleMapping {
@@ -1366,6 +1475,26 @@ function Get-DiscTitleMapping {
     # Iterate over DiscDB titles that have content
     $targetDbTitles = $discDBDisc.titles | Where-Object { $_.hasItem } | Sort-Object index
 
+    # Resolution-dedup policy (set once when a cross-disc duplicate main feature was detected).
+    # HighestOnly drops this disc's main feature when a higher-res copy lives elsewhere; Both
+    # keeps every copy but tags the main feature with its resolution so the files don't collide.
+    $resolutionEdition = ""
+    $policy = $ReleaseData.MainFeaturePolicy
+    if ($policy) {
+        $discRes = Get-ResolutionRank -Disc $discDBDisc
+        if ($policy -eq 'HighestOnly' -and $discRes.Rank -lt $ReleaseData.MainFeatureMaxRank) {
+            $before = @($targetDbTitles).Count
+            $targetDbTitles = $targetDbTitles | Where-Object { $_.itemType -ne 'MainMovie' }
+            $dropped = $before - @($targetDbTitles).Count
+            if ($dropped -gt 0) {
+                Write-Log "Skipping $dropped duplicate main feature title(s) on this $($discRes.Label) disc (higher-res copy exists on another disc)." -Level Info
+            }
+        }
+        elseif ($policy -eq 'Both') {
+            $resolutionEdition = $discRes.Label
+        }
+    }
+
     # Track which local title indices have been claimed so we don't assign one twice.
     $claimedLocalIndices = New-Object System.Collections.Generic.HashSet[int]
 
@@ -1383,7 +1512,7 @@ function Get-DiscTitleMapping {
             continue
         }
 
-        $entry = New-MappedTitle -ReleaseData $ReleaseData -DbTitle $dbTitle -LocalTitle $localTitle -HasMultipleEditions $hasMultipleEditions
+        $entry = New-MappedTitle -ReleaseData $ReleaseData -DbTitle $dbTitle -LocalTitle $localTitle -HasMultipleEditions $hasMultipleEditions -ResolutionEdition $resolutionEdition
         Write-Log "  Mapped: DiscDB '$($dbTitle.item.title)' ($($dbTitle.sourceFile)) -> Local Title $($localTitle.Index) -> $($entry.FileName)" -Level Debug
         $mappedTitles += $entry
     }
@@ -1403,7 +1532,7 @@ function Get-DiscTitleMapping {
             Write-Log "  Matched (relaxed) DiscDB Title $($dbTitle.index) -> Local Title $($match.Title.Index) via $($match.Tier)" -Level Info
             $localTitle = $match.Title
 
-            $mappedTitles += New-MappedTitle -ReleaseData $ReleaseData -DbTitle $dbTitle -LocalTitle $localTitle -HasMultipleEditions $hasMultipleEditions
+            $mappedTitles += New-MappedTitle -ReleaseData $ReleaseData -DbTitle $dbTitle -LocalTitle $localTitle -HasMultipleEditions $hasMultipleEditions -ResolutionEdition $resolutionEdition
         }
     }
     
@@ -1520,6 +1649,17 @@ function Invoke-DiscRip {
     }
     if (-not $ReleaseData) {
         throw "Could not determine media information (DiscDB, Amazon, and Label fallback failed)."
+    }
+
+    # Decide once (on the first disc) how to handle a main feature that ships on multiple discs
+    # at different resolutions. The choice rides on the cached ReleaseData so later discs inherit
+    # it without re-prompting.
+    if (-not $ReleaseData.ContainsKey('MainFeaturePolicy')) {
+        $dup = Get-MainFeatureDuplication -ReleaseData $ReleaseData
+        if ($dup) {
+            $ReleaseData.MainFeaturePolicy = Resolve-MainFeaturePolicy -Duplication $dup
+            $ReleaseData.MainFeatureMaxRank = $dup.MaxRank
+        }
     }
 
     # Map titles; the matched DiscDB disc may override the disc index
