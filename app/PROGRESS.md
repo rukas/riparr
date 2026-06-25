@@ -125,3 +125,9 @@ box — unit-test what's pure, wire DI; real check happens in the Docker session
   component is `IDisposable` to stop polling). `/jobs` page auto-refreshes. UI rendering verified via
   HTTP (pages 200); the end-to-end rip path itself is the CLI-proven backend (browser click-through
   not automatable here — browsers are read-tier for computer-use). **Phase 3 complete.**
+- 2026-06-25 (fix): Scan/rip flow state was component-local in `Home.razor`, so navigating to `/jobs`
+  mid-scan disposed the component and lost the scan (and the scan ran on the component too). Moved it
+  to a **circuit-scoped `SessionState`** service (`Ripper.Web/Services`) that runs the scan
+  fire-and-forget and raises `Changed`; `Home`/`Jobs` subscribe. Survives navigation; `/jobs` shows a
+  "scanning…" banner. Also: `.gitignore` `Output/*`→`Output/` so the web app's `app/src/Ripper.Web/Output`
+  rips are ignored (they confirmed the UI rip works end-to-end).
