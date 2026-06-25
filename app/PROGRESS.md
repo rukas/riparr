@@ -12,11 +12,11 @@ Master spec: [PLAN.md](PLAN.md). Update + commit this file at the **end of every
 
 ## Next up
 
-**Session 13 — Linux drives.** `LinuxDriveService` (`IDriveService`, `[SupportedOSPlatform("linux")]`):
-enumerate `/dev/sr*`, read mounted `BDMV/STREAM` / `VIDEO_TS` for hashing, eject via `CDROMEJECT`
-ioctl or the `eject` command. Platform DI: `IsLinux → LinuxDriveService` (+ register
-`MakeMkvCliClient` on Linux too). **Done = scan works on Linux.** (Can't fully verify on this Windows
-box — unit-test what's pure, wire DI; real check happens in the Docker session.)
+**Session 14 — Dockerfile + config.** Multi-stage `app/Dockerfile`: `sdk:10.0` publishes `Ripper.Web`;
+runtime `aspnet:10.0` (Debian) with `makemkvcon` baked in (jlesage/makemkv precedent, `--device`
+passthrough on the host). Env-var options already exist (`Ripper__*`); add `EXPOSE 8080`,
+`VOLUME /output`, an entrypoint handling `PUID/PGID/UMASK`. **Done = container scans/rips on a Linux
+host.** (Can't build/verify on this Windows box — real check happens on the Unraid/Linux host.)
 
 ## Session log
 
@@ -35,7 +35,7 @@ box — unit-test what's pure, wire DI; real check happens in the Docker session
 | 10 | Job queue + progress parser | [x] | `MakeMkvProgressParser` (PRGC/PRGV → `RipProgress`, stateful), `RipJob`/`RipJobTitle`/`RipJobStatus`, `IRipJobQueue`+`ChannelRipJobQueue`, `IRipJobStore`+`InMemoryRipJobStore`, `RipJobWorker : BackgroundService` (serial dequeue, per-title status); 11 tests → 70 green; app boots with worker idling |
 | 11 | Rip execution | [x] | `MakeMkvCliClient.RipTitleAsync` (mkv + stream progress via parser), worker rename (`FileUnlocker`, collision-safe) + metadata (`DiscMetadataWriter`: summary/raw/csv) + `front.jpg` + eject; `OutputPathBuilder`, `RipJobFactory`; `Ripper.Cli rip`. **Live-verified**: ripped Willy Wonka trailer → `Trailer-trailer.mkv` (100MB) + all metadata. 76 green |
 | 12 | Ripping/Done UI + cancel | [x] | Review "Rip selected" → `RipJobFactory`+queue; Blazor Ripping state (overall+current progress bars, per-title status, cancel via `RipJob.Cancellation`), Done (file list), Retry failed + `ErrorHint`; `/jobs` panel. Worker links per-job CTS. Pages render (200); rip pipeline proven via CLI. 76 green |
-| 13 | Linux drives | [ ] | |
+| 13 | Linux drives | [x] | `LinuxDriveService` (`/dev/sr*` numeric-ordered, mount via `/proc/mounts`, `CDROMEJECT` ioctl + `eject` fallback), shared `DiscStructureReader` (case-insensitive ext match) used by Win+Linux, `LinuxMountTable` parser (octal-escape aware); platform DI `IsLinux → LinuxDriveService`+`MakeMkvCliClient`; 7 pure tests → 83 green. Real Linux check deferred to Docker session |
 | 14 | Dockerfile + config | [ ] | |
 | 15 | Unraid template | [ ] | |
 | 16+ | Polish | [ ] | |
@@ -125,6 +125,19 @@ box — unit-test what's pure, wire DI; real check happens in the Docker session
   component is `IDisposable` to stop polling). `/jobs` page auto-refreshes. UI rendering verified via
   HTTP (pages 200); the end-to-end rip path itself is the CLI-proven backend (browser click-through
   not automatable here — browsers are read-tier for computer-use). **Phase 3 complete.**
+- 2026-06-25 (S13): `WindowsDriveService`'s disc-structure read was extracted to a shared
+  `DiscStructureReader.ReadFromRoot(root)` (Infra/Drives) so Windows (root = drive letter) and Linux
+  (root = mount point) probe identically; it now matches extensions **case-insensitively** (Linux FS
+  is case-sensitive, so a literal `*.VOB` glob would miss lowercased files) — a superset of the prior
+  Windows behavior. `LinuxDriveService` is `[SupportedOSPlatform("linux")]`, registered only under
+  `OperatingSystem.IsLinux()`. Drive enumeration globs `/dev/sr\d+`, **orders by the numeric suffix**
+  (so `sr10` sorts after `sr2`, not lexically) → index = MakeMKV `disc:N`; description read
+  best-effort from `/sys/block/srN/device/model`. Hashing needs the disc **mounted**:
+  `LinuxMountTable.FindMountPoint` parses `/proc/mounts` (handles `\040`-style octal escapes, last
+  mount wins) → `DiscStructureReader`; unmounted disc → null (degrades to non-hash resolution, same
+  as a missing structure). Eject = `CDROMEJECT` (0x5309) ioctl via libc P/Invoke, falling back to the
+  `eject` command — best-effort/silent like the Windows IOCTL path. Only the pure parts are unit-
+  tested here; `/dev` enumeration + ioctl need a real Linux host (Session 14 Docker).
 - 2026-06-25 (fix): Scan/rip flow state was component-local in `Home.razor`, so navigating to `/jobs`
   mid-scan disposed the component and lost the scan (and the scan ran on the component too). Moved it
   to a **circuit-scoped `SessionState`** service (`Ripper.Web/Services`) that runs the scan
