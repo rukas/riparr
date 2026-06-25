@@ -24,6 +24,10 @@
     (e.g. a 4K UHD + 1080p Blu-ray combo). 'Ask' (default) prompts once; 'HighestOnly'
     keeps only the highest-resolution copy (extras still ripped from every disc); 'Both'
     keeps every copy, tagged by resolution.
+.PARAMETER Consolidate
+    After ripping more than one disc, how to handle merging the per-disc output into a single
+    Plex movie/show folder. 'Ask' (default) prompts; 'Yes' always consolidates; 'No' leaves the
+    per-disc folders untouched.
 .EXAMPLE
     .\Rip-Disc.ps1 -UPC "123456789012"
 .EXAMPLE
@@ -56,7 +60,11 @@ param(
 
     [Parameter(Mandatory = $false)]
     [ValidateSet('Ask', 'HighestOnly', 'Both')]
-    [string]$MainFeature = 'Ask'
+    [string]$MainFeature = 'Ask',
+
+    [Parameter(Mandatory = $false)]
+    [ValidateSet('Ask', 'Yes', 'No')]
+    [string]$Consolidate = 'Ask'
 )
 
 # ============================================================================
@@ -1708,7 +1716,112 @@ function Invoke-DiscRip {
         ReleaseData     = $ReleaseData
         ASIN            = $ASIN
         ImagePath       = $finalImagePath
+        OutputDir       = $outputDir
+        Mapping         = $mapping
     }
+}
+
+function Get-NonCollidingPath {
+    # Return $Path if free, otherwise the same path with " (2)", " (3)", ... before the extension.
+    param([string]$Path)
+
+    if (-not (Test-Path -LiteralPath $Path)) { return $Path }
+    $dir = Split-Path -Path $Path -Parent
+    $name = [System.IO.Path]::GetFileNameWithoutExtension($Path)
+    $ext = [System.IO.Path]::GetExtension($Path)
+    $i = 2
+    do {
+        $candidate = Join-Path $dir ("{0} ({1}){2}" -f $name, $i, $ext)
+        $i++
+    } while (Test-Path -LiteralPath $candidate)
+    return $candidate
+}
+
+function Invoke-PlexConsolidation {
+    # Flatten the per-disc output (BasePath/<Media>/<Release>/Disc_N/*.mkv) into a single
+    # Plex folder at BasePath/<Media>/: movies go flat (extras keep their Plex -suffix names),
+    # TV episodes are routed into "Season NN" subfolders. The disc cover becomes poster.jpg and
+    # the diagnostic sidecars are preserved under a disc-info/ subfolder before the now-empty
+    # release folders are removed.
+    param([object[]]$ProcessedDiscs)
+
+    $withDirs = @($ProcessedDiscs | Where-Object { $_.OutputDir -and (Test-Path -LiteralPath $_.OutputDir) })
+    if ($withDirs.Count -eq 0) {
+        Write-Log "Consolidation: no disc output folders found; nothing to do." -Level Warning
+        return
+    }
+
+    # The Plex media folder is the grandparent of a Disc_N folder: BasePath/<Media>.
+    $targetRoot = Split-Path -Parent (Split-Path -Parent $withDirs[0].OutputDir)
+    $mediaItem = $withDirs[0].ReleaseData.MediaItem
+    $isTV = $mediaItem.type -eq 'TV' -or $mediaItem.type -eq 'Series'
+
+    Write-Log "Consolidating $($withDirs.Count) disc(s) into Plex folder: $targetRoot" -Level Info
+
+    $movedCount = 0
+    $releaseFolders = New-Object System.Collections.Generic.HashSet[string]
+    $posterSet = $false
+
+    foreach ($disc in $withDirs) {
+        $releaseFolders.Add((Split-Path -Parent $disc.OutputDir)) | Out-Null
+
+        $titles = if ($disc.Mapping -and $disc.Mapping.Titles) { @($disc.Mapping.Titles) } else { @() }
+        foreach ($t in $titles) {
+            $srcPath = Join-Path $disc.OutputDir "$($t.FileName).mkv"
+            if (-not (Test-Path -LiteralPath $srcPath)) { continue }
+
+            # TV episodes land in a per-season subfolder; everything else stays at the root.
+            $destFolder = $targetRoot
+            if ($isTV -and $t.DiscDBTitle -and $t.DiscDBTitle.item -and $t.DiscDBTitle.item.season) {
+                $seasonNum = 0
+                if ([int]::TryParse([string]$t.DiscDBTitle.item.season, [ref]$seasonNum)) {
+                    $destFolder = Join-Path $targetRoot ("Season {0:D2}" -f $seasonNum)
+                    New-Item -ItemType Directory -Path $destFolder -Force | Out-Null
+                }
+            }
+
+            $destPath = Get-NonCollidingPath -Path (Join-Path $destFolder "$($t.FileName).mkv")
+            Move-Item -LiteralPath $srcPath -Destination $destPath -Force
+            $movedCount++
+        }
+
+        # First available disc cover becomes the Plex poster.
+        if (-not $posterSet) {
+            $front = Join-Path $disc.OutputDir "front.jpg"
+            $poster = Join-Path $targetRoot "poster.jpg"
+            if ((Test-Path -LiteralPath $front) -and -not (Test-Path -LiteralPath $poster)) {
+                Copy-Item -LiteralPath $front -Destination $poster -Force
+                $posterSet = $true
+            }
+        }
+
+        # Preserve the per-disc diagnostic sidecars (summaries, mapping CSV, cover) rather than
+        # deleting them outright; Plex ignores the folder since it holds no video.
+        $sidecars = @(Get-ChildItem -LiteralPath $disc.OutputDir -File | Where-Object { $_.Extension -ne '.mkv' })
+        if ($sidecars.Count -gt 0) {
+            $infoDir = Join-Path (Join-Path $targetRoot 'disc-info') (Split-Path -Leaf $disc.OutputDir)
+            New-Item -ItemType Directory -Path $infoDir -Force | Out-Null
+            foreach ($s in $sidecars) {
+                Move-Item -LiteralPath $s.FullName -Destination (Get-NonCollidingPath -Path (Join-Path $infoDir $s.Name)) -Force
+            }
+        }
+    }
+
+    # Remove the intermediate release/Disc folders, but only once they hold no .mkv we failed to move.
+    foreach ($rf in $releaseFolders) {
+        if (-not (Test-Path -LiteralPath $rf)) { continue }
+        $leftover = @(Get-ChildItem -LiteralPath $rf -Recurse -File -Filter *.mkv -ErrorAction SilentlyContinue)
+        if ($leftover.Count -gt 0) {
+            Write-Log "Leaving '$rf' in place ($($leftover.Count) unmoved .mkv file(s))." -Level Warning
+            continue
+        }
+        Remove-Item -LiteralPath $rf -Recurse -Force
+    }
+
+    Write-Host ""
+    Write-Host "Consolidated $movedCount file(s) into Plex folder:" -ForegroundColor Green
+    Write-Host "  $targetRoot" -ForegroundColor White
+    Write-Log "Consolidation moved $movedCount file(s) to $targetRoot" -Level Info
 }
 
 # ============================================================================
@@ -1750,6 +1863,8 @@ try {
                     TitlesProcessed = $result.TitlesProcessed
                     ReleaseData     = $result.ReleaseData
                     ImagePath       = $result.ImagePath
+                    OutputDir       = $result.OutputDir
+                    Mapping         = $result.Mapping
                 }
 
                 # Cache release data for subsequent discs
@@ -1854,6 +1969,27 @@ try {
             if ($disc.ImagePath) {
                 Write-Host "      Image Path:   $($disc.ImagePath)" -ForegroundColor White
             }
+        }
+    }
+
+    # Offer to consolidate a multi-disc release into a single Plex folder.
+    if (-not $MetadataOnly -and $processedDiscs.Count -gt 1) {
+        $doConsolidate = switch ($Consolidate) {
+            'Yes' { $true }
+            'No' { $false }
+            default {
+                Write-Host ""
+                Write-Host "You ripped $($processedDiscs.Count) discs from this release." -ForegroundColor Yellow
+                Write-Host "Consolidate them into one Plex movie/show folder?" -ForegroundColor Yellow
+                Write-Host "  [Y] Yes - move files into a single <Title (Year)> folder (Plex layout)" -ForegroundColor White
+                Write-Host "  [N] No  - leave the per-disc folders as they are" -ForegroundColor White
+                Write-Host ""
+                (Read-Host "Consolidate into Plex structure? (Y/N)") -match '^[Yy]'
+            }
+        }
+
+        if ($doConsolidate) {
+            Invoke-PlexConsolidation -ProcessedDiscs $processedDiscs
         }
     }
 
