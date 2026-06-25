@@ -12,10 +12,12 @@ Master spec: [PLAN.md](PLAN.md). Update + commit this file at the **end of every
 
 ## Next up
 
-**Session 15 — Unraid template.** `app/unraid/ripper.xml` Community-Apps template: web-UI port mapping
-(8080), `/output` → a user share, **device passthrough `--device=/dev/sr0`**, and the Unraid-standard
-`PUID`/`PGID`/`UMASK` env vars (consumed by `docker-entrypoint.sh` from S14). **Done = installs + runs
-as an Unraid app.** (Template authoring only — real install verified on the Unraid host.)
+**Phase 4 (Docker/Unraid) complete.** Remaining is **Session 16+ — Polish** (per PLAN.md Phase 5):
+cover-art in UI, multi-disc queue (cached `ReleaseResult` reuse keyed by UPC/ASIN), optional SQLite job
+history, a settings page for the Options, and optional minimal REST endpoints. None are blocking; each
+is an independent stopping point. **Before first real Docker build:** bump `MAKEMKV_VERSION` in
+`app/Dockerfile` to the current MakeMKV release, and replace the placeholder repo/icon URLs in
+`app/unraid/ripper.xml` with the published image.
 
 ## Session log
 
@@ -36,7 +38,7 @@ as an Unraid app.** (Template authoring only — real install verified on the Un
 | 12 | Ripping/Done UI + cancel | [x] | Review "Rip selected" → `RipJobFactory`+queue; Blazor Ripping state (overall+current progress bars, per-title status, cancel via `RipJob.Cancellation`), Done (file list), Retry failed + `ErrorHint`; `/jobs` panel. Worker links per-job CTS. Pages render (200); rip pipeline proven via CLI. 76 green |
 | 13 | Linux drives | [x] | `LinuxDriveService` (`/dev/sr*` numeric-ordered, mount via `/proc/mounts`, `CDROMEJECT` ioctl + `eject` fallback), shared `DiscStructureReader` (case-insensitive ext match) used by Win+Linux, `LinuxMountTable` parser (octal-escape aware); platform DI `IsLinux → LinuxDriveService`+`MakeMkvCliClient`; 7 pure tests → 83 green. Real Linux check deferred to Docker session |
 | 14 | Dockerfile + config | [x] | 3-stage `app/Dockerfile` (sdk:10.0 publish → makemkv build on aspnet:10.0 base → aspnet:10.0 runtime); MakeMKV oss+bin compiled `--disable-gui`, libs copied + `ldconfig`; `docker-entrypoint.sh` (PUID/PGID/UMASK via gosu, chown /output, grant `/dev/sr*`); env config (`Ripper__*`, `ASPNETCORE_URLS=:8080`), `EXPOSE 8080`, `VOLUME /output`, `.dockerignore`. Build/run unverified on this Windows box — real check on Linux host |
-| 15 | Unraid template | [ ] | |
+| 15 | Unraid template | [x] | `app/unraid/ripper.xml` CA template: WebUI port 8080, `/output`→`/mnt/user/Media` share, `--device=/dev/sr0` passthrough via `ExtraParams`, `PUID`/`PGID`/`UMASK` + optional `MinLengthSeconds` vars. XML well-formed. Placeholder repo/icon URLs to swap on publish. **Phase 4 complete** |
 | 16+ | Polish | [ ] | |
 
 ## Decisions / notes
@@ -124,6 +126,13 @@ as an Unraid app.** (Template authoring only — real install verified on the Un
   component is `IDisposable` to stop polling). `/jobs` page auto-refreshes. UI rendering verified via
   HTTP (pages 200); the end-to-end rip path itself is the CLI-proven backend (browser click-through
   not automatable here — browsers are read-tier for computer-use). **Phase 3 complete.**
+- 2026-06-25 (S15): `app/unraid/ripper.xml` is a standard CA `<Container version="2">` template.
+  Device passthrough goes in `ExtraParams` (`--device=/dev/sr0`) rather than a `Type="Device"` config
+  — simplest CA form; change the node if the host's drive isn't `sr0`. `Privileged=false` (the
+  entrypoint only needs the device + group access, not full privilege). `/output` defaults to the
+  `/mnt/user/Media` share; PUID/PGID default to Unraid's 99:100 (nobody:users). Repo/Registry/Support/
+  Project/Icon/TemplateURL are **placeholders** (`github.com/rukas/ripper`, no git remote set yet) —
+  swap them when the image is published. Icon PNG referenced but not committed. **Phase 4 done.**
 - 2026-06-25 (S14): **Docker build context = `app/`** (`docker build -f app/Dockerfile app`), targets
   **linux/amd64** only (MakeMKV binaries are arch-specific). 3 stages: (1) `sdk:10.0` restores the Web
   graph only (Core+Infra; Cli/Tests excluded) and `dotnet publish`; (2) **MakeMKV builder is based on
