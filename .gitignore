@@ -3,3 +3,10 @@ Output/*
 ripper.log
 .vscode/
 .claude/
+
+# .NET build artifacts (app/)
+app/**/bin/
+app/**/obj/
+[Dd]ebug/
+[Rr]elease/
+*.user
