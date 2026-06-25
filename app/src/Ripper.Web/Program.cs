@@ -1,3 +1,5 @@
+using Ripper.Core.Configuration;
+using Ripper.Infrastructure;
 using Ripper.Web.Components;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -5,6 +7,10 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
+
+// Bind app options (appsettings + env overrides) and register Ripper services.
+builder.Services.Configure<RipperOptions>(builder.Configuration.GetSection(RipperOptions.SectionName));
+builder.Services.AddRipperInfrastructure();
 
 var app = builder.Build();
 

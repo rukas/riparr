@@ -1,0 +1,39 @@
+namespace Ripper.Core.Configuration;
+
+/// <summary>
+/// Strongly-typed app configuration, bound from the <c>Ripper</c> section (appsettings + env
+/// overrides for Docker, e.g. <c>Ripper__MakeMkv__ExecutablePath</c>). Defaults mirror the constants
+/// and parameters at the top of Rip-Disc.ps1.
+/// </summary>
+public sealed class RipperOptions
+{
+    public const string SectionName = "Ripper";
+
+    public MakeMkvOptions MakeMkv { get; set; } = new();
+    public OutputOptions Output { get; set; } = new();
+    public DiscDbOptions DiscDb { get; set; } = new();
+}
+
+public sealed class MakeMkvOptions
+{
+    /// <summary>
+    /// Path to <c>makemkvcon</c>. When unset, the client resolves it per platform
+    /// (<c>makemkvcon64.exe</c> on Windows, <c>makemkvcon</c> on Linux).
+    /// </summary>
+    public string? ExecutablePath { get; set; }
+
+    /// <summary>MakeMKV <c>--minlength</c> in seconds. Ports the script's <c>-MinLength</c> (default 20).</summary>
+    public int MinLengthSeconds { get; set; } = 20;
+}
+
+public sealed class OutputOptions
+{
+    /// <summary>Root output folder. Ports the script's <c>-OutputPath</c> default; Docker maps <c>/output</c>.</summary>
+    public string BasePath { get; set; } = "Output";
+}
+
+public sealed class DiscDbOptions
+{
+    public string ApiUrl { get; set; } = "https://thediscdb.com/graphql/";
+    public string ImageBaseUrl { get; set; } = "https://thediscdb.com/images/";
+}

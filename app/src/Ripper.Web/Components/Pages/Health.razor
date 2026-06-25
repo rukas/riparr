@@ -1,0 +1,60 @@
+@page "/health"
+@rendermode InteractiveServer
+@using Ripper.Infrastructure.Services
+@inject HealthService HealthSvc
+
+<PageTitle>Health</PageTitle>
+
+<h1>Host health</h1>
+
+@if (_status is null)
+{
+    <p><em>Checking host capabilities…</em></p>
+}
+else
+{
+    @if (!_status.IsHealthy)
+    {
+        <div class="alert alert-warning" role="alert">
+            <strong>Degraded mode.</strong>
+            No optical drive available — run natively on Windows or deploy on a Linux host (Unraid).
+        </div>
+    }
+    else
+    {
+        <div class="alert alert-success" role="alert">
+            Ready to scan and rip.
+        </div>
+    }
+
+    <table class="table" style="max-width: 30rem;">
+        <tbody>
+            <tr>
+                <td>Platform</td>
+                <td>@_status.Platform</td>
+            </tr>
+            <tr>
+                <td>MakeMKV available</td>
+                <td>@Badge(_status.MakeMkvAvailable)</td>
+            </tr>
+            <tr>
+                <td>Optical drive access</td>
+                <td>@Badge(_status.DriveAccess)</td>
+            </tr>
+        </tbody>
+    </table>
+}
+
+@code {
+    private HealthStatus? _status;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _status = await HealthSvc.GetStatusAsync();
+    }
+
+    private static MarkupString Badge(bool ok) =>
+        new(ok
+            ? "<span class=\"badge bg-success\">yes</span>"
+            : "<span class=\"badge bg-secondary\">no</span>");
+}
