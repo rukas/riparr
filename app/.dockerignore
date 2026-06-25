@@ -1,0 +1,9 @@
+# Keep the build context small and force a clean restore/publish inside the image.
+**/bin/
+**/obj/
+**/.vs/
+tests/
+src/Ripper.Cli/
+PLAN.md
+PROGRESS.md
+unraid/
