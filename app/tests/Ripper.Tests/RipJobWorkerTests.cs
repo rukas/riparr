@@ -38,6 +38,7 @@ public class RipJobWorkerTests : IDisposable
         var worker = new RipJobWorker(
             queue,
             new InMemoryRipJobStore(),
+            new FakeHistory(),
             makeMkv,
             new FakeDrives(),
             new StubHttpClientFactory(),
@@ -109,5 +110,12 @@ public class RipJobWorkerTests : IDisposable
     private sealed class StubHttpClientFactory : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => new();
+    }
+
+    private sealed class FakeHistory : IRipHistoryStore
+    {
+        public Task RecordAsync(RipJob job, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<IReadOnlyList<RipHistoryEntry>> GetRecentAsync(int limit = 200, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<RipHistoryEntry>>([]);
     }
 }

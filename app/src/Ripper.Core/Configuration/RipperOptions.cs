@@ -12,6 +12,13 @@ public sealed class RipperOptions
     public MakeMkvOptions MakeMkv { get; set; } = new();
     public OutputOptions Output { get; set; } = new();
     public DiscDbOptions DiscDb { get; set; } = new();
+
+    /// <summary>
+    /// Folder for app state (the SQLite job-history DB, the settings overrides file). Relative paths
+    /// resolve against the working directory. Docker should map a volume here to persist across
+    /// container recreation (e.g. <c>Ripper__DataPath=/config</c>).
+    /// </summary>
+    public string DataPath { get; set; } = "data";
 }
 
 public sealed class MakeMkvOptions

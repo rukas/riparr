@@ -37,6 +37,7 @@ public sealed class SettingsService(IOptionsMonitor<RipperOptions> options, IHos
             },
             Output = new OutputOptions { BasePath = c.Output.BasePath },
             DiscDb = new DiscDbOptions { ApiUrl = c.DiscDb.ApiUrl, ImageBaseUrl = c.DiscDb.ImageBaseUrl },
+            DataPath = c.DataPath, // not on the form, but round-trip it so saving doesn't reset it
         };
     }
 

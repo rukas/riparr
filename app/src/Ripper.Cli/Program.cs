@@ -16,7 +16,9 @@ using Ripper.Infrastructure.Services;
 //   Ripper.Cli rip <UPC> <titleIndex> [drive]  (scan, then rip one title to ./Output)
 
 var services = new ServiceCollection();
-services.AddSingleton<IOptions<RipperOptions>>(Options.Create(new RipperOptions()));
+// AddOptions wires the full options machinery (IOptions + IOptionsMonitor + IOptionsSnapshot) with
+// default RipperOptions — the infra services resolve IOptionsMonitor since Session 16.
+services.AddOptions<RipperOptions>();
 services.AddRipperInfrastructure();
 using var provider = services.BuildServiceProvider();
 
