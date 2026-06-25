@@ -12,9 +12,10 @@ Master spec: [PLAN.md](PLAN.md). Update + commit this file at the **end of every
 
 ## Next up
 
-**Session 3 — Content hasher.** Port `Calculate-DiscHash` (Rip-Disc.ps1 492-520) into
-`Ripper.Core/Hashing/DiscContentHasher` — MD5 over `BitConverter.GetBytes((long)size)` per file,
-sorted by name. **Byte-exact** — guard with a known-vector test (endianness matters).
+**Session 4 — Title matcher + mapping.** Port `Find-LocalTitleMatch` + `Get-DiscTitleMapping`
+(Rip-Disc.ps1 1213-1420) into `Ripper.Core/Matching/TitleMatcher` — 4-tier matcher
+(SourceFile→SegmentMap→Duration ±2s then ±5s→Index) with `claimed` bookkeeping, edition tagging,
+Generic fallback. Subtlest code; port carefully. Port `Test-TitleMapping.ps1` cases.
 
 ## Session log
 
@@ -23,7 +24,7 @@ sorted by name. **Byte-exact** — guard with a known-vector test (endianness ma
 | 0 | Scaffold | [x] | branch, `app/` slnx + 5 projects (Core, Infrastructure, Web=Blazor Server, Cli, Tests=xUnit), refs wired, `Directory.Build.props`, build + test green |
 | 1 | Models + small helpers | [x] | DTOs (`DiscInfo`/`LocalTitle`/`ReleaseResult`+`ReleaseSource`/`MappedTitle`/`DiscDb*`), helpers (`DurationParser`/`DiscDbImageUrlResolver`/`ErrorHintProvider`); `Test-UnitHelpers.ps1` ported → 23 tests green |
 | 2 | MakeMKV robot parser | [x] | `MakeMkvRobotParser.Parse` (CINFO/TINFO/MSG → `DiscInfo`); `Test-ParseMakeMKVOutput.ps1` ported + dedup/info-filter/empty cases → 27 tests green |
-| 3 | Content hasher | [ ] | |
+| 3 | Content hasher | [x] | `DiscContentHasher.ComputeHash` (MD5 over Int64-LE sizes, name-sorted) + `DiscFile` record; known-vectors captured from PS oracle → 31 tests green |
 | 4 | Title matcher + mapping | [ ] | |
 | 5 | Plex namer + sanitizer | [ ] | |
 | 6 | Abstractions + DI + Blazor host | [ ] | |
