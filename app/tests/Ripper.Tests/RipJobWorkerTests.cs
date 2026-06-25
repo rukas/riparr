@@ -41,7 +41,7 @@ public class RipJobWorkerTests : IDisposable
             makeMkv,
             new FakeDrives(),
             new StubHttpClientFactory(),
-            Options.Create(new RipperOptions()),
+            TestOptionsMonitor.Of(new RipperOptions()),
             NullLogger<RipJobWorker>.Instance);
 
         await worker.StartAsync(CancellationToken.None);

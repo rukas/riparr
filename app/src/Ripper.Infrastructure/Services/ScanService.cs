@@ -17,7 +17,7 @@ public sealed class ScanService(
     IDriveService drives,
     IMakeMkvClient makeMkv,
     ReleaseResolver resolver,
-    IOptions<RipperOptions> options)
+    IOptionsMonitor<RipperOptions> options)
 {
     public async Task<ScanResult> ScanAsync(int driveIndex, string? upc, int discIndex = 0, CancellationToken ct = default)
     {
@@ -26,7 +26,7 @@ public sealed class ScanService(
         var contentHash = structure is not null ? DiscContentHasher.ComputeHash(structure.Files) : "";
 
         // 2. MakeMKV scan -> parsed titles.
-        var scan = await makeMkv.ScanDiscAsync(driveIndex, options.Value.MakeMkv.MinLengthSeconds, ct);
+        var scan = await makeMkv.ScanDiscAsync(driveIndex, options.CurrentValue.MakeMkv.MinLengthSeconds, ct);
         var discInfo = scan.DiscInfo;
         discInfo.ContentHash = contentHash;
 

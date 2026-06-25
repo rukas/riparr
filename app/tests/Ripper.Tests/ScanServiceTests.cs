@@ -47,7 +47,7 @@ public class ScanServiceTests
             new FakeDrives(),
             new FakeMakeMkv(new MakeMkvScanResult(discInfo, "raw")),
             ResolverReturning(release),
-            Options.Create(new RipperOptions()));
+            TestOptionsMonitor.Of(new RipperOptions()));
 
         var result = await service.ScanAsync(driveIndex: 0, upc: "UPC1");
 
@@ -82,7 +82,7 @@ public class ScanServiceTests
             new FakeDrives(),
             new FakeMakeMkv(new MakeMkvScanResult(discInfo, "raw")),
             ResolverReturning(null),
-            Options.Create(new RipperOptions()));
+            TestOptionsMonitor.Of(new RipperOptions()));
 
         var result = await service.ScanAsync(driveIndex: 0, upc: null);
 

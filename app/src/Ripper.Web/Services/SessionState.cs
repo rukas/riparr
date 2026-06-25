@@ -20,16 +20,19 @@ public sealed class SessionState : IDisposable
     private readonly ScanService _scanner;
     private readonly IRipJobQueue _queue;
     private readonly IRipJobStore _store;
-    private readonly string _outputBase;
+    private readonly IOptionsMonitor<RipperOptions> _options;
     private Timer? _pollTimer;
 
-    public SessionState(ScanService scanner, IRipJobQueue queue, IRipJobStore store, IOptions<RipperOptions> options)
+    public SessionState(ScanService scanner, IRipJobQueue queue, IRipJobStore store, IOptionsMonitor<RipperOptions> options)
     {
         _scanner = scanner;
         _queue = queue;
         _store = store;
-        _outputBase = Path.GetFullPath(options.Value.Output.BasePath);
+        _options = options;
     }
+
+    // Resolved fresh each enqueue so a Settings change to the output path applies without a restart.
+    private string OutputBase => Path.GetFullPath(_options.CurrentValue.Output.BasePath);
 
     public Phase Current { get; private set; } = Phase.Idle;
     public int DriveIndex { get; set; }
@@ -85,7 +88,7 @@ public sealed class SessionState : IDisposable
     private async Task EnqueueAsync(IEnumerable<int> titleIndices)
     {
         if (Result is null) return;
-        CurrentJob = RipJobFactory.Create(Result, DriveIndex, titleIndices, _outputBase);
+        CurrentJob = RipJobFactory.Create(Result, DriveIndex, titleIndices, OutputBase);
         _store.Add(CurrentJob);
         await _queue.EnqueueAsync(CurrentJob);
         Current = Phase.Ripping;
