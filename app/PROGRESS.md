@@ -12,10 +12,12 @@ Master spec: [PLAN.md](PLAN.md). Update + commit this file at the **end of every
 
 ## Next up
 
-**Session 4 — Title matcher + mapping.** Port `Find-LocalTitleMatch` + `Get-DiscTitleMapping`
-(Rip-Disc.ps1 1213-1420) into `Ripper.Core/Matching/TitleMatcher` — 4-tier matcher
-(SourceFile→SegmentMap→Duration ±2s then ±5s→Index) with `claimed` bookkeeping, edition tagging,
-Generic fallback. Subtlest code; port carefully. Port `Test-TitleMapping.ps1` cases.
+**Session 5 — Plex namer + sanitizer + mapping orchestrator.** Port `Get-OutputFileName` /
+`New-MappedTitle` (Rip-Disc.ps1 808-883, 1295-1328) into `Ripper.Core/Naming/PlexNamer` +
+`FileNameSanitizer`, **plus** `Get-DiscTitleMapping` / `Get-ResolutionRank` /
+`Get-MainFeatureDuplication` (1330-1552) — moved here from Session 4 because the mapping
+orchestrator depends on the namer. Port the full `Test-TitleMapping.ps1` end-to-end (movie+trailer,
+TV S01E01, illegal chars, combo-pack HighestOnly/Both) as `PlexNamerTests` + mapping tests.
 
 ## Session log
 
@@ -25,8 +27,8 @@ Generic fallback. Subtlest code; port carefully. Port `Test-TitleMapping.ps1` ca
 | 1 | Models + small helpers | [x] | DTOs (`DiscInfo`/`LocalTitle`/`ReleaseResult`+`ReleaseSource`/`MappedTitle`/`DiscDb*`), helpers (`DurationParser`/`DiscDbImageUrlResolver`/`ErrorHintProvider`); `Test-UnitHelpers.ps1` ported → 23 tests green |
 | 2 | MakeMKV robot parser | [x] | `MakeMkvRobotParser.Parse` (CINFO/TINFO/MSG → `DiscInfo`); `Test-ParseMakeMKVOutput.ps1` ported + dedup/info-filter/empty cases → 27 tests green |
 | 3 | Content hasher | [x] | `DiscContentHasher.ComputeHash` (MD5 over Int64-LE sizes, name-sorted) + `DiscFile` record; known-vectors captured from PS oracle → 31 tests green |
-| 4 | Title matcher + mapping | [ ] | |
-| 5 | Plex namer + sanitizer | [ ] | |
+| 4 | Title matcher | [x] | `TitleMatcher.FindMatch` 4-tier waterfall (SourceFile→SegmentMap→Duration→Index) + `TitleMatch` record + `claimed` bookkeeping; verified vs PS oracle; 9 matcher tests → 40 green. `Get-DiscTitleMapping` orchestrator moved to S5 (depends on namer) |
+| 5 | Plex namer + sanitizer + mapping | [ ] | (now also `Get-DiscTitleMapping`/`Get-ResolutionRank`/`Get-MainFeatureDuplication` + full `Test-TitleMapping.ps1`) |
 | 6 | Abstractions + DI + Blazor host | [ ] | |
 | 7 | MakeMKV scan + Windows drives | [ ] | |
 | 8 | DiscDB + Amazon + resolver | [ ] | |
@@ -51,3 +53,8 @@ Generic fallback. Subtlest code; port carefully. Port `Test-TitleMapping.ps1` ca
   strongly typed and reused for the synthetic Amazon/Label releases (props nullable/settable so
   both JSON deserialization and synthetic construction work). `ReleaseResult.ImageUrl` is settable
   (Amazon bridge backfills it).
+- 2026-06-25 (S4): Split Session 4/5 by dependency. `Get-DiscTitleMapping` calls `New-MappedTitle`
+  → `Get-OutputFileName` (the namer), so only the standalone matcher (`Find-LocalTitleMatch`)
+  landed in S4; the mapping orchestrator + resolution-dedup helpers moved to S5 with the namer so
+  the full `Test-TitleMapping.ps1` can be ported end-to-end there. (Plan's S4 line range was
+  approximate.)
