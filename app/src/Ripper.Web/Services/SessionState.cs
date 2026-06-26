@@ -40,6 +40,11 @@ public sealed class SessionState : IDisposable
     public ScanResult? Result { get; private set; }
     public string? Error { get; private set; }
     public Dictionary<int, bool> Keep { get; } = [];
+
+    /// <summary>Per-title editable destination path (relative to the media folder), seeded from the
+    /// naming template and overridable in the Review grid before ripping.</summary>
+    public Dictionary<int, string> NameOverride { get; } = [];
+
     public RipJob? CurrentJob { get; private set; }
 
     public event Action? Changed;
@@ -64,7 +69,12 @@ public sealed class SessionState : IDisposable
             var result = await _scanner.ScanAsync(driveIndex, upc);
             Result = result;
             Keep.Clear();
-            foreach (var t in result.Titles) Keep[t.LocalIndex] = t.SuggestedKeep;
+            NameOverride.Clear();
+            foreach (var t in result.Titles)
+            {
+                Keep[t.LocalIndex] = t.SuggestedKeep;
+                NameOverride[t.LocalIndex] = t.ResolvedName ?? $"Title_{t.LocalIndex:00}";
+            }
             Current = Phase.Review;
         }
         catch (Exception ex)
@@ -88,7 +98,7 @@ public sealed class SessionState : IDisposable
     private async Task EnqueueAsync(IEnumerable<int> titleIndices)
     {
         if (Result is null) return;
-        CurrentJob = RipJobFactory.Create(Result, DriveIndex, titleIndices, OutputBase);
+        CurrentJob = RipJobFactory.Create(Result, DriveIndex, titleIndices, OutputBase, NameOverride);
         _store.Add(CurrentJob);
         await _queue.EnqueueAsync(CurrentJob);
         Current = Phase.Ripping;

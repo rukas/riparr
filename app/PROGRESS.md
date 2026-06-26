@@ -16,6 +16,9 @@ Master spec: [PLAN.md](PLAN.md). Update + commit this file at the **end of every
 cache).** Cover-art-in-UI was already present (Review); REST endpoints were declined. The C# rebuild now
 covers Phases 1–5; remaining ideas are optional (REST API, richer TV handling, auth).
 
+**Session 19 added Sonarr/Radarr-style naming** — editable token templates + a flat Plex/Jellyfin
+library layout + a per-title destination override in the Review grid.
+
 **Before first real Docker build:** bump `MAKEMKV_VERSION` in `app/Dockerfile` to the current MakeMKV
 release, and replace the placeholder repo/icon URLs in `app/unraid/ripper.xml` with the published image.
 
@@ -42,7 +45,8 @@ release, and replace the placeholder repo/icon URLs in `app/unraid/ripper.xml` w
 | 16 | Settings page (Polish) | [x] | `/settings` Blazor page edits `RipperOptions` (MakeMKV path/min-length, output base, DiscDB URLs); `SettingsService` writes `data/ripper-settings.json` registered as the highest-precedence **reloadable** config source; consumers switched `IOptions`→`IOptionsMonitor` so saves apply live. Live-verified (page 200, form renders). 83 green |
 | 17 | SQLite job history (Polish) | [x] | `IRipHistoryStore`+`SqliteRipHistoryStore` (Microsoft.Data.Sqlite, `data/ripper-history.db`, one row/job, titles as JSON); worker records each finished job (best-effort); `RipHistoryEntry`/`RipHistoryTitle` flat snapshot; `/history` page (expandable titles). New `RipperOptions.DataPath` (default `data`). CLI fixed (`AddOptions<>` so `IOptionsMonitor` resolves). 3 store tests → 86 green; `/history` 200 + DB created live |
 | 18 | Multi-disc queue + cache (Polish) | [x] | `IReleaseCache`+`InMemoryReleaseCache` (keyed by lookup-UPC + release UPC/ASIN); `ReleaseResolver` consults/populates it (`ResolveUncachedAsync` split out) so the next disc of a set reuses disc 1's release (no re-query); `ScanResult.DiscCount`; Review shows "Disc set: N — matched #i"; Done screen "Scan next disc" affordance. **No auto cross-disc dedup** (unsafe for insert-one-disc-at-a-time, per S9). 3 tests → 89 green; all pages 200 live |
-| 19+ | Polish (more) | [ ] | REST endpoints (declined), richer TV handling, auth — all optional |
+| 19 | Sonarr/Radarr naming | [x] | Token engine (`NamingTemplateEngine`: tokens, `:00` padding, optional groups) + `NamingOptions` (editable formats) + `MediaNamer` (flat library layout `Movie (Year)/…`, `Show (Year)/Season NN/…`, inline extras); retired `PlexNamer`; `OutputPathBuilder`→media folder, worker creates season sub-dirs. Settings form + live preview; Review grid shows DiscDB name **and** editable template destination (per-title override, sanitized, `/`-aware). 108 green |
+| 20+ | Polish (more) | [ ] | REST endpoints (declined), richer TV handling, auth — all optional |
 
 ## Decisions / notes
 

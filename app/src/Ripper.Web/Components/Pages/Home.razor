@@ -77,6 +77,9 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
                     </span>
                 }
             </div>
+            <div class="text-muted small mt-1">
+                Library folder: <code>@result.MediaFolder</code>
+            </div>
         </div>
     </div>
 
@@ -92,7 +95,8 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
             <tr>
                 <th style="width: 3rem;">Keep</th>
                 <th style="width: 3rem;">#</th>
-                <th>Resolved name</th>
+                <th>DiscDB name</th>
+                <th>Destination (from naming template)</th>
                 <th>Type</th>
                 <th>Duration</th>
                 <th>Size</th>
@@ -107,8 +111,19 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
                                @onchange="e => Toggle(t.LocalIndex, e)" /></td>
                     <td>@t.LocalIndex</td>
                     <td>
-                        @if (t.ResolvedName is not null) { <span>@t.ResolvedName</span> }
-                        else { <span class="fst-italic">— unmapped (@t.SourceFile) —</span> }
+                        @if (!string.IsNullOrEmpty(t.DiscDbName)) { <span>@t.DiscDbName</span> }
+                        else { <span class="text-muted">—</span> }
+                    </td>
+                    <td>
+                        <div class="input-group input-group-sm">
+                            <input class="form-control form-control-sm" @bind="Session.NameOverride[t.LocalIndex]"
+                                   placeholder="@(t.ResolvedName ?? $"Title_{t.LocalIndex:00}")" />
+                            <span class="input-group-text">.mkv</span>
+                        </div>
+                        @if (t.ResolvedName is null)
+                        {
+                            <div class="form-text">unmapped (@t.SourceFile)</div>
+                        }
                     </td>
                     <td>@(t.ItemType ?? "")</td>
                     <td>@t.Duration</td>

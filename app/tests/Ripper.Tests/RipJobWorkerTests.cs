@@ -67,6 +67,25 @@ public class RipJobWorkerTests : IDisposable
     }
 
     [Fact]
+    public async Task CreatesSeasonSubfolderForEpisodeRelativePath()
+    {
+        var job = new RipJob
+        {
+            DriveIndex = 0,
+            DiscName = "TEST",
+            OutputDirectory = _outDir,
+            Titles = [new RipJobTitle { TitleIndex = 0, OutputFileName = "Season 01/Show - S01E01 - Pilot" }],
+        };
+
+        await RunToTerminalAsync(new FakeMakeMkv(_outDir), job);
+
+        Assert.Equal(RipJobStatus.Completed, job.Status);
+        Assert.True(
+            File.Exists(Path.Combine(_outDir, "Season 01", "Show - S01E01 - Pilot.mkv")),
+            "episode should be renamed into its season sub-folder");
+    }
+
+    [Fact]
     public async Task MarksJobFailedWhenATitleThrows()
     {
         var job = await RunToTerminalAsync(new FakeMakeMkv(_outDir, throwOnTitle: 1), NewJob(0, 1));
