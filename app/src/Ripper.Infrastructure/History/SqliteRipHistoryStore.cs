@@ -52,6 +52,36 @@ public sealed class SqliteRipHistoryStore : IRipHistoryStore
             );
             """;
         cmd.ExecuteNonQuery();
+
+        // Additive migration for the multi-disc release columns (Session 20). Existing rows get NULLs,
+        // which read back as a single-disc rip. ADD COLUMN is the only ALTER SQLite needs here.
+        var existing = ExistingColumns(conn);
+        foreach (var (name, type) in new[]
+                 {
+                     ("ReleaseKey", "TEXT"),
+                     ("ReleaseTitle", "TEXT"),
+                     ("DiscNumber", "INTEGER"),
+                     ("DiscCount", "INTEGER"),
+                 })
+        {
+            if (existing.Contains(name)) continue;
+            using var alter = conn.CreateCommand();
+            alter.CommandText = $"ALTER TABLE rip_history ADD COLUMN {name} {type};";
+            alter.ExecuteNonQuery();
+        }
+    }
+
+    private static HashSet<string> ExistingColumns(SqliteConnection conn)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "PRAGMA table_info(rip_history);";
+        var cols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            cols.Add(reader.GetString(1)); // column 1 = "name"
+        }
+        return cols;
     }
 
     public async Task RecordAsync(RipJob job, CancellationToken ct = default)
@@ -65,9 +95,11 @@ public sealed class SqliteRipHistoryStore : IRipHistoryStore
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             INSERT OR REPLACE INTO rip_history
-                (Id, DiscName, OutputDirectory, Status, TitleCount, CompletedTitleCount, CreatedAt, RecordedAt, TitlesJson)
+                (Id, DiscName, OutputDirectory, Status, TitleCount, CompletedTitleCount, CreatedAt, RecordedAt, TitlesJson,
+                 ReleaseKey, ReleaseTitle, DiscNumber, DiscCount)
             VALUES
-                ($id, $disc, $out, $status, $count, $completed, $created, $recorded, $titles);
+                ($id, $disc, $out, $status, $count, $completed, $created, $recorded, $titles,
+                 $releaseKey, $releaseTitle, $discNumber, $discCount);
             """;
         cmd.Parameters.AddWithValue("$id", job.Id.ToString());
         cmd.Parameters.AddWithValue("$disc", job.DiscName);
@@ -78,6 +110,10 @@ public sealed class SqliteRipHistoryStore : IRipHistoryStore
         cmd.Parameters.AddWithValue("$created", job.CreatedAt.ToString("O"));
         cmd.Parameters.AddWithValue("$recorded", DateTimeOffset.UtcNow.ToString("O"));
         cmd.Parameters.AddWithValue("$titles", JsonSerializer.Serialize(titles, JsonOptions));
+        cmd.Parameters.AddWithValue("$releaseKey", (object?)job.ReleaseKey ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$releaseTitle", (object?)job.ReleaseTitle ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$discNumber", (object?)job.DiscNumber ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$discCount", job.DiscCount);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
@@ -87,7 +123,8 @@ public sealed class SqliteRipHistoryStore : IRipHistoryStore
         await conn.OpenAsync(ct);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT Id, DiscName, OutputDirectory, Status, TitleCount, CompletedTitleCount, CreatedAt, RecordedAt, TitlesJson
+            SELECT Id, DiscName, OutputDirectory, Status, TitleCount, CompletedTitleCount, CreatedAt, RecordedAt, TitlesJson,
+                   ReleaseKey, ReleaseTitle, DiscNumber, DiscCount
             FROM rip_history
             ORDER BY RecordedAt DESC
             LIMIT $limit;
@@ -108,7 +145,11 @@ public sealed class SqliteRipHistoryStore : IRipHistoryStore
                 CompletedTitleCount: reader.GetInt32(5),
                 CreatedAt: DateTimeOffset.Parse(reader.GetString(6)),
                 RecordedAt: DateTimeOffset.Parse(reader.GetString(7)),
-                Titles: titles));
+                Titles: titles,
+                ReleaseKey: reader.IsDBNull(9) ? null : reader.GetString(9),
+                ReleaseTitle: reader.IsDBNull(10) ? null : reader.GetString(10),
+                DiscNumber: reader.IsDBNull(11) ? null : reader.GetInt32(11),
+                DiscCount: reader.IsDBNull(12) ? 1 : reader.GetInt32(12)));
         }
 
         return entries;

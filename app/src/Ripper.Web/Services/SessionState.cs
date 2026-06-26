@@ -118,6 +118,55 @@ public sealed class SessionState : IDisposable
         Notify();
     }
 
+    /// <summary>Continue a multi-disc release: keep the UPC (so the singleton release cache is reused with
+    /// no re-lookup) and immediately re-scan the freshly inserted disc — no return trip through the form.</summary>
+    public void ScanNextDisc()
+    {
+        StopPolling();
+        CurrentJob = null;
+        BeginScan(); // clears Result/Error, enters Scanning, re-scans with the retained Upc
+    }
+
+    /// <summary>Start fresh for an unrelated disc: clear the UPC so the user is prompted for the new barcode.</summary>
+    public void ScanAnother()
+    {
+        Upc = "";
+        Reset();
+    }
+
+    // How long after a rip finishes we still re-surface its done screen on a fresh circuit.
+    private static readonly TimeSpan RecentJobWindow = TimeSpan.FromMinutes(15);
+
+    /// <summary>
+    /// Blazor circuits (and this scoped state) are torn down on disconnect, but rips run in an app-wide
+    /// background worker and land in the singleton job store. After a reconnect during a long rip the page
+    /// would otherwise drop to the blank scan form. Re-attach to the newest job that's still running — or,
+    /// for a multi-disc set, just finished — so progress and the "Scan next disc" prompt come back.
+    /// </summary>
+    public void TryAttachLatestJob()
+    {
+        if (Current != Phase.Idle || CurrentJob is not null) return;
+
+        var latest = _store.GetAll().FirstOrDefault();
+        if (latest is null) return;
+
+        var active = latest.Status is RipJobStatus.Queued or RipJobStatus.Running;
+        // Only resurface a *finished* job for multi-disc sets (where there's a next disc to prompt for);
+        // a finished single-disc rip should just leave the user on a clean scan form.
+        var recentMultiDisc = !active
+            && latest.DiscCount > 1
+            && latest.CompletedAt is { } done
+            && DateTimeOffset.UtcNow - done < RecentJobWindow;
+
+        if (!active && !recentMultiDisc) return;
+
+        CurrentJob = latest;
+        Result = null; // the resolved-release context is gone after a reconnect; the job carries what the view needs
+        Current = Phase.Ripping;
+        if (active) StartPolling();
+        Notify();
+    }
+
     // Poll the job (whose Progress the worker mutates) and notify subscribers until it's terminal.
     private void StartPolling()
     {

@@ -14,7 +14,12 @@ public sealed record RipHistoryEntry(
     int CompletedTitleCount,
     DateTimeOffset CreatedAt,
     DateTimeOffset RecordedAt,
-    IReadOnlyList<RipHistoryTitle> Titles);
+    IReadOnlyList<RipHistoryTitle> Titles,
+    // Multi-disc release grouping (defaults describe a single-disc rip / pre-migration rows).
+    string? ReleaseKey = null,
+    string? ReleaseTitle = null,
+    int? DiscNumber = null,
+    int DiscCount = 1);
 
 /// <summary>One title within a <see cref="RipHistoryEntry"/>.</summary>
 public sealed record RipHistoryTitle(int TitleIndex, string OutputFileName, RipJobStatus Status, string? Error);
