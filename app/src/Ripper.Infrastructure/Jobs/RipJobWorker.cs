@@ -121,7 +121,10 @@ public sealed class RipJobWorker(
         if (newest is null)
             throw new InvalidOperationException($"Rip finished but no .mkv file appeared in {outDir}.");
 
-        var target = OutputPathBuilder.NonColliding(Path.Combine(outDir, title.OutputFileName + ".mkv"));
+        // OutputFileName is a path relative to the media folder (e.g. "Season 01/Show - S01E01 - Title").
+        var relative = title.OutputFileName.Replace('/', Path.DirectorySeparatorChar);
+        var target = OutputPathBuilder.NonColliding(Path.Combine(outDir, relative + ".mkv"));
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
 
         if (!FileUnlocker.WaitForUnlockAsync(newest.FullName).GetAwaiter().GetResult())
             logger.LogWarning("Output file {File} still locked after waiting; attempting rename anyway.", newest.Name);

@@ -87,7 +87,8 @@ public class PlexNamerTests
 
         Assert.Equal(2, result.Titles.Count);
         var ep1 = result.Titles.Single(t => t.SourceFile == "1.mpls");
-        Assert.Equal("Some Show S01E01 Pilot", ep1.FileName);
+        // Library layout: episodes land in a season sub-folder, Sonarr-style ` - SxxExx - ` filename.
+        Assert.Equal("Season 01/Some Show - S01E01 - Pilot", ep1.FileName);
     }
 
     // --- Illegal filename characters in the title are sanitized ---

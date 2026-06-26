@@ -7,16 +7,14 @@ namespace Ripper.Tests;
 public class OutputAndMetadataTests
 {
     [Fact]
-    public void BuildsSanitizedDiscDirectoryLayout()
+    public void BuildsLibraryMediaDirectory()
     {
-        var dir = OutputPathBuilder.BuildDiscDirectory(
-            basePath: "/out", mediaTitle: "Sci-Fi: A/B", year: 2021, releaseFullTitle: "2021 4K", discIndex: 1);
+        // Library layout: Base/<Media folder> (the media folder is pre-sanitized by MediaNamer).
+        var dir = OutputPathBuilder.BuildMediaDirectory(basePath: "/out", mediaFolder: "Blade Runner (1982)");
 
-        // Base / "Media (Year)" / "Release" / Disc_N, with illegal chars -> underscore (spaces kept).
         var parts = dir.Replace('\\', '/').Split('/');
-        Assert.Equal("Sci-Fi_ A_B (2021)", parts[^3]);
-        Assert.Equal("2021 4K", parts[^2]);
-        Assert.Equal("Disc_1", parts[^1]);
+        Assert.Equal("Blade Runner (1982)", parts[^1]);
+        Assert.Equal("out", parts[^2]);
     }
 
     [Fact]
