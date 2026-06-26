@@ -1,13 +1,13 @@
-# Ripper — Blazor Server disc ripper, with MakeMKV baked in.
+# Riparr — Blazor Server disc ripper, with MakeMKV baked in.
 #
 # Build context is the `app/` directory:
-#   docker build -t ripper -f app/Dockerfile app
+#   docker build -t riparr -f app/Dockerfile app
 #
 # Target linux/amd64 only — MakeMKV ships arch-specific binaries:
-#   docker buildx build --platform linux/amd64 -t ripper -f app/Dockerfile app
+#   docker buildx build --platform linux/amd64 -t riparr -f app/Dockerfile app
 #
 # Runtime expects an optical drive passed through (`--device=/dev/sr0`) and an output volume
-# mapped to /output. See app/unraid/ripper.xml for the Unraid Community-Apps template.
+# mapped to /output. See app/unraid/riparr.xml for the Unraid Community-Apps template.
 
 # ---------------------------------------------------------------------------
 # Stage 1 — publish the .NET app.
@@ -18,13 +18,13 @@ WORKDIR /src
 # Restore first (cached unless project files change). Only the Web graph (→ Core, Infrastructure)
 # is needed for the image; Cli/Tests are excluded.
 COPY Directory.Build.props ./
-COPY src/Ripper.Core/Ripper.Core.csproj src/Ripper.Core/
-COPY src/Ripper.Infrastructure/Ripper.Infrastructure.csproj src/Ripper.Infrastructure/
-COPY src/Ripper.Web/Ripper.Web.csproj src/Ripper.Web/
-RUN dotnet restore src/Ripper.Web/Ripper.Web.csproj
+COPY src/Riparr.Core/Riparr.Core.csproj src/Riparr.Core/
+COPY src/Riparr.Infrastructure/Riparr.Infrastructure.csproj src/Riparr.Infrastructure/
+COPY src/Riparr.Web/Riparr.Web.csproj src/Riparr.Web/
+RUN dotnet restore src/Riparr.Web/Riparr.Web.csproj
 
 COPY src/ src/
-RUN dotnet publish src/Ripper.Web/Ripper.Web.csproj -c Release -o /app/publish --no-restore
+RUN dotnet publish src/Riparr.Web/Riparr.Web.csproj -c Release -o /app/publish --no-restore
 
 # ---------------------------------------------------------------------------
 # Stage 2 — compile MakeMKV (oss + bin) on the SAME base as the runtime so the
@@ -56,7 +56,7 @@ RUN cd "makemkv-bin-${MAKEMKV_VERSION}" \
 # Stage 3 — runtime.
 # ---------------------------------------------------------------------------
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
-LABEL org.opencontainers.image.title="Ripper" \
+LABEL org.opencontainers.image.title="Riparr" \
       org.opencontainers.image.description="Blazor Server optical-disc ripper with DiscDB naming + MakeMKV"
 
 # Runtime deps: MakeMKV's shared libs (ssl/expat/avcodec), eject(1) for the drive-eject fallback,
@@ -78,8 +78,8 @@ COPY --from=build /app/publish ./
 # Config via env (overrides appsettings.json). See app/PLAN.md Phase 4.
 ENV ASPNETCORE_URLS=http://+:8080 \
     DOTNET_RUNNING_IN_CONTAINER=true \
-    Ripper__MakeMkv__ExecutablePath=/usr/bin/makemkvcon \
-    Ripper__Output__BasePath=/output \
+    Riparr__MakeMkv__ExecutablePath=/usr/bin/makemkvcon \
+    Riparr__Output__BasePath=/output \
     PUID=99 \
     PGID=100 \
     UMASK=022
