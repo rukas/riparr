@@ -1,4 +1,4 @@
-# Plan: Rebuild Ripper as a C# Web App (Blazor Server, Docker + local)
+# Plan: Rebuild Riparr as a C# Web App (Blazor Server, Docker + local)
 
 ## Context
 
@@ -40,20 +40,20 @@ C:\Source\ripper\
 ├── Tests/                  # UNCHANGED — existing PowerShell tests
 ├── Output/                 # UNCHANGED
 └── app/                    # NEW — all C# code, its own solution
-    ├── Ripper.sln
+    ├── Riparr.sln
     ├── src/
-    │   ├── Ripper.Core/            # Pure ported domain logic — no process/http/OS I/O
-    │   ├── Ripper.Infrastructure/  # Real implementations of Core interfaces (process, drives, http, jobs)
-    │   ├── Ripper.Web/             # ASP.NET Core host: Blazor Server UI + minimal API + SignalR
-    │   └── Ripper.Cli/             # Optional thin console wrapper over Core (headless rips / testing)
+    │   ├── Riparr.Core/            # Pure ported domain logic — no process/http/OS I/O
+    │   ├── Riparr.Infrastructure/  # Real implementations of Core interfaces (process, drives, http, jobs)
+    │   ├── Riparr.Web/             # ASP.NET Core host: Blazor Server UI + minimal API + SignalR
+    │   └── Riparr.Cli/             # Optional thin console wrapper over Core (headless rips / testing)
     ├── tests/
-    │   └── Ripper.Tests/           # xUnit — ports the existing offline unit tests
+    │   └── Riparr.Tests/           # xUnit — ports the existing offline unit tests
     └── Dockerfile
 ```
 
-`.gitignore` gets entries for `app/**/bin`, `app/**/obj`. `Ripper.Core` is the heart and is fully
+`.gitignore` gets entries for `app/**/bin`, `app/**/obj`. `Riparr.Core` is the heart and is fully
 testable with no external dependencies. The
-`Ripper.Infrastructure` boundary is exactly what lets the same `Ripper.Web` binary run
+`Riparr.Infrastructure` boundary is exactly what lets the same `Riparr.Web` binary run
 native-Windows, Linux-Docker, and degraded-mode-on-Windows without code changes.
 
 ## Working process: branch, sessions, and tracking
@@ -102,7 +102,7 @@ Each row is a safe stopping point.
 
 ## Phase 1 — Port the core logic + tests (no I/O)
 
-Port these pure functions from `Rip-Disc.ps1` to `Ripper.Core`, locking each down with xUnit tests
+Port these pure functions from `Rip-Disc.ps1` to `Riparr.Core`, locking each down with xUnit tests
 **before** any UI exists. Line references are the source-of-truth in the PS script.
 
 | C# type (new) | Ports from `Rip-Disc.ps1` | Notes |
@@ -127,11 +127,11 @@ Port these pure functions from `Rip-Disc.ps1` to `Ripper.Core`, locking each dow
 > **No REST API layer.** Blazor Server components run on the server and call the Core/Infrastructure
 > services directly via DI (`IDriveService`, `IMakeMkvClient`, `ReleaseResolver`). Progress later flows
 > over Blazor's built-in SignalR circuit. HTTP endpoints are deferred to Phase 5 and only if the optional
-> `Ripper.Cli` or a future non-Blazor client needs them — they are not part of the core app.
+> `Riparr.Cli` or a future non-Blazor client needs them — they are not part of the core app.
 
 
-Define the swappable boundaries in `Ripper.Core/Abstractions` and implement them in
-`Ripper.Infrastructure`:
+Define the swappable boundaries in `Riparr.Core/Abstractions` and implement them in
+`Riparr.Infrastructure`:
 
 ```csharp
 interface IMakeMkvClient {
@@ -194,15 +194,15 @@ End of Phase 3 = feature-equivalent to a single-disc script run, **plus** title 
 
 ## Phase 4 — Docker + Unraid
 
-- **Multi-stage Dockerfile:** `dotnet/sdk:8.0` publishes `Ripper.Web`; runtime `dotnet/aspnet:8.0`
+- **Multi-stage Dockerfile:** `dotnet/sdk:8.0` publishes `Riparr.Web`; runtime `dotnet/aspnet:8.0`
   (Debian) + MakeMKV. Bake `makemkvcon` in following the **`jlesage/makemkv`** precedent (MakeMKV
   beta-key + binary install). Target **linux/amd64** (MakeMKV binaries are arch-specific).
 - `LinuxDriveService`: enumerate `/dev/sr*`, read mounted `BDMV/STREAM` / `VIDEO_TS` for hashing, eject via
   `CDROMEJECT` ioctl or `eject`. Platform-registered in DI:
   `IsWindows → WindowsDriveService; IsLinux → LinuxDriveService; else NullDriveService`.
 - **Config via options pattern + env vars** (`appsettings.json` defaults, env overrides for Docker):
-  `Ripper__MakeMkv__ExecutablePath=/usr/bin/makemkvcon`, `Ripper__Output__BasePath=/output`,
-  `Ripper__MakeMkv__MinLengthSeconds`, DiscDB URLs. `EXPOSE 8080`, `VOLUME /output`.
+  `Riparr__MakeMkv__ExecutablePath=/usr/bin/makemkvcon`, `Riparr__Output__BasePath=/output`,
+  `Riparr__MakeMkv__MinLengthSeconds`, DiscDB URLs. `EXPOSE 8080`, `VOLUME /output`.
 - **Unraid:** Community-Apps template (XML) with web-UI port mapping, `/output` → a share, **device
   passthrough `--device=/dev/sr0`**, and the Unraid-standard `PUID`/`PGID`/`UMASK` env vars for file
   ownership on the output share.
@@ -214,7 +214,7 @@ End of Phase 3 = feature-equivalent to a single-disc script run, **plus** title 
 
 Cover-art in UI; multi-disc queue (enqueue next scan reusing a cached `ReleaseResult` keyed by UPC/ASIN —
 ports the cross-disc `releaseData` reuse); optional SQLite job history; settings page for the Options;
-**optional** minimal REST endpoints (`/api/scan`, `/api/rip`, `/api/jobs`) only if the `Ripper.Cli` or a
+**optional** minimal REST endpoints (`/api/scan`, `/api/rip`, `/api/jobs`) only if the `Riparr.Cli` or a
 future non-Blazor client wants them.
 
 ## Critical files
@@ -222,7 +222,7 @@ future non-Blazor client wants them.
 - `C:\Source\ripper\Rip-Disc.ps1` — source of truth for every ported algorithm (line refs above).
 - `C:\Source\ripper\Tests\Test-TitleMapping.ps1`, `Test-UnitHelpers.ps1`, `Test-ParseMakeMKVOutput.ps1` —
   acceptance cases to port to xUnit.
-- New `app/src/Ripper.Core/Abstractions/IMakeMkvClient.cs` and `IDriveService.cs` — the swappable boundary
+- New `app/src/Riparr.Core/Abstractions/IMakeMkvClient.cs` and `IDriveService.cs` — the swappable boundary
   that enables native-Windows / Linux-Docker / degraded mode from one build.
 
 ## Verification

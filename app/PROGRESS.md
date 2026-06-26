@@ -1,4 +1,4 @@
-# Ripper C# rebuild — progress tracker
+# Riparr C# rebuild — progress tracker
 
 Living state for the multi-session port of the PowerShell ripper to a C# Blazor Server app.
 Master spec: [PLAN.md](PLAN.md). Update + commit this file at the **end of every session**.
@@ -6,7 +6,7 @@ Master spec: [PLAN.md](PLAN.md). Update + commit this file at the **end of every
 - Branch: `feature/csharp-rip-webui` (off `master`)
 - SDK: .NET 10 (`net10.0`). `dotnet` lives at `C:\Program Files\dotnet` (not on PATH in fresh shells —
   prepend it: `$env:Path = "$env:ProgramFiles\dotnet;$env:Path"`).
-- Solution file is `app/Ripper.slnx` (new XML format). Build/test with the `.slnx` path.
+- Solution file is `app/Riparr.slnx` (new XML format). Build/test with the `.slnx` path.
 - NuGet: `nuget.org` source was added manually (machine had none); restore needs network
   (run those commands with the sandbox disabled).
 
@@ -20,7 +20,7 @@ covers Phases 1–5; remaining ideas are optional (REST API, richer TV handling,
 library layout + a per-title destination override in the Review grid.
 
 **Before first real Docker build:** bump `MAKEMKV_VERSION` in `app/Dockerfile` to the current MakeMKV
-release, and replace the placeholder repo/icon URLs in `app/unraid/ripper.xml` with the published image.
+release, and replace the placeholder repo/icon URLs in `app/unraid/riparr.xml` with the published image.
 
 ## Session log
 
@@ -32,24 +32,32 @@ release, and replace the placeholder repo/icon URLs in `app/unraid/ripper.xml` w
 | 3 | Content hasher | [x] | `DiscContentHasher.ComputeHash` (MD5 over Int64-LE sizes, name-sorted) + `DiscFile` record; known-vectors captured from PS oracle → 31 tests green |
 | 4 | Title matcher | [x] | `TitleMatcher.FindMatch` 4-tier waterfall (SourceFile→SegmentMap→Duration→Index) + `TitleMatch` record + `claimed` bookkeeping; verified vs PS oracle; 9 matcher tests → 40 green. `Get-DiscTitleMapping` orchestrator moved to S5 (depends on namer) |
 | 5 | Plex namer + sanitizer + mapping | [x] | `FileNameSanitizer`, `PlexNamer.GetOutputFileName`, `ResolutionRanker` (rank + combo-pack detection), `TitleMapper.GetDiscTitleMapping` (2-pass match, policy as param, generic fallback); full `Test-TitleMapping.ps1` ported → 51 green |
-| 6 | Abstractions + DI + Blazor host | [x] | 4 abstractions (`IMakeMkvClient`/`IDriveService`/`IDiscDbClient`/`IAmazonScraper`) + models (`OpticalDrive`/`DiscStructure`/`MakeMkvScanResult`/`RipProgress`/`AmazonMetadata`), `RipperOptions`, `Null*` impls + `HealthService`, DI extension, `/health` page; app boots → health page shows **degraded** (verified live, 200) |
-| 7 | MakeMKV scan + Windows drives | [x] | `MakeMkvCliClient` (shell out + robot parse, exe resolve), `WindowsDriveService` (CIM enum, BDMV/VIDEO_TS read, IOCTL eject), platform DI (Windows→real, else Null), `Ripper.Cli scan` harness; **live-verified**: real path ran end-to-end (drive enumerated, scan→parse, 0 titles on empty drive) |
-| 8 | DiscDB + Amazon + resolver | [x] | `DiscDbGraphQlClient` (GetRelease query, by hash/UPC/ASIN), `AmazonScraper`, `ReleaseResolver` waterfall + HttpClient DI + `Ripper.Cli resolve`; **live-verified**: UPC 032429244482 → DiscDb "10 Cloverfield Lane (2016)", 2 discs/72 titles. 6 resolver tests → 57 green |
-| 9 | **MVP: Scan/Review UI** | [x] | `ScanService` (hash→scan→resolve→map→merge) + `ScanResult`/`ScanTitle` DTOs; `MappedTitle.MatchTier` added; Blazor `/` Idle→Scanning→Review (drive+UPC, title grid, keep/skip, cover); `Ripper.Cli mvp`. **Live-verified**: real Willy Wonka BD + UPC 883929692606 → main feature + 2 extras + trailer resolved & suggested-keep. 59 green |
+| 6 | Abstractions + DI + Blazor host | [x] | 4 abstractions (`IMakeMkvClient`/`IDriveService`/`IDiscDbClient`/`IAmazonScraper`) + models (`OpticalDrive`/`DiscStructure`/`MakeMkvScanResult`/`RipProgress`/`AmazonMetadata`), `RiparrOptions`, `Null*` impls + `HealthService`, DI extension, `/health` page; app boots → health page shows **degraded** (verified live, 200) |
+| 7 | MakeMKV scan + Windows drives | [x] | `MakeMkvCliClient` (shell out + robot parse, exe resolve), `WindowsDriveService` (CIM enum, BDMV/VIDEO_TS read, IOCTL eject), platform DI (Windows→real, else Null), `Riparr.Cli scan` harness; **live-verified**: real path ran end-to-end (drive enumerated, scan→parse, 0 titles on empty drive) |
+| 8 | DiscDB + Amazon + resolver | [x] | `DiscDbGraphQlClient` (GetRelease query, by hash/UPC/ASIN), `AmazonScraper`, `ReleaseResolver` waterfall + HttpClient DI + `Riparr.Cli resolve`; **live-verified**: UPC 032429244482 → DiscDb "10 Cloverfield Lane (2016)", 2 discs/72 titles. 6 resolver tests → 57 green |
+| 9 | **MVP: Scan/Review UI** | [x] | `ScanService` (hash→scan→resolve→map→merge) + `ScanResult`/`ScanTitle` DTOs; `MappedTitle.MatchTier` added; Blazor `/` Idle→Scanning→Review (drive+UPC, title grid, keep/skip, cover); `Riparr.Cli mvp`. **Live-verified**: real Willy Wonka BD + UPC 883929692606 → main feature + 2 extras + trailer resolved & suggested-keep. 59 green |
 | 10 | Job queue + progress parser | [x] | `MakeMkvProgressParser` (PRGC/PRGV → `RipProgress`, stateful), `RipJob`/`RipJobTitle`/`RipJobStatus`, `IRipJobQueue`+`ChannelRipJobQueue`, `IRipJobStore`+`InMemoryRipJobStore`, `RipJobWorker : BackgroundService` (serial dequeue, per-title status); 11 tests → 70 green; app boots with worker idling |
-| 11 | Rip execution | [x] | `MakeMkvCliClient.RipTitleAsync` (mkv + stream progress via parser), worker rename (`FileUnlocker`, collision-safe) + metadata (`DiscMetadataWriter`: summary/raw/csv) + `front.jpg` + eject; `OutputPathBuilder`, `RipJobFactory`; `Ripper.Cli rip`. **Live-verified**: ripped Willy Wonka trailer → `Trailer-trailer.mkv` (100MB) + all metadata. 76 green |
+| 11 | Rip execution | [x] | `MakeMkvCliClient.RipTitleAsync` (mkv + stream progress via parser), worker rename (`FileUnlocker`, collision-safe) + metadata (`DiscMetadataWriter`: summary/raw/csv) + `front.jpg` + eject; `OutputPathBuilder`, `RipJobFactory`; `Riparr.Cli rip`. **Live-verified**: ripped Willy Wonka trailer → `Trailer-trailer.mkv` (100MB) + all metadata. 76 green |
 | 12 | Ripping/Done UI + cancel | [x] | Review "Rip selected" → `RipJobFactory`+queue; Blazor Ripping state (overall+current progress bars, per-title status, cancel via `RipJob.Cancellation`), Done (file list), Retry failed + `ErrorHint`; `/jobs` panel. Worker links per-job CTS. Pages render (200); rip pipeline proven via CLI. 76 green |
 | 13 | Linux drives | [x] | `LinuxDriveService` (`/dev/sr*` numeric-ordered, mount via `/proc/mounts`, `CDROMEJECT` ioctl + `eject` fallback), shared `DiscStructureReader` (case-insensitive ext match) used by Win+Linux, `LinuxMountTable` parser (octal-escape aware); platform DI `IsLinux → LinuxDriveService`+`MakeMkvCliClient`; 7 pure tests → 83 green. Real Linux check deferred to Docker session |
-| 14 | Dockerfile + config | [x] | 3-stage `app/Dockerfile` (sdk:10.0 publish → makemkv build on aspnet:10.0 base → aspnet:10.0 runtime); MakeMKV oss+bin compiled `--disable-gui`, libs copied + `ldconfig`; `docker-entrypoint.sh` (PUID/PGID/UMASK via gosu, chown /output, grant `/dev/sr*`); env config (`Ripper__*`, `ASPNETCORE_URLS=:8080`), `EXPOSE 8080`, `VOLUME /output`, `.dockerignore`. Build/run unverified on this Windows box — real check on Linux host |
-| 15 | Unraid template | [x] | `app/unraid/ripper.xml` CA template: WebUI port 8080, `/output`→`/mnt/user/Media` share, `--device=/dev/sr0` passthrough via `ExtraParams`, `PUID`/`PGID`/`UMASK` + optional `MinLengthSeconds` vars. XML well-formed. Placeholder repo/icon URLs to swap on publish. **Phase 4 complete** |
-| 16 | Settings page (Polish) | [x] | `/settings` Blazor page edits `RipperOptions` (MakeMKV path/min-length, output base, DiscDB URLs); `SettingsService` writes `data/ripper-settings.json` registered as the highest-precedence **reloadable** config source; consumers switched `IOptions`→`IOptionsMonitor` so saves apply live. Live-verified (page 200, form renders). 83 green |
-| 17 | SQLite job history (Polish) | [x] | `IRipHistoryStore`+`SqliteRipHistoryStore` (Microsoft.Data.Sqlite, `data/ripper-history.db`, one row/job, titles as JSON); worker records each finished job (best-effort); `RipHistoryEntry`/`RipHistoryTitle` flat snapshot; `/history` page (expandable titles). New `RipperOptions.DataPath` (default `data`). CLI fixed (`AddOptions<>` so `IOptionsMonitor` resolves). 3 store tests → 86 green; `/history` 200 + DB created live |
+| 14 | Dockerfile + config | [x] | 3-stage `app/Dockerfile` (sdk:10.0 publish → makemkv build on aspnet:10.0 base → aspnet:10.0 runtime); MakeMKV oss+bin compiled `--disable-gui`, libs copied + `ldconfig`; `docker-entrypoint.sh` (PUID/PGID/UMASK via gosu, chown /output, grant `/dev/sr*`); env config (`Riparr__*`, `ASPNETCORE_URLS=:8080`), `EXPOSE 8080`, `VOLUME /output`, `.dockerignore`. Build/run unverified on this Windows box — real check on Linux host |
+| 15 | Unraid template | [x] | `app/unraid/riparr.xml` CA template: WebUI port 8080, `/output`→`/mnt/user/Media` share, `--device=/dev/sr0` passthrough via `ExtraParams`, `PUID`/`PGID`/`UMASK` + optional `MinLengthSeconds` vars. XML well-formed. Placeholder repo/icon URLs to swap on publish. **Phase 4 complete** |
+| 16 | Settings page (Polish) | [x] | `/settings` Blazor page edits `RiparrOptions` (MakeMKV path/min-length, output base, DiscDB URLs); `SettingsService` writes `data/riparr-settings.json` registered as the highest-precedence **reloadable** config source; consumers switched `IOptions`→`IOptionsMonitor` so saves apply live. Live-verified (page 200, form renders). 83 green |
+| 17 | SQLite job history (Polish) | [x] | `IRipHistoryStore`+`SqliteRipHistoryStore` (Microsoft.Data.Sqlite, `data/riparr-history.db`, one row/job, titles as JSON); worker records each finished job (best-effort); `RipHistoryEntry`/`RipHistoryTitle` flat snapshot; `/history` page (expandable titles). New `RiparrOptions.DataPath` (default `data`). CLI fixed (`AddOptions<>` so `IOptionsMonitor` resolves). 3 store tests → 86 green; `/history` 200 + DB created live |
 | 18 | Multi-disc queue + cache (Polish) | [x] | `IReleaseCache`+`InMemoryReleaseCache` (keyed by lookup-UPC + release UPC/ASIN); `ReleaseResolver` consults/populates it (`ResolveUncachedAsync` split out) so the next disc of a set reuses disc 1's release (no re-query); `ScanResult.DiscCount`; Review shows "Disc set: N — matched #i"; Done screen "Scan next disc" affordance. **No auto cross-disc dedup** (unsafe for insert-one-disc-at-a-time, per S9). 3 tests → 89 green; all pages 200 live |
 | 19 | Sonarr/Radarr naming | [x] | Token engine (`NamingTemplateEngine`: tokens, `:00` padding, optional groups) + `NamingOptions` (editable formats) + `MediaNamer` (flat library layout `Movie (Year)/…`, `Show (Year)/Season NN/…`, inline extras); retired `PlexNamer`; `OutputPathBuilder`→media folder, worker creates season sub-dirs. Settings form + live preview; Review grid shows DiscDB name **and** editable template destination (per-title override, sanitized, `/`-aware). 108 green |
 | 20+ | Polish (more) | [ ] | REST endpoints (declined), richer TV handling, auth — all optional |
 
 ## Decisions / notes
 
+- 2026-06-26: **Renamed the project Ripper → Riparr** (Sonarr/Radarr `-arr` convention). Bulk rebrand of
+  the C# app: namespaces/dirs/projects `Riparr.*`, solution `Riparr.slnx`, class `RiparrOptions`, config
+  section `Riparr` + env prefix `Riparr__`, data files `riparr-settings.json`/`riparr-history.db`, docker
+  image/Linux user/repo URLs `riparr`, `app/unraid/riparr.xml`. The legacy PowerShell oracle
+  (`Rip-Disc.ps1`, `Tests/`, `ripper.log`) and the root `README.md` (which documents that PS tool) were
+  **left untouched** on purpose; the `C:\Source\ripper` disk-path references in docs were preserved (the
+  repo folder itself wasn't renamed). Build green (5/5 projects), 113 tests pass. Heads-up: the name
+  collides with the unrelated `ConnySjoblom/riparr` GitHub repo — kept anyway per the user.
 - 2026-06-25: SDK is .NET 10 (LTS) rather than the plan's original net8.0 — newer LTS for a fresh project.
 - 2026-06-25: Solution uses `.slnx`; default `dotnet new sln` on .NET 10 produces it.
 - Existing `Rip-Disc.ps1` + `Tests/` at repo root stay untouched as the parity oracle.
@@ -71,12 +79,12 @@ release, and replace the placeholder repo/icon URLs in `app/unraid/ripper.xml` w
   `ResolutionRanker.DetectMainFeatureDuplication` supplies the max-rank. The scan/UI layer
   (Session 9) will detect → resolve policy → call the mapper per disc.
 - 2026-06-25 (S6): Infrastructure now references `Microsoft.Extensions.DependencyInjection.Abstractions`
-  10.0.0 (for the `AddRipperInfrastructure` DI extension). Options are bound by the host
+  10.0.0 (for the `AddRiparrInfrastructure` DI extension). Options are bound by the host
   (`Program.cs`), keeping Infra package-light; Session 7's real impls will add
-  `Microsoft.Extensions.Options` for `IOptions<RipperOptions>`. DI registers `Null*` for all four
+  `Microsoft.Extensions.Options` for `IOptions<RiparrOptions>`. DI registers `Null*` for all four
   abstractions in degraded mode.
-- 2026-06-25 (S6): **Build/run gotcha** — `dotnet test app/Ripper.slnx` builds Core+Infra+Tests but
-  NOT `Ripper.Web` (Tests don't reference Web). Always `dotnet build app/src/Ripper.Web` before
+- 2026-06-25 (S6): **Build/run gotcha** — `dotnet test app/Riparr.slnx` builds Core+Infra+Tests but
+  NOT `Riparr.Web` (Tests don't reference Web). Always `dotnet build app/src/Riparr.Web` before
   `dotnet run --no-build`, or run without `--no-build`. Also: `dotnet run` spawns a child app
   process; `Stop-Process` on the launcher PID can orphan it — kill the PID listening on the port.
 - 2026-06-25 (S7): Infra added `System.Management` (CIM `Win32_CDROMDrive`) + `Microsoft.Extensions.Options`.
@@ -84,7 +92,7 @@ release, and replace the placeholder repo/icon URLs in `app/unraid/ripper.xml` w
   `[SupportedOSPlatform("windows")]`; registered only under `OperatingSystem.IsWindows()`. Drive
   index = position after sort-by-letter (assumed == MakeMKV `disc:N`, as in the PS script).
 - 2026-06-25 (S7): `MakeMkvCliClient.RipTitleAsync` throws `NotImplementedException` until Session 11.
-- 2026-06-25 (S7): `Ripper.Cli` now has a real `scan [driveIndex]` command (manual `ServiceCollection`
+- 2026-06-25 (S7): `Riparr.Cli` now has a real `scan [driveIndex]` command (manual `ServiceCollection`
   + `Options.Create`, no Hosting) — the planned headless harness; used to live-verify the scan path.
   Test box: MakeMKV 1.18.2 at the default path, Pioneer BD-RW at D:.
 - 2026-06-25 (S8): **DiscDB JSON gotchas** (cost a debug cycle) — (1) DiscDB returns `id` as Int64,
@@ -97,7 +105,7 @@ release, and replace the placeholder repo/icon URLs in `app/unraid/ripper.xml` w
   30s timeout; browser UA on the Amazon client). `NullDiscDbClient`/`NullAmazonScraper` are now
   unused by DI but kept for tests/degraded scenarios. Content-hash tier confirmed still degrades;
   UPC tier works live. `Get-ReleaseInfo`'s unused `$ASIN` param was dropped from `ResolveAsync`.
-- 2026-06-25 (S8): `Ripper.Cli resolve <UPC>` added. Verified against UPCs harvested live from the
+- 2026-06-25 (S8): `Riparr.Cli resolve <UPC>` added. Verified against UPCs harvested live from the
   DiscDB API (e.g. 032429244482, 786936795271).
 - 2026-06-25 (S9): **Single-disc scan applies NO cross-disc dedup policy.** Defaulting to HighestOnly
   wrongly dropped the inserted Blu-ray's main feature because the release also has a UHD disc
@@ -110,7 +118,7 @@ release, and replace the placeholder repo/icon URLs in `app/unraid/ripper.xml` w
   of the Willy Wonka release even though `discIndex` arg was 0.
 - 2026-06-25 (S9): Added `MappedTitle.MatchTier` (threaded `TitleMatch.Tier` through
   `NewMappedTitle`) for the Review grid. `ScanResult`/`ScanTitle` DTOs in Core. Removed the template
-  `Counter`/`Weather` pages; `/` is now the Scan page, nav = Scan + Health. `Ripper.Cli mvp <UPC>`
+  `Counter`/`Weather` pages; `/` is now the Scan page, nav = Scan + Health. `Riparr.Cli mvp <UPC>`
   runs the exact `ScanService` the UI uses.
 - 2026-06-25 (S10): The PS script never parsed `PRGV/PRGC/PRGT` (progress just streamed to console),
   so `MakeMkvProgressParser` is new, built from the robot format: `PRGV:current,total,max` →
@@ -126,7 +134,7 @@ release, and replace the placeholder repo/icon URLs in `app/unraid/ripper.xml` w
   best-effort eject. `RipJob` carries `RawMakeMkvOutput`/`CoverUrl`/`DiscInfo`; `ScanResult` gained
   `DiscInfo`+`RawMakeMkvOutput` so `RipJobFactory` can build a complete job from one scan.
   `FileNameSanitizer.SanitizePathSegment` (illegal→`_`, keeps spaces) for folder names.
-  `Ripper.Cli rip <UPC> <title>` starts the hosted worker + enqueues; verified a real 100MB rip.
+  `Riparr.Cli rip <UPC> <title>` starts the hosted worker + enqueues; verified a real 100MB rip.
 - 2026-06-25 (S12): `RipJob.Cancellation` (CTS) linked with the worker's stopping token; UI Cancel →
   `RipTitleAsync` token cancels → child process killed. Home.razor adds Ripping/Done states (progress
   bars poll `IRipJobStore` every 500ms via a background task + `InvokeAsync(StateHasChanged)`; the
@@ -151,30 +159,30 @@ release, and replace the placeholder repo/icon URLs in `app/unraid/ripper.xml` w
   `InMemoryRipJobStore` still backs the live queue; the worker calls `history.RecordAsync(job)` once a
   job reaches terminal state (best-effort, wrapped in try/catch). `SqliteRipHistoryStore` uses
   **Microsoft.Data.Sqlite** (no EF Core), opens a connection per call, DB at
-  `{DataPath}/ripper-history.db`. New `RipperOptions.DataPath` (default `data`, resolved via
+  `{DataPath}/riparr-history.db`. New `RiparrOptions.DataPath` (default `data`, resolved via
   `Path.GetFullPath`) is the shared app-state dir (also where S16's settings file lives); set
-  `Ripper__DataPath=/config` + map a volume to persist in Docker. **CLI fix:** S16 made infra need
+  `Riparr__DataPath=/config` + map a volume to persist in Docker. **CLI fix:** S16 made infra need
   `IOptionsMonitor`, but the CLI registered only `IOptions` (`Options.Create`) → would fail at runtime;
-  switched it to `services.AddOptions<RipperOptions>()` which wires IOptions+IOptionsMonitor+Snapshot.
+  switched it to `services.AddOptions<RiparrOptions>()` which wires IOptions+IOptionsMonitor+Snapshot.
   Gotcha: `EnsureSchema()` must call `conn.Open()` (the async paths use `OpenAsync`; the sync ctor path
   didn't) — caught by the new tests. **Known warning:** NU1903 on `SQLitePCLRaw.lib.e_sqlite3` 2.1.11 —
   that's the latest published version (nothing to bump to); surface is a local-only history DB.
-- 2026-06-25 (S16): Settings persistence uses a **writable overrides file** `data/ripper-settings.json`
+- 2026-06-25 (S16): Settings persistence uses a **writable overrides file** `data/riparr-settings.json`
   (`SettingsService.ResolvePath`), added in `Program.cs` via `AddJsonFile(reloadOnChange: true)` as the
   **last/highest-precedence** source — so the UI is authoritative over appsettings + env (intentional
   for a personal app; in Docker map a volume to `/app/data` to persist). Saving writes
-  `{ "Ripper": <options> }` and `reloadOnChange` triggers `IOptionsMonitor`. Switched all option
+  `{ "Riparr": <options> }` and `reloadOnChange` triggers `IOptionsMonitor`. Switched all option
   consumers from `IOptions` (ctor snapshot) to `IOptionsMonitor` reading `.CurrentValue` at use:
   `MakeMkvCliClient`, `ScanService`, `RipJobWorker`, `DiscDbGraphQlClient`, `SessionState` (output base
   now resolved per-enqueue). Tests build these directly, so added `TestOptionsMonitor.Of(...)` helper.
   Razor gotcha: a page named `Settings.razor` can't `@inject SettingsService Settings` (member ==
   enclosing type) → injected as `SettingsSvc`. `app/**/data/` gitignored. Live-verified page renders 200.
-- 2026-06-25 (S15): `app/unraid/ripper.xml` is a standard CA `<Container version="2">` template.
+- 2026-06-25 (S15): `app/unraid/riparr.xml` is a standard CA `<Container version="2">` template.
   Device passthrough goes in `ExtraParams` (`--device=/dev/sr0`) rather than a `Type="Device"` config
   — simplest CA form; change the node if the host's drive isn't `sr0`. `Privileged=false` (the
   entrypoint only needs the device + group access, not full privilege). `/output` defaults to the
   `/mnt/user/Media` share; PUID/PGID default to Unraid's 99:100 (nobody:users). Repo/Registry/Support/
-  Project/Icon/TemplateURL are **placeholders** (`github.com/rukas/ripper`, no git remote set yet) —
+  Project/Icon/TemplateURL are **placeholders** (`github.com/rukas/riparr`, no git remote set yet) —
   swap them when the image is published. Icon PNG referenced but not committed. **Phase 4 done.**
 - 2026-06-25 (S14): **Docker build context = `app/`** (`docker build -f app/Dockerfile app`), targets
   **linux/amd64** only (MakeMKV binaries are arch-specific). 3 stages: (1) `sdk:10.0` restores the Web
@@ -186,10 +194,10 @@ release, and replace the placeholder repo/icon URLs in `app/unraid/ripper.xml` w
   `libavcodec-extra`/`libssl3`/`libexpat1`/`eject`/`gosu`. `MAKEMKV_VERSION` is an `ARG` (default
   `1.18.1`) — **bump to the current MakeMKV version on first real build** (download URL is
   makemkv.com/download/makemkv-{oss,bin}-VERSION.tar.gz). No code change needed for config: ASP.NET's
-  default env-var provider already binds `Ripper__MakeMkv__ExecutablePath=/usr/bin/makemkvcon` +
-  `Ripper__Output__BasePath=/output`. `docker-entrypoint.sh` creates a user/group at PUID:PGID
+  default env-var provider already binds `Riparr__MakeMkv__ExecutablePath=/usr/bin/makemkvcon` +
+  `Riparr__Output__BasePath=/output`. `docker-entrypoint.sh` creates a user/group at PUID:PGID
   (Unraid default 99:100), `umask`, chowns `/output`, grants the runtime user rw on `/dev/sr*`, then
-  `exec gosu` into `dotnet Ripper.Web.dll`. **Unverified on this Windows box** (no Docker + MakeMKV
+  `exec gosu` into `dotnet Riparr.Web.dll`. **Unverified on this Windows box** (no Docker + MakeMKV
   EULA/network) — first real build happens on the Linux/Unraid host, same as the plan expects.
 - 2026-06-25 (S13): `WindowsDriveService`'s disc-structure read was extracted to a shared
   `DiscStructureReader.ReadFromRoot(root)` (Infra/Drives) so Windows (root = drive letter) and Linux
@@ -206,7 +214,7 @@ release, and replace the placeholder repo/icon URLs in `app/unraid/ripper.xml` w
   tested here; `/dev` enumeration + ioctl need a real Linux host (Session 14 Docker).
 - 2026-06-25 (fix): Scan/rip flow state was component-local in `Home.razor`, so navigating to `/jobs`
   mid-scan disposed the component and lost the scan (and the scan ran on the component too). Moved it
-  to a **circuit-scoped `SessionState`** service (`Ripper.Web/Services`) that runs the scan
+  to a **circuit-scoped `SessionState`** service (`Riparr.Web/Services`) that runs the scan
   fire-and-forget and raises `Changed`; `Home`/`Jobs` subscribe. Survives navigation; `/jobs` shows a
-  "scanning…" banner. Also: `.gitignore` `Output/*`→`Output/` so the web app's `app/src/Ripper.Web/Output`
+  "scanning…" banner. Also: `.gitignore` `Output/*`→`Output/` so the web app's `app/src/Riparr.Web/Output`
   rips are ignored (they confirmed the UI rip works end-to-end).

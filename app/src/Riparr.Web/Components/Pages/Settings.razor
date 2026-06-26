@@ -1,0 +1,106 @@
+@page "/settings"
+@rendermode InteractiveServer
+@using Riparr.Core.Configuration
+@using Riparr.Core.Naming
+@using Riparr.Web.Services
+@inject SettingsService SettingsSvc
+
+<PageTitle>Riparr — Settings</PageTitle>
+
+<h1>Settings</h1>
+
+<p class="text-muted" style="max-width: 40rem;">
+    These override <code>appsettings.json</code> and environment defaults and apply immediately —
+    no restart. Saved to <code>data/Riparr-settings.json</code>.
+</p>
+
+@if (_edit is not null)
+{
+    <EditForm Model="_edit" OnValidSubmit="SaveAsync" style="max-width: 40rem;">
+        <h5 class="mt-3">MakeMKV</h5>
+        <div class="mb-3">
+            <label class="form-label">Executable path</label>
+            <input class="form-control" @bind="_edit.MakeMkv.ExecutablePath"
+                   placeholder="blank = platform default (makemkvcon / makemkvcon64.exe)" />
+            <div class="form-text">Leave blank to auto-resolve per platform.</div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Minimum title length (seconds)</label>
+            <input class="form-control" type="number" min="0" @bind="_edit.MakeMkv.MinLengthSeconds" />
+            <div class="form-text">Titles shorter than this are ignored (MakeMKV <code>--minlength</code>).</div>
+        </div>
+
+        <h5 class="mt-3">Output</h5>
+        <div class="mb-3">
+            <label class="form-label">Base path</label>
+            <input class="form-control" @bind="_edit.Output.BasePath" placeholder="Output" />
+            <div class="form-text">Where rips are written (Docker maps this to <code>/output</code>).</div>
+        </div>
+
+        <h5 class="mt-3">Naming (Plex / Jellyfin)</h5>
+        <p class="form-text mt-0">
+            Sonarr/Radarr-style format tokens. Available: <code>{Movie Title}</code>,
+            <code>{Release Year}</code>, <code>{Edition}</code>, <code>{Series Title}</code>,
+            <code>{Series Year}</code>, <code>{Season}</code>, <code>{Episode}</code>,
+            <code>{Episode Title}</code> — add <code>:00</code> to zero-pad numbers, and
+            <code>{ - {Token}}</code> for a separator that disappears when the token is empty.
+        </p>
+        <div class="mb-2">
+            <label class="form-label">Movie folder</label>
+            <input class="form-control" @bind="_edit.Naming.MovieFolderFormat" @bind:event="oninput" />
+        </div>
+        <div class="mb-2">
+            <label class="form-label">Movie file</label>
+            <input class="form-control" @bind="_edit.Naming.MovieFileFormat" @bind:event="oninput" />
+        </div>
+        <div class="mb-2">
+            <label class="form-label">Series folder</label>
+            <input class="form-control" @bind="_edit.Naming.SeriesFolderFormat" @bind:event="oninput" />
+        </div>
+        <div class="mb-2">
+            <label class="form-label">Season folder</label>
+            <input class="form-control" @bind="_edit.Naming.SeasonFolderFormat" @bind:event="oninput" />
+        </div>
+        <div class="mb-2">
+            <label class="form-label">Episode file</label>
+            <input class="form-control" @bind="_edit.Naming.EpisodeFileFormat" @bind:event="oninput" />
+        </div>
+        <div class="alert alert-secondary py-2 small">
+            <div><strong>Preview</strong></div>
+            <div>Movie: <code>@MediaNamer.PreviewMovie(_edit.Naming)</code></div>
+            <div>Episode: <code>@MediaNamer.PreviewEpisode(_edit.Naming)</code></div>
+        </div>
+
+        <h5 class="mt-3">TheDiscDB</h5>
+        <div class="mb-3">
+            <label class="form-label">GraphQL API URL</label>
+            <input class="form-control" @bind="_edit.DiscDb.ApiUrl" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Image base URL</label>
+            <input class="form-control" @bind="_edit.DiscDb.ImageBaseUrl" />
+        </div>
+
+        <div class="d-flex gap-2 align-items-center">
+            <button class="btn btn-primary" type="submit">Save</button>
+            @if (_saved)
+            {
+                <span class="text-success">Saved.</span>
+            }
+        </div>
+    </EditForm>
+}
+
+@code {
+    private RiparrOptions? _edit;
+    private bool _saved;
+
+    protected override void OnInitialized() => _edit = SettingsSvc.CurrentCopy();
+
+    private async Task SaveAsync()
+    {
+        if (_edit is null) return;
+        await SettingsSvc.SaveAsync(_edit);
+        _saved = true;
+    }
+}

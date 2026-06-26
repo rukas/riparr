@@ -1,6 +1,6 @@
 <Project>
 
-  <!-- Shared settings for every project in the Ripper solution. -->
+  <!-- Shared settings for every project in the Riparr solution. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>

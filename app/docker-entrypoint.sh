@@ -9,11 +9,11 @@ UMASK="${UMASK:-022}"
 umask "$UMASK"
 
 # Create a group/user matching the requested ids (-o allows reusing existing ids, e.g. 99/100).
-if ! getent group ripper >/dev/null 2>&1; then
-    groupadd -o -g "$PGID" ripper
+if ! getent group riparr >/dev/null 2>&1; then
+    groupadd -o -g "$PGID" riparr
 fi
-if ! getent passwd ripper >/dev/null 2>&1; then
-    useradd -o -u "$PUID" -g "$PGID" -M -d /app -s /usr/sbin/nologin ripper
+if ! getent passwd riparr >/dev/null 2>&1; then
+    useradd -o -u "$PUID" -g "$PGID" -M -d /app -s /usr/sbin/nologin riparr
 fi
 
 # Output volume owned by the runtime user so rips land with the right ownership on the share.
@@ -27,5 +27,5 @@ for dev in /dev/sr*; do
     chmod g+rw "$dev" 2>/dev/null || true
 done
 
-echo "Starting Ripper as UID:GID ${PUID}:${PGID} (umask ${UMASK})"
-exec gosu "${PUID}:${PGID}" dotnet Ripper.Web.dll
+echo "Starting Riparr as UID:GID ${PUID}:${PGID} (umask ${UMASK})"
+exec gosu "${PUID}:${PGID}" dotnet Riparr.Web.dll
