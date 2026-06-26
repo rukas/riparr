@@ -32,6 +32,17 @@ public sealed class RipJob
     public required string OutputDirectory { get; init; }
     public required IReadOnlyList<RipJobTitle> Titles { get; init; }
 
+    // Multi-disc release grouping: lets the UI tie discs of one release together instead of
+    // showing each disc as a standalone job. Defaults below describe a plain single-disc rip.
+    /// <summary>Stable grouping key shared by every disc of a release (the release's media folder).</summary>
+    public string? ReleaseKey { get; init; }
+    /// <summary>Human-readable release name shown in the group header.</summary>
+    public string? ReleaseTitle { get; init; }
+    /// <summary>1-based disc number within the release, or <c>null</c> when not matched to a disc.</summary>
+    public int? DiscNumber { get; init; }
+    /// <summary>Total discs in the release; <c>1</c> (or less) means a single-disc rip.</summary>
+    public int DiscCount { get; init; } = 1;
+
     public RipJobStatus Status { get; set; } = RipJobStatus.Queued;
     public string? Error { get; set; }
 
@@ -39,6 +50,10 @@ public sealed class RipJob
     public RipProgress? Progress { get; set; }
 
     public DateTimeOffset CreatedAt { get; } = DateTimeOffset.UtcNow;
+
+    /// <summary>When the job reached a terminal status; <c>null</c> while queued/running. Lets the UI
+    /// re-attach to a rip that finished while its Blazor circuit was disconnected.</summary>
+    public DateTimeOffset? CompletedAt { get; set; }
 
     // Carried for the metadata files written beside the MKVs (best-effort).
     public string? RawMakeMkvOutput { get; init; }

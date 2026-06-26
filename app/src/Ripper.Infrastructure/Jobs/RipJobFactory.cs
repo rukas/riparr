@@ -36,6 +36,11 @@ public static class RipJobFactory
             DiscName = scan.DiscName,
             OutputDirectory = outputDir,
             Titles = titles,
+            // Release grouping so the UI can show "Disc N of M" instead of standalone jobs.
+            ReleaseKey = scan.MediaFolder,
+            ReleaseTitle = scan.ReleaseFullTitle ?? scan.MediaTitle ?? scan.DiscName,
+            DiscNumber = scan.MatchedDiscIndex is int discIndex ? discIndex + 1 : null,
+            DiscCount = scan.DiscCount,
             RawMakeMkvOutput = scan.RawMakeMkvOutput,
             CoverUrl = scan.CoverUrl,
             DiscInfo = scan.DiscInfo,

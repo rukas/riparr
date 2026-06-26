@@ -37,20 +37,27 @@ else
             <tr><th>Created</th><th>Disc</th><th>Titles</th><th>Status</th><th>Current</th></tr>
         </thead>
         <tbody>
-            @foreach (var j in active)
+            @foreach (var g in GroupByRelease(active, j => j.ReleaseKey, j => j.ReleaseTitle, j => j.DiscCount))
             {
-                <tr>
-                    <td>@j.CreatedAt.LocalDateTime.ToString("HH:mm:ss")</td>
-                    <td>@j.DiscName</td>
-                    <td>@j.Titles.Count(t => t.Status == RipJobStatus.Completed)/@j.Titles.Count</td>
-                    <td><span class="badge bg-@StatusColor(j.Status)">@j.Status</span></td>
-                    <td class="small text-muted">
-                        @if (j.Status == RipJobStatus.Running && j.Progress is { } p)
-                        {
-                            <span>@p.CurrentOp — @p.CurrentTitlePercent%</span>
-                        }
-                    </td>
-                </tr>
+                @if (g.Grouped)
+                {
+                    <tr class="table-light"><td colspan="5"><strong>@g.Title</strong> — @g.DiscCount discs</td></tr>
+                }
+                @foreach (var j in g.Items)
+                {
+                    <tr>
+                        <td>@j.CreatedAt.LocalDateTime.ToString("HH:mm:ss")</td>
+                        <td>@j.DiscName @DiscBadge(g.Grouped, j.DiscNumber, j.DiscCount)</td>
+                        <td>@j.Titles.Count(t => t.Status == RipJobStatus.Completed)/@j.Titles.Count</td>
+                        <td><span class="badge bg-@StatusColor(j.Status)">@j.Status</span></td>
+                        <td class="small text-muted">
+                            @if (j.Status == RipJobStatus.Running && j.Progress is { } p)
+                            {
+                                <span>@p.CurrentOp — @p.CurrentTitlePercent%</span>
+                            }
+                        </td>
+                    </tr>
+                }
             }
         </tbody>
     </table>
@@ -72,12 +79,18 @@ else
             <tr><th>When</th><th>Disc</th><th>Titles</th><th>Status</th><th>Output</th></tr>
         </thead>
         <tbody>
-            @foreach (var e in _entries)
+            @foreach (var g in GroupByRelease(_entries, e => e.ReleaseKey, e => e.ReleaseTitle, e => e.DiscCount))
             {
+                @if (g.Grouped)
+                {
+                    <tr class="table-light"><td colspan="5"><strong>@g.Title</strong> — @g.DiscCount discs</td></tr>
+                }
+                @foreach (var e in g.Items)
+                {
                 <tr>
                     <td class="text-nowrap">@e.RecordedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm")</td>
                     <td>
-                        @e.DiscName
+                        @e.DiscName @DiscBadge(g.Grouped, e.DiscNumber, e.DiscCount)
                         @if (_expanded == e.Id)
                         {
                             <ul class="small text-muted mb-0 mt-1">
@@ -101,6 +114,7 @@ else
                         </button>
                     </td>
                 </tr>
+                }
             }
         </tbody>
     </table>
@@ -139,6 +153,44 @@ else
     private void OnSessionChanged() => InvokeAsync(StateHasChanged);
 
     private void Toggle(Guid id) => _expanded = _expanded == id ? null : id;
+
+    // A run of items rendered together: either one standalone disc (Grouped == false) or all the
+    // discs of a multi-disc release under a shared header (Grouped == true). First-seen order is kept.
+    private sealed record ReleaseGroup<T>(string? Title, int DiscCount, bool Grouped, List<T> Items);
+
+    private static List<ReleaseGroup<T>> GroupByRelease<T>(
+        IEnumerable<T> items, Func<T, string?> key, Func<T, string?> title, Func<T, int> discCount)
+    {
+        var groups = new List<ReleaseGroup<T>>();
+        var byKey = new Dictionary<string, ReleaseGroup<T>>();
+        foreach (var item in items)
+        {
+            var k = key(item);
+            if (discCount(item) > 1 && !string.IsNullOrEmpty(k))
+            {
+                if (!byKey.TryGetValue(k, out var g))
+                {
+                    g = new ReleaseGroup<T>(title(item), discCount(item), true, new List<T>());
+                    byKey[k] = g;
+                    groups.Add(g);
+                }
+                g.Items.Add(item);
+            }
+            else
+            {
+                groups.Add(new ReleaseGroup<T>(title(item), 1, false, new List<T> { item }));
+            }
+        }
+        return groups;
+    }
+
+    // "Disc N of M" pill shown on a disc row that belongs to a multi-disc group.
+    private static MarkupString DiscBadge(bool grouped, int? discNumber, int discCount)
+    {
+        if (!grouped) return new MarkupString(string.Empty);
+        var label = discNumber is int n ? $"Disc {n} of {discCount}" : $"1 of {discCount} discs";
+        return new MarkupString($"<span class=\"badge bg-secondary ms-1\">{label}</span>");
+    }
 
     private static string StatusColor(RipJobStatus s) => s switch
     {
