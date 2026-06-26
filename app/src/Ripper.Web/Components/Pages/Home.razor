@@ -147,6 +147,12 @@ else if (Session.Current == SessionState.Phase.Ripping && Session.CurrentJob is 
     var terminal = job.Status is RipJobStatus.Completed or RipJobStatus.Failed or RipJobStatus.Canceled;
 
     <h3>@job.DiscName <span class="badge bg-@StatusColor(job.Status)">@job.Status</span></h3>
+    @if (job.DiscCount > 1)
+    {
+        <p class="text-muted mb-3">
+            Disc @(job.DiscNumber?.ToString() ?? "?") of @job.DiscCount@(job.ReleaseTitle is { Length: > 0 } rt ? $" — {rt}" : "")
+        </p>
+    }
 
     @if (!terminal)
     {
@@ -191,10 +197,10 @@ else if (Session.Current == SessionState.Phase.Ripping && Session.CurrentJob is 
                 <ul>@foreach (var f in RippedFiles(job)) { <li>@f</li> }</ul>
             </div>
         }
-        @if (Session.Result is { DiscCount: > 1 })
+        @if (job.DiscCount > 1)
         {
             <div class="alert alert-info mt-2 mb-2">
-                This release has @Session.Result.DiscCount discs. Insert the next disc and
+                This release has @job.DiscCount discs. Insert the next disc and
                 <strong>Scan next disc</strong> — the resolved release is reused (no re-lookup).
             </div>
         }
@@ -204,11 +210,11 @@ else if (Session.Current == SessionState.Phase.Ripping && Session.CurrentJob is 
             {
                 <button class="btn btn-warning" @onclick="Session.RetryFailedAsync">Retry failed</button>
             }
-            @if (Session.Result is { DiscCount: > 1 })
+            @if (job.DiscCount > 1)
             {
-                <button class="btn btn-primary" @onclick="Session.Reset">Scan next disc</button>
+                <button class="btn btn-primary" @onclick="Session.ScanNextDisc">Scan next disc</button>
             }
-            <button class="btn btn-secondary" @onclick="Session.Reset">Scan another</button>
+            <button class="btn btn-secondary" @onclick="Session.ScanAnother">Scan another</button>
             <a class="btn btn-outline-secondary" href="jobs">All rips</a>
         </div>
     }
@@ -222,6 +228,9 @@ else if (Session.Current == SessionState.Phase.Ripping && Session.CurrentJob is 
     protected override async Task OnInitializedAsync()
     {
         Session.Changed += OnSessionChanged;
+        // A reconnect during a long rip gives us a fresh (Idle) circuit even though the background worker
+        // kept ripping — re-attach so the progress/done view returns instead of the blank scan form.
+        Session.TryAttachLatestJob();
         _drives = await Drives.ListDrivesAsync();
     }
 

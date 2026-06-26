@@ -13,15 +13,17 @@ public class RipJobFactoryTests : IDisposable
         try { Directory.Delete(_base, recursive: true); } catch { /* best effort */ }
     }
 
-    private static ScanResult ScanWith(params ScanTitle[] titles) => new(
+    private static ScanResult ScanWith(params ScanTitle[] titles) => ScanWith(0, 1, titles);
+
+    private static ScanResult ScanWith(int? matchedDiscIndex, int discCount, params ScanTitle[] titles) => new(
         DiscName: "DISC",
         Source: ReleaseSource.DiscDb,
         MediaTitle: "Movie",
         Year: 2020,
         ReleaseFullTitle: "Movie (2020)",
         CoverUrl: null,
-        MatchedDiscIndex: 0,
-        DiscCount: 1,
+        MatchedDiscIndex: matchedDiscIndex,
+        DiscCount: discCount,
         MediaFolder: "Movie (2020)",
         Titles: titles,
         Messages: [],
@@ -73,5 +75,30 @@ public class RipJobFactoryTests : IDisposable
         var job = RipJobFactory.Create(scan, 0, [0], _base, new Dictionary<int, string> { [0] = "   " });
 
         Assert.Equal("Movie (2020)", job.Titles[0].OutputFileName);
+    }
+
+    [Fact]
+    public void CarriesMultiDiscReleaseContextWithOneBasedDiscNumber()
+    {
+        // Disc 2 of a 3-disc set: MatchedDiscIndex is 0-based, so DiscNumber should be 2.
+        var scan = ScanWith(matchedDiscIndex: 1, discCount: 3, Title(0, "Movie (2020)"));
+
+        var job = RipJobFactory.Create(scan, 0, [0], _base);
+
+        Assert.Equal("Movie (2020)", job.ReleaseKey);   // == MediaFolder
+        Assert.Equal("Movie (2020)", job.ReleaseTitle);
+        Assert.Equal(2, job.DiscNumber);
+        Assert.Equal(3, job.DiscCount);
+    }
+
+    [Fact]
+    public void LeavesDiscNumberNullWhenNoDiscMatched()
+    {
+        var scan = ScanWith(matchedDiscIndex: null, discCount: 2, Title(0, "Movie (2020)"));
+
+        var job = RipJobFactory.Create(scan, 0, [0], _base);
+
+        Assert.Null(job.DiscNumber);
+        Assert.Equal(2, job.DiscCount);
     }
 }

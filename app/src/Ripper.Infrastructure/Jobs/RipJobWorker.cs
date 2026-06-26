@@ -92,6 +92,7 @@ public sealed class RipJobWorker(
             logger.LogInformation("Rip job for disc '{DiscName}' canceled", job.DiscName);
         }
 
+        job.CompletedAt = DateTimeOffset.UtcNow;
         await RecordHistoryAsync(job);
         await TryEjectAsync(job.DriveIndex);
     }
