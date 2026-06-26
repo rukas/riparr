@@ -1,3 +1,4 @@
+using Ripper.Core.Configuration;
 using Ripper.Core.Models;
 using Ripper.Core.Naming;
 
@@ -22,6 +23,9 @@ public sealed class TitleMappingResult
 
     /// <summary>The matched DiscDB disc index, or <c>null</c> when there was no release at all.</summary>
     public int? MatchedDiscIndex { get; init; }
+
+    /// <summary>The library folder for the release (e.g. <c>Movie (Year)</c>), under which the title paths sit.</summary>
+    public required string MediaFolder { get; init; }
 }
 
 /// <summary>
@@ -38,8 +42,12 @@ public static class TitleMapper
         ReleaseResult? releaseData,
         int discIndex,
         MainFeaturePolicy? mainFeaturePolicy = null,
-        int mainFeatureMaxRank = 0)
+        int mainFeatureMaxRank = 0,
+        NamingOptions? namingOptions = null)
     {
+        var naming = namingOptions ?? new NamingOptions();
+        var mediaFolder = MediaNamer.GetMediaFolderName(releaseData, discInfo.Name, naming);
+
         // No release / no discs -> generic naming, no matched disc index.
         if (releaseData?.Release is null || releaseData.Release.Discs.Count == 0)
         {
@@ -48,6 +56,7 @@ public static class TitleMapper
                 Source = "Generic",
                 Titles = GenericTitles(discInfo),
                 MatchedDiscIndex = null,
+                MediaFolder = mediaFolder,
             };
         }
 
@@ -66,6 +75,7 @@ public static class TitleMapper
                 Source = "Generic",
                 Titles = GenericTitles(discInfo),
                 MatchedDiscIndex = discIndex,
+                MediaFolder = mediaFolder,
             };
         }
 
@@ -106,7 +116,7 @@ public static class TitleMapper
                 continue;
             }
             claimed.Add(match.Title.Index);
-            mappedTitles.Add(NewMappedTitle(releaseData, dbTitle, match, hasMultipleEditions, resolutionEdition));
+            mappedTitles.Add(NewMappedTitle(releaseData, dbTitle, match, hasMultipleEditions, resolutionEdition, naming));
         }
 
         // Pass 2: relaxed tolerance (5s) for orphaned DiscDB titles. Catches re-presses where the
@@ -116,7 +126,7 @@ public static class TitleMapper
             var match = TitleMatcher.FindMatch(dbTitle, discInfo.Titles, claimed, 5);
             if (match is null) continue;
             claimed.Add(match.Title.Index);
-            mappedTitles.Add(NewMappedTitle(releaseData, dbTitle, match, hasMultipleEditions, resolutionEdition));
+            mappedTitles.Add(NewMappedTitle(releaseData, dbTitle, match, hasMultipleEditions, resolutionEdition, naming));
         }
 
         return new TitleMappingResult
@@ -124,6 +134,7 @@ public static class TitleMapper
             Source = "DiscDB",
             Titles = mappedTitles,
             MatchedDiscIndex = discDbDisc.Index,
+            MediaFolder = mediaFolder,
         };
     }
 
@@ -133,7 +144,8 @@ public static class TitleMapper
         DiscDbTitle dbTitle,
         TitleMatch match,
         bool hasMultipleEditions,
-        string resolutionEdition)
+        string resolutionEdition,
+        NamingOptions naming)
     {
         var localTitle = match.Title;
         var edition = "";
@@ -150,7 +162,7 @@ public static class TitleMapper
             edition = resolutionEdition;
         }
 
-        var fileName = PlexNamer.GetOutputFileName(releaseData, dbTitle, localTitle.Index, edition);
+        var fileName = MediaNamer.GetTitleRelativePath(releaseData, dbTitle, localTitle.Index, edition, naming);
 
         return new MappedTitle
         {

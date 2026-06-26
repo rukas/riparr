@@ -37,6 +37,14 @@ public sealed class SettingsService(IOptionsMonitor<RipperOptions> options, IHos
             },
             Output = new OutputOptions { BasePath = c.Output.BasePath },
             DiscDb = new DiscDbOptions { ApiUrl = c.DiscDb.ApiUrl, ImageBaseUrl = c.DiscDb.ImageBaseUrl },
+            Naming = new NamingOptions
+            {
+                MovieFolderFormat = c.Naming.MovieFolderFormat,
+                MovieFileFormat = c.Naming.MovieFileFormat,
+                SeriesFolderFormat = c.Naming.SeriesFolderFormat,
+                SeasonFolderFormat = c.Naming.SeasonFolderFormat,
+                EpisodeFileFormat = c.Naming.EpisodeFileFormat,
+            },
             DataPath = c.DataPath, // not on the form, but round-trip it so saving doesn't reset it
         };
     }

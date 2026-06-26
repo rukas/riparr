@@ -12,6 +12,7 @@ public sealed class RipperOptions
     public MakeMkvOptions MakeMkv { get; set; } = new();
     public OutputOptions Output { get; set; } = new();
     public DiscDbOptions DiscDb { get; set; } = new();
+    public NamingOptions Naming { get; set; } = new();
 
     /// <summary>
     /// Folder for app state (the SQLite job-history DB, the settings overrides file). Relative paths

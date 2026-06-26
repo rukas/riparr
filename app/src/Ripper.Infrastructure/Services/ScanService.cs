@@ -37,7 +37,8 @@ public sealed class ScanService(
         //    here: we're scanning the one inserted disc, so HighestOnly would wrongly drop *this*
         //    disc's main feature when a higher-res copy exists on another disc of the release. That
         //    dedup belongs to the multi-disc queue (Phase 5), which sees the whole release at once.
-        var mapping = TitleMapper.GetDiscTitleMapping(discInfo, release, discIndex);
+        var mapping = TitleMapper.GetDiscTitleMapping(
+            discInfo, release, discIndex, namingOptions: options.CurrentValue.Naming);
         var mappedByIndex = mapping.Titles.ToDictionary(t => t.Index);
 
         // 6. Merge: one row per local title, carrying the resolved name where one matched.
@@ -51,6 +52,7 @@ public sealed class ScanService(
                 DisplaySize: lt.DisplaySize,
                 Size: lt.Size,
                 ResolvedName: m?.FileName,
+                DiscDbName: m?.DiscDbTitle?.Item?.Title ?? m?.DiscDbTitle?.Description,
                 ItemType: m?.DiscDbTitle?.ItemType,
                 MatchTier: m?.MatchTier,
                 IsMapped: isMapped,
@@ -67,6 +69,7 @@ public sealed class ScanService(
             CoverUrl: release?.ImageUrl,
             MatchedDiscIndex: mapping.MatchedDiscIndex,
             DiscCount: release?.Release?.Discs.Count ?? 0,
+            MediaFolder: mapping.MediaFolder,
             Titles: titles,
             Messages: discInfo.Errors,
             DiscInfo: discInfo,
