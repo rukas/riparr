@@ -16,9 +16,12 @@ if ! getent passwd riparr >/dev/null 2>&1; then
     useradd -o -u "$PUID" -g "$PGID" -M -d /app -s /usr/sbin/nologin riparr
 fi
 
-# Output volume owned by the runtime user so rips land with the right ownership on the share.
-mkdir -p /output
-chown "$PUID:$PGID" /output 2>/dev/null || true
+# Output volumes owned by the runtime user so rips land with the right ownership on the shares.
+# The movie/TV library roots are the folders Plex watches; /identify is the rip-to-identify staging.
+for vol in /movies /tv /identify; do
+    mkdir -p "$vol"
+    chown "$PUID:$PGID" "$vol" 2>/dev/null || true
+done
 
 # Give the runtime user read/write on any passed-through optical device(s).
 for dev in /dev/sr*; do

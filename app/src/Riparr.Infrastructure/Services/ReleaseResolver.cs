@@ -1,5 +1,6 @@
 using Riparr.Core.Abstractions;
 using Riparr.Core.Models;
+using Riparr.Core.Releases;
 
 namespace Riparr.Infrastructure.Services;
 
@@ -95,7 +96,12 @@ public sealed class ReleaseResolver(
         {
             Source = ReleaseSource.Amazon,
             ImageUrl = meta.ImageUrl,
-            MediaItem = new DiscDbMediaItem { Title = meta.Title, Year = meta.Year, Type = "Movie" },
+            MediaItem = new DiscDbMediaItem
+            {
+                Title = meta.Title,
+                Year = meta.Year,
+                Type = MediaTypeDetector.GuessFromTitle(meta.Title),
+            },
             Release = new DiscDbRelease
             {
                 FullTitle = releaseTitle,
@@ -115,7 +121,12 @@ public sealed class ReleaseResolver(
         return new ReleaseResult
         {
             Source = ReleaseSource.Label,
-            MediaItem = new DiscDbMediaItem { Title = discInfo.Name, Year = DateTime.Now.Year, Type = "Movie" },
+            MediaItem = new DiscDbMediaItem
+            {
+                Title = discInfo.Name,
+                Year = DateTime.Now.Year,
+                Type = MediaTypeDetector.GuessFromTitle(discInfo.Name),
+            },
             Release = new DiscDbRelease
             {
                 FullTitle = discInfo.Name + " (Label)",
@@ -131,6 +142,7 @@ public sealed class ReleaseResolver(
         return structure?.MediaType switch
         {
             DiscMediaType.BluRay => "Blu-ray",
+            DiscMediaType.UhdBluRay => "4K UHD",
             DiscMediaType.Dvd => "DVD",
             _ => "Unknown Format",
         };

@@ -6,6 +6,9 @@ public enum DiscMediaType
     Unknown,
     BluRay,
     Dvd,
+    /// <summary>4K UHD Blu-ray — same BDMV layout as <see cref="BluRay"/> but BDMV spec v3
+    /// (<c>index.bdmv</c> header "INDX0300"), which only exists for UHD.</summary>
+    UhdBluRay,
 }
 
 /// <summary>

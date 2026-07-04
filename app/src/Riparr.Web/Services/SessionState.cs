@@ -1,7 +1,10 @@
 using Microsoft.Extensions.Options;
 using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
+using Riparr.Core.Contribution;
 using Riparr.Core.Models;
+using Riparr.Core.Naming;
+using Riparr.Core.Releases;
 using Riparr.Core.Util;
 using Riparr.Infrastructure.Jobs;
 using Riparr.Infrastructure.Services;
@@ -9,52 +12,113 @@ using Riparr.Infrastructure.Services;
 namespace Riparr.Web.Services;
 
 /// <summary>
-/// Circuit-scoped state for the disc scan/rip flow. Because it's scoped (per Blazor circuit, not per
-/// component), an in-progress scan or rip survives navigating between pages (Scan ↔ Jobs) instead of
-/// being lost when a page component is disposed. Pages subscribe to <see cref="Changed"/> to re-render.
+/// Circuit-scoped state for the disc scan/rip/contribute flow. Scoped (per Blazor circuit, not per
+/// component) so an in-progress scan or rip survives navigating between pages. The flow forks on whether
+/// the disc matched TheDiscDB:
+/// <list type="bullet">
+/// <item><b>Track A (identified):</b> we know the disc list + names — a confident, rip-only flow with an
+/// authoritative disc count and a multi-disc checklist.</item>
+/// <item><b>Track B (unidentified):</b> exploratory — the largest title is default-kept, names are editable,
+/// contributing is offered after ripping, and multi-disc grouping is an explicit "part of a set" opt-in
+/// that shares one folder.</item>
+/// </list>
+/// Every scan persists a <see cref="Release"/> (the single system of record), so the "rip set" is durable
+/// across restart/reconnect and the disc metadata never needs to be written to disk.
 /// </summary>
 public sealed class SessionState : IDisposable
 {
-    public enum Phase { Idle, Scanning, Review, Error, Ripping }
+    public enum Phase { Idle, Scanning, Review, Error, Ripping, Contributing }
 
     private readonly ScanService _scanner;
     private readonly IRipJobQueue _queue;
     private readonly IRipJobStore _store;
+    private readonly IReleaseStore _releases;
+    private readonly IDiscDbContributionClient _contrib;
     private readonly IOptionsMonitor<RiparrOptions> _options;
     private Timer? _pollTimer;
+    private ReleaseDisc? _submittingDisc;
+    private bool _latestJobAttachAttempted;
 
-    public SessionState(ScanService scanner, IRipJobQueue queue, IRipJobStore store, IOptionsMonitor<RiparrOptions> options)
+    public SessionState(
+        ScanService scanner, IRipJobQueue queue, IRipJobStore store, IReleaseStore releases,
+        IDiscDbContributionClient contrib, IOptionsMonitor<RiparrOptions> options)
     {
         _scanner = scanner;
         _queue = queue;
         _store = store;
+        _releases = releases;
+        _contrib = contrib;
         _options = options;
     }
 
-    // Resolved fresh each enqueue so a Settings change to the output path applies without a restart.
-    private string OutputBase => Path.GetFullPath(_options.CurrentValue.Output.BasePath);
+    // Resolved fresh each enqueue so a Settings change to the output paths applies without a restart.
+    // Unmatched discs always rip in identify mode → the staging root; matched rips go straight into the
+    // movie/TV library root (the folders Plex watches).
+    private string ResolveOutputRoot(bool identifyMode) =>
+        Path.GetFullPath(identifyMode
+            ? _options.CurrentValue.Output.IdentifyPath
+            : CurrentRelease?.IsSeries == true
+                ? _options.CurrentValue.Output.SeriesPath
+                : _options.CurrentValue.Output.MoviesPath);
 
     public Phase Current { get; private set; } = Phase.Idle;
     public int DriveIndex { get; set; }
     public string Upc { get; set; } = "";
     public ScanResult? Result { get; private set; }
     public string? Error { get; private set; }
+
+    /// <summary>The persistent release the current scan belongs to (the multi-disc "set"), and the disc just scanned.</summary>
+    public Release? CurrentRelease { get; private set; }
+    public ReleaseDisc? CurrentDisc { get; private set; }
+
     public Dictionary<int, bool> Keep { get; } = [];
 
-    /// <summary>Per-title editable destination path (relative to the media folder), seeded from the
-    /// naming template and overridable in the Review grid before ripping.</summary>
+    /// <summary>Per-title editable name: the destination (Track A) or the title name (Track B), seeded from
+    /// the naming template / local title.</summary>
     public Dictionary<int, string> NameOverride { get; } = [];
 
+    /// <summary>Track B: the user asserts this disc is part of a multi-disc set (shared, named folder).</summary>
+    public bool PartOfSet { get; set; }
+    public string SetFolderName { get; set; } = "";
+
+    /// <summary>Track B: user-confirmable disc format ("Blu-ray" / "4K UHD" / "DVD"), seeded from the
+    /// structure-detected value — the physical probe can't tell BD from UHD, so let the user correct it.</summary>
+    public string DiscFormat { get; set; } = "";
+
     public RipJob? CurrentJob { get; private set; }
+
+    // Contribute-to-TheDiscDB hand-off state (see ContributionPanel). Sourced from the Release.
+    public ContributionPlan? Contribution { get; private set; }
+    public string LogsUrlInput { get; set; } = "";
+    public bool ContributionBusy { get; private set; }
+    public bool ContributionUploaded { get; private set; }
+    public string? ContributionError { get; private set; }
+
+    public int ContributionDiscNumber => _submittingDisc?.DiscNumber ?? 1;
+    public int ContributionTotalDiscs => CurrentRelease?.DiscCount ?? 1;
+
+    /// <summary>True while sitting on the scan form mid-way through a multi-disc set (carry-over context).</summary>
+    public bool ContinuingSet => Current == Phase.Idle && Result is null && CurrentRelease is { Discs.Count: > 0 };
 
     public event Action? Changed;
 
     private void Notify() => Changed?.Invoke();
 
+    // ---- Scan ---------------------------------------------------------------------------------------
+
     /// <summary>Kick off a scan (fire-and-forget) so it isn't tied to the calling component's lifetime.</summary>
     public void BeginScan()
     {
         if (Current == Phase.Scanning) return;
+        // A UPC is required — Riparr is built around TheDiscDB. The scan form disables the button until a
+        // valid barcode is entered; guard here too so a scan can never start without one.
+        if (string.IsNullOrWhiteSpace(Upc))
+        {
+            Error = "A UPC is required to scan.";
+            Current = Phase.Error;
+            Notify();
+            return;
+        }
         Current = Phase.Scanning;
         Error = null;
         Result = null;
@@ -68,13 +132,8 @@ public sealed class SessionState : IDisposable
         {
             var result = await _scanner.ScanAsync(driveIndex, upc);
             Result = result;
-            Keep.Clear();
-            NameOverride.Clear();
-            foreach (var t in result.Titles)
-            {
-                Keep[t.LocalIndex] = t.SuggestedKeep;
-                NameOverride[t.LocalIndex] = t.ResolvedName ?? $"Title_{t.LocalIndex:00}";
-            }
+            await ResolveReleaseForScanAsync(result);
+            SeedReviewState(result);
             Current = Phase.Review;
         }
         catch (Exception ex)
@@ -85,28 +144,309 @@ public sealed class SessionState : IDisposable
         Notify();
     }
 
+    /// <summary>Find (or create) the <see cref="Release"/> this disc belongs to, add/update the disc keyed by
+    /// content hash, assign its disc number, and persist. Replaces the old in-memory-only session counters.</summary>
+    private async Task ResolveReleaseForScanAsync(ScanResult scan)
+    {
+        var hash = scan.DiscInfo.ContentHash;
+
+        // The carried release is only a hint — accept it only when the scan is consistent (re-scan of a
+        // known disc, both unidentified, or matching identity); otherwise fork to a lookup. Then a
+        // persisted release by UPC/ASIN (matched sets, reconnect); then by this disc's content hash.
+        var release = CurrentRelease is { } carried && ReleaseScanMerger.CanAccept(carried, scan) ? carried : null;
+        if (release is null && scan.Identified)
+            release = await _releases.FindByReleaseAsync(scan.Upc, scan.Asin);
+        release ??= await _releases.FindByContentHashAsync(hash);
+
+        if (release is null)
+        {
+            // Brand-new release: create + persist.
+            var fresh = new Release();
+            CurrentDisc = ReleaseScanMerger.Merge(fresh, scan);
+            fresh.RecomputeStatus();
+            await _releases.UpsertAsync(fresh);
+            CurrentRelease = fresh;
+            return;
+        }
+
+        // Existing release: apply the merge atomically onto the freshest copy so a concurrent worker
+        // write (rip results) is never clobbered by this scan's whole-row overwrite.
+        ReleaseDisc? affected = null;
+        var updated = await _releases.UpdateAsync(release.Id, r => affected = ReleaseScanMerger.Merge(r, scan));
+        if (updated is null)
+        {
+            // Not persisted yet (shouldn't normally happen) — create it.
+            affected = ReleaseScanMerger.Merge(release, scan);
+            release.RecomputeStatus();
+            await _releases.UpsertAsync(release);
+            updated = release;
+        }
+
+        CurrentRelease = updated;
+        CurrentDisc = affected ?? updated.FindDisc(hash);
+    }
+
+    // Seed the per-title Review UI state. Track A defaults to the DiscDB-mapped titles; Track B
+    // default-selects the largest title (probable main feature) so the rip button isn't disabled at 0.
+    private void SeedReviewState(ScanResult result)
+    {
+        Keep.Clear();
+        NameOverride.Clear();
+
+        PartOfSet = CurrentRelease is { Identified: false } r && r.Discs.Count > 1;
+        SetFolderName = CurrentRelease?.MediaFolder ?? result.MediaFolder;
+        DiscFormat = CurrentDisc?.Format ?? result.DiscFormat ?? "";
+
+        var largestIndex = result.Identified || result.Titles.Count == 0
+            ? -1
+            : result.Titles.MaxBy(t => t.Size)!.LocalIndex;
+        var localNames = result.DiscInfo.Titles.ToDictionary(lt => lt.Index, lt => lt.Name);
+
+        foreach (var t in result.Titles)
+        {
+            Keep[t.LocalIndex] = result.Identified ? t.SuggestedKeep : t.LocalIndex == largestIndex;
+            // Track A seeds the destination from the naming template; Track B seeds an editable name from
+            // the local title so the user can rename before ripping.
+            NameOverride[t.LocalIndex] = t.ResolvedName
+                ?? (localNames.GetValueOrDefault(t.LocalIndex) is { Length: > 0 } ln ? ln : $"Title_{t.LocalIndex:00}");
+        }
+    }
+
+    // ---- Rip ----------------------------------------------------------------------------------------
+
     public Task RipSelectedAsync() =>
         Result is null
             ? Task.CompletedTask
-            : EnqueueAsync(Result.Titles.Where(t => Keep.GetValueOrDefault(t.LocalIndex)).Select(t => t.LocalIndex));
+            : EnqueueAsync(KeptIndices());
 
     public Task RetryFailedAsync() =>
         CurrentJob is null
             ? Task.CompletedTask
             : EnqueueAsync(CurrentJob.Titles.Where(t => t.Status == RipJobStatus.Failed).Select(t => t.TitleIndex));
 
+    private List<int> KeptIndices() =>
+        Result is null ? [] : [.. Result.Titles.Where(t => Keep.GetValueOrDefault(t.LocalIndex)).Select(t => t.LocalIndex)];
+
     private async Task EnqueueAsync(IEnumerable<int> titleIndices)
     {
-        if (Result is null) return;
-        CurrentJob = RipJobFactory.Create(Result, DriveIndex, titleIndices, OutputBase, NameOverride);
+        if (Result is null || CurrentRelease is null || CurrentDisc is null) return;
+        var indices = titleIndices.ToList();
+        var discHash = CurrentDisc.ContentHash;
+
+        // Unmatched (Track B) always rips in identify mode: title-number filenames in staging, named
+        // later on /contributions and moved into the library via Promote. A retry naturally re-derives
+        // the same mode, so an identify rip can never retry into the real library.
+        var identifyMode = !CurrentRelease.Identified;
+
+        // Library roots must already exist — never auto-create them (a typo'd Settings path would
+        // silently build a library Plex never sees). The identify staging root is temp and auto-creates.
+        var outputRoot = ResolveOutputRoot(identifyMode);
+        if (!identifyMode && !Directory.Exists(outputRoot))
+        {
+            Error = $"{(CurrentRelease.IsSeries ? "TV" : "Movie")} library folder not found: {outputRoot} — " +
+                    "create it or fix the path in Settings.";
+            Notify();
+            return;
+        }
+        Error = null;
+
+        // Track B "part of a set": share one sanitized, user-named folder across every disc of the set.
+        // Sanitize as a single path segment (no separators, no '..') before it reaches Directory.CreateDirectory.
+        string? mediaFolderOverride = null;
+        if (!CurrentRelease.Identified && PartOfSet && !string.IsNullOrWhiteSpace(SetFolderName))
+        {
+            var folder = FileNameSanitizer.SanitizePathSegment(SetFolderName.Trim());
+            if (!string.IsNullOrWhiteSpace(folder)) mediaFolderOverride = folder;
+        }
+
+        // Sync the review-state edits (+ any set-folder change) onto the freshest copy atomically.
+        var updated = await _releases.UpdateAsync(CurrentRelease.Id, r =>
+        {
+            if (mediaFolderOverride is not null) r.MediaFolder = mediaFolderOverride;
+            if (r.FindDisc(discHash) is { } disc)
+            {
+                SyncReviewStateToDisc(disc);
+                // Track B: the Review screen's format select is authoritative (detection can't tell BD
+                // from UHD). The slug is left alone — it's user-owned, and blank derives a default.
+                if (!r.Identified && !string.IsNullOrWhiteSpace(DiscFormat))
+                {
+                    disc.Format = DiscFormat;
+                }
+            }
+        });
+        if (updated is not null)
+        {
+            CurrentRelease = updated;
+            CurrentDisc = updated.FindDisc(discHash) ?? CurrentDisc;
+        }
+
+        var ctx = new RipJobContext(
+            ReleaseId: CurrentRelease.Id,
+            ReleaseKey: CurrentRelease.MediaFolder,
+            ReleaseTitle: CurrentRelease.DisplayName,
+            DiscNumber: CurrentDisc.DiscNumber,
+            DiscCount: CurrentRelease.DiscCount,
+            Identified: CurrentRelease.Identified,
+            MediaFolderOverride: mediaFolderOverride,
+            IdentifyMode: identifyMode);
+
+        CurrentJob = RipJobFactory.Create(Result, DriveIndex, indices, outputRoot, NameOverride, ctx);
         _store.Add(CurrentJob);
         await _queue.EnqueueAsync(CurrentJob);
+
         Current = Phase.Ripping;
         StartPolling();
         Notify();
     }
 
+    // Push the user's keep/name edits onto the given disc (the contribution scope + rip destinations).
+    // Note: the edited name feeds OutputFileName only — DiscDbName stays null until the user names titles
+    // on the Contributions tab (so a freshly ripped release reads "Needs naming", not "Ready to submit").
+    private void SyncReviewStateToDisc(ReleaseDisc disc)
+    {
+        foreach (var rt in disc.Titles)
+        {
+            rt.Included = Keep.GetValueOrDefault(rt.Index);
+            var name = NameOverride.GetValueOrDefault(rt.Index);
+            if (!string.IsNullOrWhiteSpace(name)) rt.OutputFileName = name;
+        }
+    }
+
     public void CancelJob() => CurrentJob?.Cancellation.Cancel();
+
+    // ---- Contribute to TheDiscDB --------------------------------------------------------------------
+
+    /// <summary>Open a persisted release's disc for the hand-off panel (from the Contributions page).</summary>
+    public async Task OpenContributionAsync(Guid releaseId, string discContentHash)
+    {
+        var release = await _releases.GetAsync(releaseId);
+        var disc = release?.FindDisc(discContentHash);
+        if (release is null || disc is null) return;
+        EnterContribution(release, disc);
+    }
+
+    // Build the hand-off plan for a release disc and switch into the Contributing phase.
+    private void EnterContribution(Release release, ReleaseDisc disc)
+    {
+        CurrentRelease = release;
+        CurrentDisc = disc;
+        _submittingDisc = disc;
+        Contribution = ContributionPlanBuilder.BuildFromRelease(release, disc, _options.CurrentValue.Contribution.BaseUrl);
+        LogsUrlInput = "";
+        ContributionUploaded = disc.ContributeSubmitted;
+        ContributionError = null;
+        Current = Phase.Contributing;
+        Notify();
+    }
+
+    /// <summary>Open the contribution for a release's first un-submitted disc (from the Rips page).</summary>
+    public async Task ContributeFromReleaseAsync(Guid releaseId)
+    {
+        var release = await _releases.GetAsync(releaseId);
+        if (release is null || release.Discs.Count == 0) return;
+        var disc = release.Discs.FirstOrDefault(d => !d.ContributeSubmitted) ?? release.Discs[0];
+        await OpenContributionAsync(releaseId, disc.ContentHash);
+    }
+
+    /// <summary>Upload the cached raw MakeMKV log to the disc the user created on TheDiscDB (no disc needed).</summary>
+    public async Task UploadContributionLogsAsync()
+    {
+        if (Contribution is null || ContributionBusy || _submittingDisc is null) return;
+        if (!ContributionLogTarget.TryParse(LogsUrlInput, out var target))
+        {
+            ContributionError = "Couldn't read that. Paste the logs URL from the disc's upload page on TheDiscDB " +
+                "(it ends in /logs), or the contribution and disc ids separated by a space.";
+            Notify();
+            return;
+        }
+
+        ContributionBusy = true;
+        ContributionError = null;
+        Notify();
+
+        var uploadResult = await _contrib.UploadLogsAsync(target, _submittingDisc.RawLog);
+
+        ContributionBusy = false;
+        ContributionUploaded = uploadResult.Success;
+        ContributionError = uploadResult.Success ? null : uploadResult.Error ?? "Upload failed.";
+
+        if (uploadResult.Success && CurrentRelease is not null)
+        {
+            var hash = _submittingDisc.ContentHash;
+            var updated = await _releases.UpdateAsync(CurrentRelease.Id, r =>
+            {
+                if (r.FindDisc(hash) is { } d) d.ContributeSubmitted = true;
+            });
+            if (updated is not null)
+            {
+                CurrentRelease = updated;
+                CurrentDisc = updated.FindDisc(hash) ?? CurrentDisc;
+                _submittingDisc = updated.FindDisc(hash) ?? _submittingDisc;
+            }
+            else
+            {
+                _submittingDisc.ContributeSubmitted = true;
+            }
+        }
+        Notify();
+    }
+
+    /// <summary>Return from the contribution hand-off to the title review.</summary>
+    public void BackToReview()
+    {
+        if (Result is null) { Reset(); return; }
+        Contribution = null;
+        Current = Phase.Review;
+        Notify();
+    }
+
+    /// <summary>Continue the same contribution with another disc: re-scan into the same release.</summary>
+    public void AddAnotherDiscToContribution()
+    {
+        Contribution = null;
+        ContributionUploaded = false;
+        ContributionError = null;
+        LogsUrlInput = "";
+        ScanNextDisc();
+    }
+
+    /// <summary>Prepare to add a disc to an existing release from the Contributions page: carry the release
+    /// context and drop to the scan form. The next scan appends the new disc.</summary>
+    public void PrepareAddDiscToSet(Release release)
+    {
+        Reset();
+        CurrentRelease = release;
+        Upc = release.Upc ?? "";
+        PartOfSet = !release.Identified;
+        SetFolderName = release.MediaFolder;
+        Notify();
+    }
+
+    // ---- Navigation ---------------------------------------------------------------------------------
+
+    /// <summary>Continue a multi-disc set: keep the release context (so the next scan appends to it and, for
+    /// matched sets, reuses the cached resolved release) and return to the scan form.</summary>
+    public void ScanNextDisc()
+    {
+        StopPolling();
+        CurrentJob = null;
+        Contribution = null;
+        Result = null;
+        // CurrentRelease intentionally preserved — the next scan appends the next disc.
+        Current = Phase.Idle;
+        Notify();
+    }
+
+    /// <summary>Start fresh for an unrelated disc: clear the UPC and the active release/set.</summary>
+    public void ScanAnother()
+    {
+        Upc = "";
+        Reset();
+    }
+
+    /// <summary>Finish scanning/ripping this release. The release is already persisted, so this just clears
+    /// the session — naming + contributing happen later from the Contributions tab.</summary>
+    public void FinishScanning() => Reset();
 
     public void Reset()
     {
@@ -114,45 +454,43 @@ public sealed class SessionState : IDisposable
         Result = null;
         Error = null;
         CurrentJob = null;
+        CurrentRelease = null;
+        CurrentDisc = null;
+        _submittingDisc = null;
+        Contribution = null;
+        ContributionUploaded = false;
+        ContributionError = null;
+        LogsUrlInput = "";
+        PartOfSet = false;
+        SetFolderName = "";
+        DiscFormat = "";
+        Keep.Clear();
+        NameOverride.Clear();
         Current = Phase.Idle;
         Notify();
     }
 
-    /// <summary>Continue a multi-disc release: keep the UPC (so the singleton release cache is reused with
-    /// no re-lookup) and immediately re-scan the freshly inserted disc — no return trip through the form.</summary>
-    public void ScanNextDisc()
-    {
-        StopPolling();
-        CurrentJob = null;
-        BeginScan(); // clears Result/Error, enters Scanning, re-scans with the retained Upc
-    }
-
-    /// <summary>Start fresh for an unrelated disc: clear the UPC so the user is prompted for the new barcode.</summary>
-    public void ScanAnother()
-    {
-        Upc = "";
-        Reset();
-    }
-
-    // How long after a rip finishes we still re-surface its done screen on a fresh circuit.
     private static readonly TimeSpan RecentJobWindow = TimeSpan.FromMinutes(15);
 
     /// <summary>
-    /// Blazor circuits (and this scoped state) are torn down on disconnect, but rips run in an app-wide
-    /// background worker and land in the singleton job store. After a reconnect during a long rip the page
-    /// would otherwise drop to the blank scan form. Re-attach to the newest job that's still running — or,
-    /// for a multi-disc set, just finished — so progress and the "Scan next disc" prompt come back.
+    /// After a reconnect during a long rip the circuit is fresh (Idle) even though the background worker
+    /// kept ripping into the singleton job store. Re-attach to the newest job that's still running — or, for
+    /// a multi-disc set, just finished — and reload its release so progress + the checklist come back.
     /// </summary>
     public void TryAttachLatestJob()
     {
+        // Only attempt once per circuit: this is a reconnect recovery, not something to re-run on every
+        // navigation to the Scan tab. Otherwise finishing a rip and clicking "Scan" would keep snapping
+        // back to the just-completed job (within the recent-job window) instead of a fresh scan form.
+        if (_latestJobAttachAttempted) return;
+        _latestJobAttachAttempted = true;
+
         if (Current != Phase.Idle || CurrentJob is not null) return;
 
         var latest = _store.GetAll().FirstOrDefault();
         if (latest is null) return;
 
         var active = latest.Status is RipJobStatus.Queued or RipJobStatus.Running;
-        // Only resurface a *finished* job for multi-disc sets (where there's a next disc to prompt for);
-        // a finished single-disc rip should just leave the user on a clean scan form.
         var recentMultiDisc = !active
             && latest.DiscCount > 1
             && latest.CompletedAt is { } done
@@ -161,13 +499,23 @@ public sealed class SessionState : IDisposable
         if (!active && !recentMultiDisc) return;
 
         CurrentJob = latest;
-        Result = null; // the resolved-release context is gone after a reconnect; the job carries what the view needs
+        Result = null;
+        if (latest.ReleaseId is Guid rid) _ = ReloadReleaseAsync(rid);
         Current = Phase.Ripping;
         if (active) StartPolling();
         Notify();
     }
 
-    // Poll the job (whose Progress the worker mutates) and notify subscribers until it's terminal.
+    private async Task ReloadReleaseAsync(Guid id)
+    {
+        var release = await _releases.GetAsync(id);
+        if (release is null) return;
+        var hash = CurrentDisc?.ContentHash ?? CurrentJob?.DiscInfo?.ContentHash;
+        CurrentRelease = release;
+        CurrentDisc = hash is not null ? release.FindDisc(hash) ?? CurrentDisc : CurrentDisc;
+        Notify();
+    }
+
     private void StartPolling()
     {
         StopPolling();
@@ -175,7 +523,12 @@ public sealed class SessionState : IDisposable
         {
             Notify();
             if (CurrentJob is null || CurrentJob.Status is not (RipJobStatus.Queued or RipJobStatus.Running))
+            {
                 StopPolling();
+                // The worker writes rip results back onto the Release; reload it so the done/checklist view
+                // (and the identify file paths for naming) reflect what was ripped.
+                if (CurrentJob?.ReleaseId is Guid rid) _ = ReloadReleaseAsync(rid);
+            }
         }, null, 500, 500);
     }
 

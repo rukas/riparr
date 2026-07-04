@@ -3,10 +3,9 @@ using System.Text.RegularExpressions;
 namespace Riparr.Core.Naming;
 
 /// <summary>
-/// Strips characters that are illegal in filenames. Ports the two sanitization idioms used across
+/// Strips characters that are illegal in filenames. Ports the sanitization idioms used across
 /// <c>Get-OutputFileName</c> / <c>New-MappedTitle</c> (Rip-Disc.ps1): names replace illegal chars
-/// with a space and collapse whitespace runs; edition tags replace illegal chars and every
-/// whitespace char with an underscore.
+/// with a space and collapse whitespace runs.
 /// </summary>
 public static partial class FileNameSanitizer
 {
@@ -14,9 +13,12 @@ public static partial class FileNameSanitizer
     public static string SanitizeName(string? name) =>
         CollapseWhitespace().Replace(IllegalChars().Replace(name ?? "", " "), " ");
 
-    /// <summary><c>[\\/:*?"&lt;&gt;|]</c> → underscore, then every single whitespace char → underscore.</summary>
+    /// <summary>Illegal chars <em>and braces</em> → underscore, whitespace runs collapsed to one
+    /// space. The text sits inside a Plex <c>{edition-X}</c> tag, which keeps spaces
+    /// ("Director's Cut") and must not contain nested braces. (The old all-underscore form belonged
+    /// to the pre-template underscore naming scheme.)</summary>
     public static string SanitizeEdition(string? edition) =>
-        SingleWhitespace().Replace(IllegalChars().Replace(edition ?? "", "_"), "_");
+        CollapseWhitespace().Replace(EditionIllegalChars().Replace(edition ?? "", "_"), " ").Trim();
 
     /// <summary>
     /// <c>[\\/:*?"&lt;&gt;|]</c> → underscore, keeping spaces. Used for output path segments
@@ -28,9 +30,9 @@ public static partial class FileNameSanitizer
     [GeneratedRegex(@"[\\/:*?""<>|]")]
     private static partial Regex IllegalChars();
 
+    [GeneratedRegex(@"[\\/:*?""<>|{}]")]
+    private static partial Regex EditionIllegalChars();
+
     [GeneratedRegex(@"\s+")]
     private static partial Regex CollapseWhitespace();
-
-    [GeneratedRegex(@"\s")]
-    private static partial Regex SingleWhitespace();
 }

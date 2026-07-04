@@ -22,7 +22,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/rukas/riparr/issues</Support>
   <Project>https://github.com/rukas/riparr</Project>
-  <Overview>Insert a disc, scan it, see titles with proper names resolved from TheDiscDB, tick the ones to keep, and rip with live progress. Blazor Server UI with MakeMKV baked in. Pass an optical drive through with --device=/dev/sr0 and map /output to a share.</Overview>
+  <Overview>Insert a disc, scan it, see titles with proper names resolved from TheDiscDB, tick the ones to keep, and rip with live progress. Blazor Server UI with MakeMKV baked in. Pass an optical drive through with --device=/dev/sr0 and map /movies + /tv to the library folders Plex watches (plus /identify for staging unidentified rips).</Overview>
   <Category>MediaApp:Video Tools:</Category>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/rukas/riparr/main/app/unraid/riparr.xml</TemplateURL>
@@ -35,7 +35,9 @@
   <DonateLink/>
   <Requires>An optical drive (Blu-ray/DVD) passed through with --device=/dev/sr0.</Requires>
   <Config Name="WebUI Port" Target="8080" Default="8080" Mode="tcp" Description="Web UI port" Type="Port" Display="always" Required="true" Mask="false">8080</Config>
-  <Config Name="Output" Target="/output" Default="/mnt/user/Media" Mode="rw" Description="Where ripped files are written" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/Media</Config>
+  <Config Name="Movie library" Target="/movies" Default="/mnt/user/Media/Movies" Mode="rw" Description="The movie library folder Plex/Jellyfin watches — matched movie rips + promoted rips land here" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/Media/Movies</Config>
+  <Config Name="TV library" Target="/tv" Default="/mnt/user/Media/TV" Mode="rw" Description="The TV library folder Plex/Jellyfin watches — matched series rips + promoted rips land here" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/Media/TV</Config>
+  <Config Name="Identify staging" Target="/identify" Default="/mnt/user/appdata/riparr/identify" Mode="rw" Description="Temp staging where unidentified discs are ripped for watching/naming before being promoted into the library" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/riparr/identify</Config>
   <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="User ID for file ownership (Unraid default 99 = nobody)" Type="Variable" Display="always" Required="true" Mask="false">99</Config>
   <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Group ID for file ownership (Unraid default 100 = users)" Type="Variable" Display="always" Required="true" Mask="false">100</Config>
   <Config Name="UMASK" Target="UMASK" Default="022" Mode="" Description="Umask for created files" Type="Variable" Display="advanced" Required="false" Mask="false">022</Config>

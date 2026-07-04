@@ -1,0 +1,158 @@
+using Riparr.Core.Contribution;
+using Riparr.Core.Models;
+
+namespace Riparr.Core.Releases;
+
+/// <summary>
+/// Pure scan→release merge logic: decides whether a scan belongs to a carried release, folds the scan's
+/// identity onto the release, and adds/updates the disc (keyed by content hash) with its titles — preserving
+/// the user's saved contribution naming and prior rip outcomes across a re-scan. Extracted out of
+/// <c>SessionState</c> so the merge rules are unit-testable (SessionState keeps only the lookup/persist
+/// orchestration). Pure + deterministic.
+/// </summary>
+public static class ReleaseScanMerger
+{
+    /// <summary>
+    /// Whether a carried release can accept this scan as the same set (else the caller should fork to a
+    /// lookup by identity / content hash / a new release). The carried release is only a <em>hint</em>:
+    /// accept a re-scan of a known disc; accept when both scan and release are unidentified (an explicit
+    /// "add another disc" assertion); accept a matched scan whose UPC/ASIN matches the release; otherwise
+    /// reject, so scanning an unrelated disc mid-set doesn't get appended to the wrong release.
+    /// </summary>
+    public static bool CanAccept(Release release, ScanResult scan)
+    {
+        if (release.FindDisc(scan.DiscInfo.ContentHash) is not null) return true;
+        if (!scan.Identified && !release.Identified) return true;
+        if (scan.Identified && IdentityMatches(release, scan)) return true;
+        return false;
+    }
+
+    private static bool IdentityMatches(Release release, ScanResult scan) =>
+        (!string.IsNullOrWhiteSpace(scan.Upc) && string.Equals(release.Upc, scan.Upc, StringComparison.OrdinalIgnoreCase))
+        || (!string.IsNullOrWhiteSpace(scan.Asin) && string.Equals(release.Asin, scan.Asin, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Apply a scan onto the release: fold in identity, add/update the disc keyed by content hash,
+    /// assign its 1-based disc number, and (re)build its titles. Returns the affected disc.</summary>
+    public static ReleaseDisc Merge(Release release, ScanResult scan)
+    {
+        ApplyScanIdentity(release, scan);
+
+        var hash = scan.DiscInfo.ContentHash;
+        var disc = release.FindDisc(hash);
+
+        // Prefer the content-hash-matched catalogue slot; for an existing disc keep its current number
+        // (a re-scan must not renumber a Track B disc to max+1); else let the planner pick.
+        var preferredSlot = scan.MatchedDiscIndex is int mi ? mi + 1 : disc?.DiscNumber;
+        var usedSlots = release.Discs.Where(d => d != disc).Select(d => d.DiscNumber);
+        var discNumber = RipSetPlanner.AssignDiscNumber(preferredSlot, scan.Identified ? scan.DiscCount : null, usedSlots);
+
+        var existing = disc is not null;
+        if (disc is null)
+        {
+            disc = new ReleaseDisc();
+            release.Discs.Add(disc);
+        }
+        PopulateDisc(disc, scan, discNumber, existing);
+        return disc;
+    }
+
+    // Fold release-level identity from the scan. An identified (DiscDB-matched) scan is authoritative:
+    // non-null scan values overwrite, so a matched re-scan can correct identity that an earlier unmatched
+    // scan seeded. An unidentified scan is first-write-wins (??=) so a later label-only disc of a set
+    // doesn't wipe disc 1's resolved title. MediaFolder is set only when empty in both cases (a Track B
+    // "part of a set" folder is user-owned and must not be clobbered).
+    private static void ApplyScanIdentity(Release release, ScanResult scan)
+    {
+        release.Identified |= scan.Identified;
+        if (scan.Identified)
+        {
+            if (scan.DiscCount > 0) release.CatalogDiscCount = scan.DiscCount;
+            release.MediaTitle = scan.MediaTitle ?? release.MediaTitle;
+            release.Year = scan.Year ?? release.Year;
+            release.Upc = scan.Upc ?? release.Upc;
+            release.Asin = scan.Asin ?? release.Asin;
+            release.RegionCode = scan.RegionCode ?? release.RegionCode;
+            release.Locale = scan.Locale ?? release.Locale;
+            release.ReleaseTitle = (scan.ReleaseTitle ?? scan.ReleaseFullTitle) ?? release.ReleaseTitle;
+            release.ReleaseSlug = scan.ReleaseSlug ?? release.ReleaseSlug;
+            release.ReleaseDate = scan.ReleaseDate ?? release.ReleaseDate;
+            release.CoverUrl = scan.CoverUrl ?? release.CoverUrl;
+            release.Source = scan.Source ?? release.Source;
+            release.MediaType = scan.MediaType ?? release.MediaType;
+        }
+        else
+        {
+            release.MediaTitle ??= scan.MediaTitle;
+            release.Year ??= scan.Year;
+            release.Upc ??= scan.Upc;
+            release.Asin ??= scan.Asin;
+            release.RegionCode ??= scan.RegionCode;
+            release.Locale ??= scan.Locale;
+            release.ReleaseTitle ??= scan.ReleaseTitle ?? scan.ReleaseFullTitle;
+            release.ReleaseSlug ??= scan.ReleaseSlug;
+            release.ReleaseDate ??= scan.ReleaseDate;
+            release.CoverUrl ??= scan.CoverUrl;
+            release.Source ??= scan.Source;
+            release.MediaType ??= scan.MediaType;
+        }
+        if (string.IsNullOrEmpty(release.MediaFolder)) release.MediaFolder = scan.MediaFolder;
+    }
+
+    // (Re)build a disc's structure + titles from the scan. Rip-outcome fields (RipStatus/Error/OutputPath)
+    // are always preserved. For an unidentified re-scan the user's saved contribution fields (name/type/
+    // season/episode/included/output filename) also win over the fresh scan defaults, so a re-scan can't
+    // wipe naming the user did on /contributions. For an identified scan DiscDB is authoritative for those.
+    private static void PopulateDisc(ReleaseDisc disc, ScanResult scan, int discNumber, bool existing)
+    {
+        var info = scan.DiscInfo;
+        var local = info.Titles.ToDictionary(lt => lt.Index);
+        var prior = disc.Titles.ToDictionary(t => t.Index);
+
+        disc.DiscNumber = discNumber;
+        disc.DiscName = !string.IsNullOrWhiteSpace(info.Name) ? info.Name : $"Disc {discNumber}";
+        // A detected format (DiscDB's, or the physical structure incl. the index.bdmv UHD probe) is
+        // definitive for DVD / Blu-ray / 4K UHD, so it always wins — including over a stale guess an
+        // older scan stored. Only when the scan couldn't detect one does a re-scan preserve the saved
+        // value (which may carry a user correction made for exactly such an undetectable disc); a first
+        // scan falls back to the source-file heuristic.
+        if (scan.DiscFormat is { Length: > 0 } detected)
+            disc.Format = detected;
+        else if (!existing)
+            disc.Format = ContributionPlanBuilder.GuessFormat(info);
+        // Slug is DiscDB's (authoritative on a matched scan) or user-entered; blank means "derive the
+        // convention default at contribution time". Old bare-format auto-slugs count as blank so they
+        // pick up the new defaults instead of masquerading as user input.
+        if (scan.Identified && scan.DiscSlug is { Length: > 0 } discSlug)
+            disc.Slug = discSlug;
+        else if (ContributionPlanBuilder.IsLegacyAutoSlug(disc.Slug))
+            disc.Slug = "";
+        disc.ContentHash = info.ContentHash;
+        disc.RawLog = scan.RawMakeMkvOutput;
+        disc.DiscInfo = info;
+        disc.Titles = scan.Titles.Select(st =>
+        {
+            prior.TryGetValue(st.LocalIndex, out var old);
+            local.TryGetValue(st.LocalIndex, out var lt);
+            var keepPrior = old is not null && !scan.Identified;
+            return new ReleaseTitle
+            {
+                Index = st.LocalIndex,
+                Duration = st.Duration,
+                DisplaySize = st.DisplaySize,
+                Size = st.Size,
+                Chapters = lt?.Chapters ?? 0,
+                SourceFile = st.SourceFile,
+                SegmentMap = lt?.SegmentMap ?? "",
+                Included = keepPrior ? old!.Included : st.SuggestedKeep,
+                OutputFileName = keepPrior ? old!.OutputFileName ?? st.ResolvedName : st.ResolvedName,
+                DiscDbName = keepPrior ? old!.DiscDbName : st.DiscDbName,
+                Type = keepPrior ? old!.Type : st.ItemType ?? "Extra",
+                Season = keepPrior ? old!.Season : st.Season,
+                Episode = keepPrior ? old!.Episode : st.Episode,
+                RipStatus = old?.RipStatus ?? RipJobStatus.Queued,
+                Error = old?.Error,
+                OutputPath = old?.OutputPath,
+            };
+        }).ToList();
+    }
+}

@@ -1,0 +1,313 @@
+@page "/docs"
+
+@* Static content — no interactivity needed, so no @rendermode. *@
+
+<PageTitle>Riparr — Docs</PageTitle>
+
+<h1>How to use Riparr</h1>
+<p class="text-muted" style="max-width: 48rem;">
+    Riparr rips your Blu-ray, 4K UHD, and DVD discs to <code>.mkv</code> files named the way
+    Plex and Jellyfin expect. It identifies discs against <a href="https://thediscdb.com" target="_blank" rel="noopener">TheDiscDB</a>
+    so titles, extras, and multi-disc sets are recognised automatically — and lets you name and
+    contribute the ones that aren't there yet.
+</p>
+
+@* ---------------- Table of contents ---------------- *@
+<div class="card mb-4" style="max-width: 48rem;">
+    <div class="card-body py-2">
+        <div class="fw-semibold mb-1">On this page</div>
+        <ol class="mb-0 small">
+            <li><a href="docs#overview">Overview &amp; concepts</a></li>
+            <li><a href="docs#requirements">Requirements &amp; host health</a></li>
+            <li><a href="docs#scan">1. Scan a disc</a></li>
+            <li><a href="docs#review">2. Review &amp; rip</a></li>
+            <li><a href="docs#multidisc">3. Multi-disc sets</a></li>
+            <li><a href="docs#contributions">4. Name, promote &amp; contribute</a></li>
+            <li><a href="docs#play">5. Play rips in VLC</a></li>
+            <li><a href="docs#rips">The Rips page</a></li>
+            <li><a href="docs#settings">Settings reference</a></li>
+            <li><a href="docs#deploy">Deployment (Docker / Unraid)</a></li>
+            <li><a href="docs#troubleshooting">Troubleshooting</a></li>
+        </ol>
+    </div>
+</div>
+
+@* ---------------- Overview ---------------- *@
+<section class="mb-5" style="max-width: 48rem;">
+    <h2 id="overview" class="h3 border-bottom pb-1">Overview &amp; concepts</h2>
+
+    <p>Every disc you insert follows one of two paths, decided by whether Riparr can identify it:</p>
+
+    <div class="row g-3">
+        <div class="col-md-6">
+            <div class="card h-100">
+                <div class="card-header">
+                    <span class="badge bg-success">Track A — Identified</span>
+                </div>
+                <div class="card-body small">
+                    The disc matches a release in TheDiscDB (by content hash or the UPC you type).
+                    Titles, extras, edition/cut, and the disc count are known, so Riparr rips
+                    straight into your <strong>library</strong> with Plex/Jellyfin-ready names — no
+                    manual naming step.
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6">
+            <div class="card h-100">
+                <div class="card-header">
+                    <span class="badge bg-warning text-dark">Track B — Unidentified</span>
+                </div>
+                <div class="card-body small">
+                    The disc isn't in TheDiscDB. Riparr rips the titles you pick into a temporary
+                    <strong>staging</strong> folder with placeholder names. You watch them, name them on
+                    the <a href="contributions">Contributions</a> page, <strong>promote</strong> them into
+                    your library, and can optionally submit the release back to TheDiscDB.
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="alert alert-secondary small mt-3 mb-0">
+        <strong>Key idea — two ways files reach your library:</strong> a matched Track-A rip lands
+        there directly, or you explicitly <em>Promote</em> named Track-B rips from staging. Nothing
+        unnamed ever appears in the folders Plex watches.
+    </div>
+</section>
+
+@* ---------------- Requirements ---------------- *@
+<section class="mb-5" style="max-width: 48rem;">
+    <h2 id="requirements" class="h3 border-bottom pb-1">Requirements &amp; host health</h2>
+    <ul>
+        <li><strong>An optical drive</strong> capable of the disc type you want to rip (a UHD-friendly
+            drive for 4K).</li>
+        <li><strong>MakeMKV</strong> installed on the host (Riparr shells out to <code>makemkvcon</code>).
+            The Docker image bundles it.</li>
+        <li><strong>Library folders that already exist</strong> for movies and TV — Riparr never creates
+            these roots, so a typo can't silently grow a library Plex never sees.</li>
+    </ul>
+    <p>
+        Open the <a href="health">Health</a> page to confirm the host is ready. It reports your platform,
+        whether MakeMKV was found, and whether an optical drive is accessible. If it shows
+        <strong>Degraded mode</strong>, scanning is disabled until MakeMKV and a drive are available.
+    </p>
+</section>
+
+@* ---------------- Scan ---------------- *@
+<section class="mb-5" style="max-width: 48rem;">
+    <h2 id="scan" class="h3 border-bottom pb-1">1. Scan a disc</h2>
+    <ol>
+        <li>Insert a disc and open the <a href="">Scan</a> page.</li>
+        <li>Pick the <strong>Drive</strong> if you have more than one.</li>
+        <li>Optionally type the <strong>UPC</strong> (the barcode on the box). As you type, Riparr checks
+            TheDiscDB and tells you whether the release is already known — a UPC makes identification much
+            more reliable, but it isn't required.</li>
+        <li>Click <strong>Scan disc</strong>. MakeMKV reads the disc (this can take a minute) while Riparr
+            hashes it and looks it up.</li>
+    </ol>
+    <p class="small text-muted mb-0">
+        You can navigate away while a scan runs — it continues in the background and the Rips page shows a
+        "scanning…" banner.
+    </p>
+</section>
+
+@* ---------------- Review ---------------- *@
+<section class="mb-5" style="max-width: 48rem;">
+    <h2 id="review" class="h3 border-bottom pb-1">2. Review &amp; rip</h2>
+
+    <h5 class="mt-3">Track A — identified disc</h5>
+    <p>
+        You'll see the matched title, cover art, disc format, and a table of titles with their proposed
+        <strong>Destination</strong> filenames. Use <em>Keep mapped only</em> / <em>Keep all</em> /
+        <em>Keep none</em> to set the selection, tweak any destination name inline if needed, then click
+        <strong>Rip selected</strong>. Files go straight into your movie or TV library.
+    </p>
+
+    <h5 class="mt-3">Track B — unidentified disc</h5>
+    <p>
+        The largest title is pre-selected as the likely main feature. Choose the <strong>Disc format</strong>
+        (Blu-ray / 4K UHD / DVD), tick which titles to keep, and — if it's a box set — check
+        <strong>"part of a multi-disc set"</strong> and give the set a folder name. Click <strong>Rip</strong>.
+        Titles rip into staging with placeholder <code>Title_00.mkv</code> names for you to identify later.
+    </p>
+
+    <p>
+        While ripping, the page shows an overall progress bar plus the current title's progress, and a
+        per-title table with length, size, and status. You can <strong>Cancel</strong> at any time, and
+        <strong>Retry failed</strong> if a title errors out (an error hint is shown when Riparr recognises
+        the cause).
+    </p>
+</section>
+
+@* ---------------- Multi-disc ---------------- *@
+<section class="mb-5" style="max-width: 48rem;">
+    <h2 id="multidisc" class="h3 border-bottom pb-1">3. Multi-disc sets</h2>
+    <p>
+        Riparr rips <strong>one disc at a time</strong> — insert a disc, rip it, then insert the next.
+        For an <strong>identified</strong> set, the resolved release is remembered: after a disc finishes,
+        click <strong>Scan next disc</strong> and the next disc maps against the same release with no
+        re-lookup. The Review screen lists every disc in the set and marks which are ripped.
+    </p>
+    <p class="mb-0">
+        For an <strong>unidentified</strong> set, tick "part of a multi-disc set" on each disc and use the
+        same set folder name, or use <strong>Add another disc to this release</strong> after a rip. Each
+        disc lands in its own <code>Disc NN</code> subfolder so filenames never collide.
+    </p>
+</section>
+
+@* ---------------- Contributions ---------------- *@
+<section class="mb-5" style="max-width: 48rem;">
+    <h2 id="contributions" class="h3 border-bottom pb-1">4. Name, promote &amp; contribute</h2>
+    <p>
+        Unidentified rips appear on the <a href="contributions">Contributions</a> page. This is where you
+        turn raw staged files into a named, library-ready release:
+    </p>
+    <ol>
+        <li><strong>Watch</strong> the staged titles (the ▶ play icon streams them straight to VLC — see below)
+            so you know which is the main feature, which are extras, etc.</li>
+        <li><strong>Fill in the release details</strong> — title, year, Movie vs TV series, UPC.</li>
+        <li><strong>Name each title.</strong> The Type-aware placeholders follow TheDiscDB conventions
+            (main feature = the movie title; episodes carry Season/Episode; extras use their disc-menu name).
+            Remove titles you don't want with the per-title toggle.</li>
+        <li><strong>Promote to library.</strong> Once every kept title is named, the
+            <strong>Promote to library</strong> button moves the files out of staging into your Movies/TV
+            folders with proper Plex/Jellyfin names. It's all-or-nothing and leaves a "Promoted" badge.</li>
+    </ol>
+    <p>
+        <strong>Contributing to TheDiscDB (optional).</strong> After naming, you can submit the release so
+        others' discs identify automatically. Because contribution API keys are admin-only, Riparr does the
+        part it can anonymously (uploading the raw disc log) and hands you copy-ready values to finish the
+        create/identify step in your logged-in browser — a guided 4-step panel walks you through it. The
+        collapsible <em>"TheDiscDB naming conventions"</em> block on the page documents the slug and title
+        rules; unusual slugs get a non-blocking warning.
+    </p>
+</section>
+
+@* ---------------- Play ---------------- *@
+<section class="mb-5" style="max-width: 48rem;">
+    <h2 id="play" class="h3 border-bottom pb-1">5. Play rips in VLC</h2>
+    <p>
+        Completed rips show a <strong>▶</strong> icon (next to the file name on the Contributions and Rips
+        pages). Clicking it downloads a one-line <code>.m3u</code> playlist that opens the rip in VLC,
+        streamed directly from Riparr with full seeking — local or across your LAN, no copying required.
+        The <strong>⧉</strong> icon copies the stream URL to paste anywhere. Moved or deleted files hide
+        their play links automatically.
+    </p>
+</section>
+
+@* ---------------- Rips page ---------------- *@
+<section class="mb-5" style="max-width: 48rem;">
+    <h2 id="rips" class="h3 border-bottom pb-1">The Rips page</h2>
+    <p class="mb-0">
+        <a href="jobs">Rips</a> is your job history and live queue combined: active rips at the top with
+        current progress, and finished jobs below, each expandable to show per-title output files, lengths,
+        sizes, and play links. It survives navigation and reconnects, so you can leave a rip running and
+        check back.
+    </p>
+</section>
+
+@* ---------------- Settings ---------------- *@
+<section class="mb-5" style="max-width: 48rem;">
+    <h2 id="settings" class="h3 border-bottom pb-1">Settings reference</h2>
+    <p>All <a href="settings">Settings</a> apply immediately (no restart) and are saved to <code>data/riparr-settings.json</code>.</p>
+
+    <div class="table-responsive">
+        <table class="table table-sm">
+            <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr>
+                    <td><strong>MakeMKV — Executable path</strong></td>
+                    <td>Path to <code>makemkvcon</code>. Blank auto-resolves per platform.</td>
+                </tr>
+                <tr>
+                    <td><strong>MakeMKV — Minimum title length</strong></td>
+                    <td>Titles shorter than this many seconds are ignored (MakeMKV <code>--minlength</code>) — filters out menus and stubs.</td>
+                </tr>
+                <tr>
+                    <td><strong>Output — Movie library</strong></td>
+                    <td>Folder Plex/Jellyfin watches for movies. Must already exist.</td>
+                </tr>
+                <tr>
+                    <td><strong>Output — TV library</strong></td>
+                    <td>Folder Plex/Jellyfin watches for TV series. Must already exist.</td>
+                </tr>
+                <tr>
+                    <td><strong>Output — Identify staging</strong></td>
+                    <td>Temp space for unidentified rips awaiting naming. Created automatically.</td>
+                </tr>
+                <tr>
+                    <td><strong>Naming templates</strong></td>
+                    <td>Sonarr/Radarr-style format tokens for movie/series folders and files, each with a live preview. See tokens below.</td>
+                </tr>
+                <tr>
+                    <td><strong>TheDiscDB — API / Image URLs</strong></td>
+                    <td>Endpoints for identification and cover art. Defaults point at TheDiscDB; change only if self-hosting.</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <h5 class="mt-3">Naming tokens</h5>
+    <p class="small mb-1">Available in the folder/file format fields:</p>
+    <p class="small">
+        <code>{Movie Title}</code>, <code>{Release Year}</code>, <code>{Edition}</code>,
+        <code>{Series Title}</code>, <code>{Series Year}</code>, <code>{Season}</code>,
+        <code>{Episode}</code>, <code>{Episode Title}</code>. Add <code>:00</code> to zero-pad a number
+        (e.g. <code>{Season:00}</code>), and wrap a separator like <code>{ - {Edition}}</code> so it
+        disappears when the token is empty. <code>{Edition}</code> becomes a Plex/Jellyfin edition tag —
+        it's filled from the cut on a multi-cut disc (e.g. <code>{edition-Unrated}</code>) or the
+        resolution on a 4K+Blu-ray combo.
+    </p>
+</section>
+
+@* ---------------- Deployment ---------------- *@
+<section class="mb-5" style="max-width: 48rem;">
+    <h2 id="deploy" class="h3 border-bottom pb-1">Deployment (Docker / Unraid)</h2>
+    <p>
+        Riparr ships as a Docker image with MakeMKV built in. Pass your optical drive through, map your
+        library and config volumes, and set the user/permissions:
+    </p>
+    <ul class="small">
+        <li><strong>Device:</strong> pass the drive through with <code>--device=/dev/sr0</code> (adjust if
+            your host uses a different node).</li>
+        <li><strong>Volumes:</strong> map <code>/movies</code>, <code>/tv</code>, <code>/identify</code>
+            (staging), and <code>/config</code> (the <code>data/</code> state dir — settings + the release
+            database) so everything persists.</li>
+        <li><strong>Permissions:</strong> set <code>PUID</code>, <code>PGID</code>, and <code>UMASK</code>
+            so ripped files are owned correctly.</li>
+        <li><strong>WebUI:</strong> the app listens on port <code>8080</code>.</li>
+    </ul>
+    <p class="small mb-0">
+        An Unraid Community-Apps template (<code>app/unraid/riparr.xml</code>) wires all of this up with the
+        WebUI port, the four volume mounts, the device passthrough, and the PUID/PGID/UMASK variables.
+    </p>
+</section>
+
+@* ---------------- Troubleshooting ---------------- *@
+<section class="mb-5" style="max-width: 48rem;">
+    <h2 id="troubleshooting" class="h3 border-bottom pb-1">Troubleshooting</h2>
+    <dl class="row small">
+        <dt class="col-sm-4">Health shows "Degraded mode"</dt>
+        <dd class="col-sm-8">MakeMKV wasn't found or no optical drive is accessible. Check the MakeMKV path
+            in Settings and, in Docker, confirm the <code>--device</code> passthrough.</dd>
+
+        <dt class="col-sm-4">No optical drive detected</dt>
+        <dd class="col-sm-8">The Scan page shows a warning and disables scanning. Verify the drive is
+            connected and, on Linux/Docker, that it's passed through and the container user has access.</dd>
+
+        <dt class="col-sm-4">Rip refuses: "library folder not found"</dt>
+        <dd class="col-sm-8">The Movie or TV library path in Settings doesn't exist on disk. Riparr never
+            creates library roots — create the folder (or fix the path) and try again.</dd>
+
+        <dt class="col-sm-4">A title failed to rip</dt>
+        <dd class="col-sm-8">Use <strong>Retry failed</strong>. Riparr shows an error hint when it
+            recognises the cause (e.g. a read error on a scratched disc).</dd>
+
+        <dt class="col-sm-4">Disc identified as the wrong format</dt>
+        <dd class="col-sm-8">On an unidentified disc you can override the <strong>Disc format</strong>
+            select before ripping; on the Contributions page you can correct it per disc.</dd>
+
+        <dt class="col-sm-4">Can't promote — "unnamed" badge</dt>
+        <dd class="col-sm-8">Every kept title must have a name (and TV episodes need Season/Episode) before
+            <em>Promote to library</em> is enabled. Name the flagged titles on the Contributions page.</dd>
+    </dl>
+</section>

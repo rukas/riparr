@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
 using Riparr.Core.Models;
+using Riparr.Core.Releases;
 using Riparr.Infrastructure.Jobs;
 
 namespace Riparr.Tests;
@@ -38,7 +39,7 @@ public class RipJobWorkerTests : IDisposable
         var worker = new RipJobWorker(
             queue,
             new InMemoryRipJobStore(),
-            new FakeHistory(),
+            new FakeReleaseStore(),
             makeMkv,
             new FakeDrives(),
             new StubHttpClientFactory(),
@@ -61,7 +62,6 @@ public class RipJobWorkerTests : IDisposable
         Assert.Equal(RipJobStatus.Completed, job.Status);
         Assert.Equal(RipJobStatus.Completed, job.Titles[0].Status);
         Assert.True(File.Exists(Path.Combine(_outDir, "Movie 0.mkv")), "renamed output file should exist");
-        Assert.True(File.Exists(Path.Combine(_outDir, "title_mapping.csv")), "metadata csv should be written");
         Assert.NotNull(job.Progress);
         Assert.Equal(100, job.Progress!.OverallPercent);
     }
@@ -131,10 +131,18 @@ public class RipJobWorkerTests : IDisposable
         public HttpClient CreateClient(string name) => new();
     }
 
-    private sealed class FakeHistory : IRipHistoryStore
+    private sealed class FakeReleaseStore : IReleaseStore
     {
-        public Task RecordAsync(RipJob job, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<IReadOnlyList<RipHistoryEntry>> GetRecentAsync(int limit = 200, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<RipHistoryEntry>>([]);
+        public Task UpsertAsync(Release release, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<Release?> UpdateAsync(Guid id, Action<Release> mutate, CancellationToken ct = default) =>
+            Task.FromResult<Release?>(null);
+        public Task<IReadOnlyList<Release>> GetAllAsync(CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<Release>>([]);
+        public Task<Release?> GetAsync(Guid id, CancellationToken ct = default) => Task.FromResult<Release?>(null);
+        public Task<Release?> FindByReleaseAsync(string? upc, string? asin, CancellationToken ct = default) =>
+            Task.FromResult<Release?>(null);
+        public Task<Release?> FindByContentHashAsync(string contentHash, CancellationToken ct = default) =>
+            Task.FromResult<Release?>(null);
+        public Task DeleteAsync(Guid id, CancellationToken ct = default) => Task.CompletedTask;
     }
 }

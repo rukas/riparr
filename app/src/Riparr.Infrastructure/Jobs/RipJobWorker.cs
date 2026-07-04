@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
 using Riparr.Core.Models;
+using Riparr.Core.Releases;
 using Riparr.Infrastructure.Io;
 
 namespace Riparr.Infrastructure.Jobs;
@@ -17,7 +18,7 @@ namespace Riparr.Infrastructure.Jobs;
 public sealed class RipJobWorker(
     IRipJobQueue queue,
     IRipJobStore store,
-    IRipHistoryStore history,
+    IReleaseStore releases,
     IMakeMkvClient makeMkv,
     IDriveService drives,
     IHttpClientFactory httpClientFactory,
@@ -53,7 +54,7 @@ public sealed class RipJobWorker(
 
         try
         {
-            await WriteMetadataAsync(job, ct);
+            await WriteArtworkAsync(job, ct);
 
             foreach (var title in job.Titles)
             {
@@ -89,24 +90,33 @@ public sealed class RipJobWorker(
         catch (OperationCanceledException)
         {
             job.Status = RipJobStatus.Canceled;
+            // Normalize the in-flight/queued titles so a half-ripped disc doesn't persist as "Ripping"
+            // forever (a re-scan preserves the old RipStatus, so nothing else would ever reset it).
+            foreach (var t in job.Titles.Where(t => t.Status is RipJobStatus.Running or RipJobStatus.Queued))
+                t.Status = RipJobStatus.Canceled;
             logger.LogInformation("Rip job for disc '{DiscName}' canceled", job.DiscName);
         }
 
         job.CompletedAt = DateTimeOffset.UtcNow;
-        await RecordHistoryAsync(job);
+        await RecordReleaseAsync(job);
         await TryEjectAsync(job.DriveIndex);
     }
 
-    // Persist the finished job so it survives a restart (best-effort; never fails the rip).
-    private async Task RecordHistoryAsync(RipJob job)
+    // Write the finished rip's per-title outcomes back onto the persistent Release so it survives a restart
+    // and the UI views reflect what ripped (best-effort; never fails the rip).
+    private async Task RecordReleaseAsync(RipJob job)
     {
+        if (job.ReleaseId is not Guid releaseId) return;
         try
         {
-            await history.RecordAsync(job);
+            // Atomic read-modify-write: apply just this rip's outcomes onto the freshest release copy so a
+            // concurrent SessionState write (enqueue next disc, log upload, page Save) can't erase them.
+            await releases.UpdateAsync(releaseId, r =>
+                r.ApplyRipResults(job.DiscInfo?.ContentHash, job.OutputDirectory, job.Titles, job.DiscNumber));
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Failed to record history for disc '{DiscName}'", job.DiscName);
+            logger.LogWarning(ex, "Failed to record release result for disc '{DiscName}'", job.DiscName);
         }
     }
 
@@ -134,16 +144,17 @@ public sealed class RipJobWorker(
         logger.LogInformation("Renamed '{Old}' -> '{New}'", newest.Name, Path.GetFileName(target));
     }
 
-    private async Task WriteMetadataAsync(RipJob job, CancellationToken ct)
+    // Disc metadata (raw log + parsed structure) lives on the persistent Release now, not on disk. Only the
+    // cover art is written beside the rip (Plex/Jellyfin poster convention).
+    private async Task WriteArtworkAsync(RipJob job, CancellationToken ct)
     {
         try
         {
-            await DiscMetadataWriter.WriteAsync(job.OutputDirectory, job.DiscInfo, job.RawMakeMkvOutput, job.Titles, ct);
             await TryDownloadCoverAsync(job, ct);
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Failed to write metadata for disc '{DiscName}'", job.DiscName);
+            logger.LogWarning(ex, "Failed to write cover art for disc '{DiscName}'", job.DiscName);
         }
     }
 

@@ -3,10 +3,13 @@
 @implements IDisposable
 @using Riparr.Core.Abstractions
 @using Riparr.Core.Models
+@using Riparr.Core.Releases
 @using Riparr.Core.Util
 @using Riparr.Web.Services
 @inject SessionState Session
 @inject IDriveService Drives
+@inject IDiscDbClient DiscDb
+@inject NavigationManager Nav
 
 <PageTitle>Riparr — Scan</PageTitle>
 
@@ -22,6 +25,14 @@
     }
     else
     {
+        @if (Session.ContinuingSet && Session.CurrentRelease is { } cont)
+        {
+            <div class="alert alert-info">
+                Continuing <strong>@cont.DisplayName</strong> —
+                @cont.RippedDiscCount of @cont.DiscCount disc(s) ripped. Insert the next disc and scan it;
+                the resolved release is kept.
+            </div>
+        }
         <div class="row g-3" style="max-width: 40rem;">
             <div class="col-12">
                 <label class="form-label">Drive</label>
@@ -33,13 +44,34 @@
                 </select>
             </div>
             <div class="col-12">
-                <label class="form-label">UPC (barcode on the box)</label>
-                <input class="form-control" @bind="Session.Upc" placeholder="e.g. 032429244482" />
+                <label class="form-label">UPC (barcode on the box) <span class="text-danger">*</span></label>
+                <input class="form-control @(_upcInvalid ? "is-invalid" : "")" @bind="Session.Upc" @bind:event="oninput" @bind:after="OnUpcChanged"
+                       placeholder="e.g. 032429244482" />
+                @if (_upcInvalid)
+                {
+                    <div class="invalid-feedback">Enter the 12- or 13-digit UPC barcode from the box.</div>
+                }
+                @switch (_upcStatus)
+                {
+                    case UpcStatus.Checking:
+                        <div class="form-text"><span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> Checking TheDiscDB…</div>
+                        break;
+                    case UpcStatus.Exists:
+                        <div class="form-text text-success">✓ In TheDiscDB — titles will be named automatically.</div>
+                        break;
+                    case UpcStatus.NotFound:
+                        <div class="form-text text-muted">Not in TheDiscDB yet — you can name titles and contribute after ripping.</div>
+                        break;
+                }
             </div>
             <div class="col-12">
-                <button class="btn btn-primary" @onclick="Session.BeginScan" disabled="@string.IsNullOrWhiteSpace(Session.Upc)">
-                    Scan disc
-                </button>
+                <button class="btn btn-primary" @onclick="() => Session.BeginScan()" disabled="@(!UpcValid)">Scan disc</button>
+            </div>
+            <div class="col-12 form-text">
+                Riparr is built around TheDiscDB, so a UPC is required to scan. If the release isn't in
+                TheDiscDB yet, the disc rips to a staging folder; name the titles on the
+                <a href="contributions">Contributions</a> page, then promote them into your library (and
+                optionally contribute the release to TheDiscDB).
             </div>
         </div>
     }
@@ -56,35 +88,63 @@ else if (Session.Current == SessionState.Phase.Error)
     <div class="alert alert-danger"><strong>Scan failed.</strong> @Session.Error</div>
     <button class="btn btn-secondary" @onclick="Session.Reset">Back</button>
 }
-else if (Session.Current == SessionState.Phase.Review && Session.Result is not null)
+else if (Session.Current == SessionState.Phase.Review && Session.Result is { Identified: true })
 {
+    @* ---- Track A: identified (matched TheDiscDB) ---- *@
     var result = Session.Result;
+    var rel = Session.CurrentRelease;
     <div class="d-flex gap-3 mb-3">
         @if (!string.IsNullOrEmpty(result.CoverUrl))
         {
             <img src="@result.CoverUrl" alt="cover" style="height: 8rem; border-radius: .25rem;" />
         }
         <div>
-            <h3 class="mb-1">@(result.MediaTitle ?? result.DiscName) @(result.Year is int y ? $"({y})" : "")</h3>
+            <h3 class="mb-1">✓ @(result.MediaTitle ?? result.DiscName) @(result.Year is int y ? $"({y})" : "")</h3>
             <div class="text-muted">@result.ReleaseFullTitle</div>
             <div>
-                <span class="badge bg-info">@(result.Source?.ToString() ?? "Unresolved")</span>
-                <span class="text-muted ms-2">Disc: @result.DiscName</span>
-                @if (result.DiscCount > 1)
+                <span class="badge bg-success">Identified</span>
+                @if (!string.IsNullOrEmpty(result.DiscFormat))
                 {
-                    <span class="badge bg-secondary ms-2">
-                        Disc set: @result.DiscCount discs@(result.MatchedDiscIndex is int mi ? $" — matched #{mi}" : "")
-                    </span>
+                    <span class="badge bg-info ms-1">@result.DiscFormat</span>
+                }
+                @if (result.DiscCount > 1 && Session.CurrentDisc?.DiscNumber is int dn)
+                {
+                    <span class="badge bg-secondary ms-1">Disc @dn of @result.DiscCount</span>
                 }
             </div>
-            <div class="text-muted small mt-1">
-                Library folder: <code>@result.MediaFolder</code>
-            </div>
+            <div class="text-muted small mt-1">Library folder: <code>@result.MediaFolder</code></div>
         </div>
     </div>
 
+    @if (result.DiscCount > 1 && result.ReleaseDiscs is { Count: > 0 } discs)
+    {
+        <div class="mb-3" style="max-width: 40rem;">
+            <div class="fw-semibold mb-1">Discs in this release</div>
+            <ul class="list-group">
+                @foreach (var d in discs)
+                {
+                    var num = d.Index + 1;
+                    var relDisc = rel?.Discs.FirstOrDefault(x => x.DiscNumber == num);
+                    var isCurrent = Session.CurrentDisc?.DiscNumber == num;
+                    <li class="list-group-item d-flex align-items-center py-1">
+                        <span>
+                            Disc @num — @(d.Name ?? "—")
+                            @if (!string.IsNullOrEmpty(d.Format)) { <span class="badge bg-light text-dark ms-1">@d.Format</span> }
+                        </span>
+                        <span class="ms-auto">
+                            @if (relDisc?.RipState == RipDiscState.Ripped) { <span class="badge bg-success">ripped</span> }
+                            else if (isCurrent) { <span class="badge bg-primary">this disc</span> }
+                            else if (relDisc is not null) { <span class="badge bg-warning text-dark">@relDisc.RipState</span> }
+                            else { <span class="badge bg-light text-dark">not scanned</span> }
+                        </span>
+                    </li>
+                }
+            </ul>
+        </div>
+    }
+
     <div class="mb-2 d-flex gap-2">
-        <button class="btn btn-sm btn-outline-primary" @onclick="KeepMainOnly">Keep mapped only</button>
+        <button class="btn btn-sm btn-outline-primary" @onclick="KeepMapped">Keep mapped only</button>
         <button class="btn btn-sm btn-outline-primary" @onclick="KeepAll">Keep all</button>
         <button class="btn btn-sm btn-outline-secondary" @onclick="KeepNone">Keep none</button>
         <span class="ms-auto align-self-center text-muted">@KeptCount of @result.Titles.Count selected</span>
@@ -106,9 +166,9 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
         <tbody>
             @foreach (var t in result.Titles)
             {
-                <tr class="@(Session.Keep.GetValueOrDefault(t.LocalIndex) ? "" : "text-muted")">
-                    <td><input type="checkbox" class="form-check-input" checked="@Session.Keep.GetValueOrDefault(t.LocalIndex)"
-                               @onchange="e => Toggle(t.LocalIndex, e)" /></td>
+                var kept = Session.Keep.GetValueOrDefault(t.LocalIndex);
+                <tr class="@(kept ? "" : "text-muted")">
+                    <td><input type="checkbox" class="form-check-input" checked="@kept" @onchange="e => Toggle(t.LocalIndex, e)" /></td>
                     <td>@t.LocalIndex</td>
                     <td>
                         @if (!string.IsNullOrEmpty(t.DiscDbName)) { <span>@t.DiscDbName</span> }
@@ -120,10 +180,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
                                    placeholder="@(t.ResolvedName ?? $"Title_{t.LocalIndex:00}")" />
                             <span class="input-group-text">.mkv</span>
                         </div>
-                        @if (t.ResolvedName is null)
-                        {
-                            <div class="form-text">unmapped (@t.SourceFile)</div>
-                        }
+                        @if (t.ResolvedName is null) { <div class="form-text">unmapped (@t.SourceFile)</div> }
                     </td>
                     <td>@(t.ItemType ?? "")</td>
                     <td>@t.Duration</td>
@@ -134,17 +191,116 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
         </tbody>
     </table>
 
+    @if (Session.Error is { } ripError)
+    {
+        <div class="alert alert-danger">@ripError</div>
+    }
+
     <div class="d-flex gap-2">
         <button class="btn btn-success" @onclick="Session.RipSelectedAsync" disabled="@(KeptCount == 0)">
             Rip selected (@KeptCount)
         </button>
-        <button class="btn btn-secondary" @onclick="Session.Reset">Scan another</button>
+        <button class="btn btn-secondary" @onclick="Session.ScanAnother">Scan another</button>
     </div>
+}
+else if (Session.Current == SessionState.Phase.Review && Session.Result is not null)
+{
+    @* ---- Track B: unidentified (no TheDiscDB match) ---- *@
+    var result = Session.Result;
+    <div class="mb-3">
+        <h3 class="mb-1">@result.DiscName</h3>
+        <div><span class="badge bg-warning text-dark">Not in TheDiscDB</span></div>
+        <div class="text-muted small mt-1">
+            Pick the titles to rip — the largest title is pre-selected as the likely main feature. If it's
+            a box set, mark it below so all discs land in one staging folder.
+        </div>
+    </div>
+
+    <div class="mb-3" style="max-width: 40rem;">
+        <div class="mb-2" style="max-width: 12rem;">
+            <label class="form-label form-label-sm mb-1" for="discFormat">Disc format</label>
+            <select class="form-select form-select-sm" id="discFormat" @bind="Session.DiscFormat">
+                <option value="Blu-ray">Blu-ray</option>
+                <option value="4K UHD">4K UHD</option>
+                <option value="DVD">DVD</option>
+            </select>
+        </div>
+        <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="partOfSet" checked="@Session.PartOfSet"
+                   @onchange="e => Session.PartOfSet = (bool)(e.Value ?? false)" />
+            <label class="form-check-label" for="partOfSet">This disc is part of a multi-disc set</label>
+        </div>
+        @if (Session.PartOfSet)
+        {
+            <div class="mt-2">
+                <label class="form-label form-label-sm">Set folder name — every disc of the set is ripped here</label>
+                <input class="form-control form-control-sm" @bind="Session.SetFolderName" />
+            </div>
+        }
+    </div>
+
+    <div class="mb-2 d-flex gap-2">
+        <button class="btn btn-sm btn-outline-primary" @onclick="KeepLargest">Keep largest only</button>
+        <button class="btn btn-sm btn-outline-primary" @onclick="KeepAll">Keep all</button>
+        <button class="btn btn-sm btn-outline-secondary" @onclick="KeepNone">Keep none</button>
+        <span class="ms-auto align-self-center text-muted">@KeptCount of @result.Titles.Count selected</span>
+    </div>
+
+    <table class="table table-sm align-middle">
+        <thead>
+            <tr>
+                <th style="width: 3rem;">Keep</th>
+                <th style="width: 3rem;">#</th>
+                <th>Name</th>
+                <th>Type (guess)</th>
+                <th>Duration</th>
+                <th>Size</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var t in result.Titles)
+            {
+                var kept = Session.Keep.GetValueOrDefault(t.LocalIndex);
+                <tr class="@(kept ? "" : "text-muted")">
+                    <td><input type="checkbox" class="form-check-input" checked="@kept" @onchange="e => Toggle(t.LocalIndex, e)" /></td>
+                    <td>@t.LocalIndex</td>
+                    <td>
+                        @* Names are assigned after watching, on /contributions — identify rips use
+                           title-number filenames, so there's nothing to edit here. *@
+                        <span>@Session.NameOverride.GetValueOrDefault(t.LocalIndex, $"Title_{t.LocalIndex:00}")</span>
+                        <div class="form-text">@t.SourceFile</div>
+                    </td>
+                    <td>@(t.ItemType ?? "")</td>
+                    <td>@t.Duration</td>
+                    <td>@t.DisplaySize</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    <p class="text-muted small mb-2">
+        Kept titles rip with title-number filenames into a staging folder so you can watch them and name
+        them on the <a href="contributions">Contributions</a> page — then promote them into your library
+        and (optionally) submit the release to TheDiscDB.
+    </p>
+
+    <div class="d-flex gap-2 flex-wrap">
+        <button class="btn btn-success" @onclick="Session.RipSelectedAsync" disabled="@(KeptCount == 0)">
+            Rip (@KeptCount)
+        </button>
+        <button class="btn btn-secondary" @onclick="Session.ScanAnother">Scan another</button>
+    </div>
+}
+else if (Session.Current == SessionState.Phase.Contributing && Session.Contribution is not null)
+{
+    <ContributionPanel />
 }
 else if (Session.Current == SessionState.Phase.Ripping && Session.CurrentJob is not null)
 {
     var job = Session.CurrentJob;
+    var rel = Session.CurrentRelease;
     var terminal = job.Status is RipJobStatus.Completed or RipJobStatus.Failed or RipJobStatus.Canceled;
+    var setComplete = rel is not null && job.Identified && job.DiscCount > 1 && rel.RippedDiscCount >= rel.DiscCount;
 
     <h3>@job.DiscName <span class="badge bg-@StatusColor(job.Status)">@job.Status</span></h3>
     @if (job.DiscCount > 1)
@@ -169,12 +325,24 @@ else if (Session.Current == SessionState.Phase.Ripping && Session.CurrentJob is 
     }
 
     <table class="table table-sm mt-3" style="max-width: 40rem;">
+        <thead>
+            <tr>
+                <th style="width:3rem;">#</th>
+                <th>Output file</th>
+                <th>Length</th>
+                <th>Size</th>
+                <th>Status</th>
+                <th></th>
+            </tr>
+        </thead>
         <tbody>
             @foreach (var t in job.Titles)
             {
                 <tr>
-                    <td style="width:3rem;">@t.TitleIndex</td>
+                    <td>@t.TitleIndex</td>
                     <td>@(t.OutputFileName).mkv</td>
+                    <td class="text-nowrap">@t.Duration</td>
+                    <td class="text-nowrap">@t.DisplaySize</td>
                     <td><span class="badge bg-@StatusColor(t.Status)">@t.Status</span></td>
                     <td class="text-danger small">
                         @if (t.Status == RipJobStatus.Failed)
@@ -186,55 +354,149 @@ else if (Session.Current == SessionState.Phase.Ripping && Session.CurrentJob is 
                 </tr>
             }
         </tbody>
+        <caption class="small">
+            <strong>Output:</strong> <code>@job.OutputDirectory</code>
+        </caption>
     </table>
 
     @if (terminal)
     {
-        @if (job.Status == RipJobStatus.Completed || RippedFiles(job).Count > 0)
+        @if (job.Identified && job.DiscCount > 1)
         {
-            <div class="mt-2">
-                <strong>Output:</strong> <code>@job.OutputDirectory</code>
-                <ul>@foreach (var f in RippedFiles(job)) { <li>@f</li> }</ul>
-            </div>
-        }
-        @if (job.DiscCount > 1)
-        {
-            <div class="alert alert-info mt-2 mb-2">
-                This release has @job.DiscCount discs. Insert the next disc and
-                <strong>Scan next disc</strong> — the resolved release is reused (no re-lookup).
-            </div>
+            @if (setComplete)
+            {
+                <div class="alert alert-success mt-2 mb-2">Release complete — all @job.DiscCount discs ripped.</div>
+            }
+            else
+            {
+                <div class="alert alert-info mt-2 mb-2">
+                    @(rel?.RippedDiscCount ?? 1) of @job.DiscCount discs ripped. Insert the next disc and
+                    <strong>Scan next disc</strong> — the resolved release is reused (no re-lookup).
+                </div>
+            }
         }
 
-        <div class="d-flex gap-2">
+        <div class="d-flex gap-2 flex-wrap">
             @if (job.Status == RipJobStatus.Failed)
             {
                 <button class="btn btn-warning" @onclick="Session.RetryFailedAsync">Retry failed</button>
             }
-            @if (job.DiscCount > 1)
+
+            @if (job.Identified)
             {
-                <button class="btn btn-primary" @onclick="Session.ScanNextDisc">Scan next disc</button>
+                @if (job.DiscCount > 1 && !setComplete)
+                {
+                    <button class="btn btn-primary" @onclick="Session.ScanNextDisc">Scan next disc</button>
+                }
             }
+            else
+            {
+                <button class="btn btn-outline-primary" @onclick="Session.ScanNextDisc">Add another disc to this release</button>
+                <button class="btn btn-primary" @onclick="() => _showDoneModal = true">Done scanning</button>
+            }
+
             <button class="btn btn-secondary" @onclick="Session.ScanAnother">Scan another</button>
             <a class="btn btn-outline-secondary" href="jobs">All rips</a>
         </div>
+
+        @if (!job.Identified)
+        {
+            <p class="text-muted small mt-2 mb-0">
+                Name the titles and submit to TheDiscDB any time from the
+                <a href="contributions">Contributions</a> tab — no disc re-insertion needed.
+            </p>
+        }
     }
+}
+
+@if (_showDoneModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" role="dialog" style="background: rgba(0,0,0,.5);">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Rip complete</h5>
+                    <button type="button" class="btn-close" aria-label="Close" @onclick="DismissDoneModal"></button>
+                </div>
+                <div class="modal-body">
+                    <p>This disc wasn't found in TheDiscDB, so nothing was submitted automatically.</p>
+                    <p class="mb-0">
+                        To contribute this release to TheDiscDB, open the <strong>Contributions</strong> tab,
+                        select the contribution, update the names of the ripped titles and submit the release
+                        to TheDiscDB.
+                    </p>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="DismissDoneModal">Not now</button>
+                    <button class="btn btn-primary" @onclick="GoToContributions">Go to Contributions</button>
+                </div>
+            </div>
+        </div>
+    </div>
 }
 
 @code {
     private IReadOnlyList<OpticalDrive> _drives = [];
+    private bool _showDoneModal;
+
+    private enum UpcStatus { None, Checking, Exists, NotFound }
+    private UpcStatus _upcStatus = UpcStatus.None;
+    private CancellationTokenSource? _upcCts;
+
+    // The UPC is required to scan (Riparr is built around TheDiscDB). A valid entry is a 12/13-digit
+    // barcode; show the invalid state only once the user has typed something.
+    private bool UpcValid => IsLikelyUpc((Session.Upc ?? "").Trim());
+    private bool _upcInvalid;
 
     private int KeptCount => Session.Result?.Titles.Count(t => Session.Keep.GetValueOrDefault(t.LocalIndex)) ?? 0;
+
+    // Live "is this release already in TheDiscDB?" check as the user types a UPC. Purely informational now —
+    // it no longer gates any button. Debounced; each keystroke cancels the previous lookup; a network miss
+    // is treated as "not found".
+    private async Task OnUpcChanged()
+    {
+        _upcCts?.Cancel();
+        var upc = (Session.Upc ?? "").Trim();
+        if (!IsLikelyUpc(upc)) { _upcStatus = UpcStatus.None; _upcInvalid = upc.Length > 0; return; }
+        _upcInvalid = false;
+
+        var cts = new CancellationTokenSource();
+        _upcCts = cts;
+        _upcStatus = UpcStatus.Checking;
+        try
+        {
+            await Task.Delay(600, cts.Token);
+            var found = await DiscDb.GetByUpcAsync(upc, cts.Token);
+            if (cts.Token.IsCancellationRequested) return;
+            _upcStatus = found is not null ? UpcStatus.Exists : UpcStatus.NotFound;
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (OperationCanceledException) { /* superseded by a newer keystroke */ }
+    }
+
+    private static bool IsLikelyUpc(string upc) => upc.Length is 12 or 13 && upc.All(char.IsDigit);
 
     protected override async Task OnInitializedAsync()
     {
         Session.Changed += OnSessionChanged;
-        // A reconnect during a long rip gives us a fresh (Idle) circuit even though the background worker
-        // kept ripping — re-attach so the progress/done view returns instead of the blank scan form.
         Session.TryAttachLatestJob();
         _drives = await Drives.ListDrivesAsync();
     }
 
     private void OnSessionChanged() => InvokeAsync(StateHasChanged);
+
+    private void DismissDoneModal()
+    {
+        _showDoneModal = false;
+        Session.FinishScanning();
+    }
+
+    private void GoToContributions()
+    {
+        _showDoneModal = false;
+        Session.FinishScanning();
+        Nav.NavigateTo("contributions");
+    }
 
     private static int CompletedCount(RipJob job) => job.Titles.Count(t => t.Status == RipJobStatus.Completed);
 
@@ -244,12 +506,6 @@ else if (Session.Current == SessionState.Phase.Ripping && Session.CurrentJob is 
         var current = (job.Progress?.CurrentTitlePercent ?? 0) / 100.0;
         var running = job.Titles.Any(t => t.Status == RipJobStatus.Running) ? current : 0;
         return (int)Math.Round((CompletedCount(job) + running) / job.Titles.Count * 100);
-    }
-
-    private static List<string> RippedFiles(RipJob job)
-    {
-        try { return [.. Directory.GetFiles(job.OutputDirectory, "*.mkv").Select(Path.GetFileName)!]; }
-        catch { return []; }
     }
 
     private static string StatusColor(RipJobStatus s) => s switch
@@ -262,9 +518,23 @@ else if (Session.Current == SessionState.Phase.Ripping && Session.CurrentJob is 
     };
 
     private void Toggle(int index, ChangeEventArgs e) => Session.Keep[index] = (bool)(e.Value ?? false);
-    private void KeepMainOnly() { if (Session.Result is not null) foreach (var t in Session.Result.Titles) Session.Keep[t.LocalIndex] = t.IsMapped; }
+
+    private void KeepMapped() { if (Session.Result is not null) foreach (var t in Session.Result.Titles) Session.Keep[t.LocalIndex] = t.IsMapped; }
     private void KeepAll() { if (Session.Result is not null) foreach (var t in Session.Result.Titles) Session.Keep[t.LocalIndex] = true; }
     private void KeepNone() { if (Session.Result is not null) foreach (var t in Session.Result.Titles) Session.Keep[t.LocalIndex] = false; }
 
-    public void Dispose() => Session.Changed -= OnSessionChanged;
+    private void KeepLargest()
+    {
+        if (Session.Result is null) return;
+        foreach (var t in Session.Result.Titles) Session.Keep[t.LocalIndex] = false;
+        var largest = Session.Result.Titles.OrderByDescending(t => t.Size).FirstOrDefault();
+        if (largest is not null) Session.Keep[largest.LocalIndex] = true;
+    }
+
+    public void Dispose()
+    {
+        Session.Changed -= OnSessionChanged;
+        _upcCts?.Cancel();
+        _upcCts?.Dispose();
+    }
 }

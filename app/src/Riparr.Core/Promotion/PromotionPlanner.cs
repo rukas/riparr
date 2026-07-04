@@ -1,0 +1,179 @@
+using Riparr.Core.Configuration;
+using Riparr.Core.Models;
+using Riparr.Core.Naming;
+using Riparr.Core.Releases;
+
+namespace Riparr.Core.Promotion;
+
+/// <summary>
+/// Computes the move plan for "Promote to library": every included, completed identify rip of a release
+/// gets a library-layout destination rendered by <see cref="MediaNamer"/> from the names the user entered
+/// on /contributions. Pure — the file system is only consulted through the injectable file-exists probe,
+/// so the planner is unit-testable and cheap enough to run at render time (with a stubbed probe) to gate
+/// the Promote button.
+/// </summary>
+public static class PromotionPlanner
+{
+    public static PromotionPlan Build(
+        Release release,
+        NamingOptions naming,
+        string libraryRootPath,
+        string identifyRootPath,
+        Func<string, bool>? fileExists = null)
+    {
+        fileExists ??= File.Exists;
+        var identifyRoot = NormalizeDir(identifyRootPath);
+
+        // Synthetic DiscDB shapes so the existing namer renders from the user-corrected identity — the
+        // DTOs have settable props precisely for synthetic construction (same as the Amazon/label bridge).
+        var media = new DiscDbMediaItem { Title = release.MediaTitle, Year = release.Year, Type = release.MediaType };
+        var result = new ReleaseResult { Source = release.Source ?? ReleaseSource.Label, MediaItem = media };
+        var folder = MediaNamer.GetMediaFolderName(result, release.MediaFolder, naming);
+        var destinationDir = Path.Combine(libraryRootPath, folder);
+
+        var problems = new List<string>();
+        if (string.IsNullOrWhiteSpace(release.MediaTitle))
+            problems.Add("The release needs a title before promoting.");
+
+        var moves = new List<PromotionMove>();
+        var cleanupFiles = new List<string>();
+        var stagingDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Case-insensitive dedup within the plan: multi-disc "Disc NN" staging folders collapse into one
+        // flat library folder, so two discs can each plan e.g. "Trailer-trailer.mkv".
+        var seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        // Track every staging folder we touch (plus a "Disc NN" folder's parent, so a multi-disc set's
+        // shared staging folder goes too once its disc folders empty out) for the post-promote cleanup.
+        void AddStagingDir(string? dir)
+        {
+            if (dir is null || !IsStaged(dir, identifyRoot)) return;
+            var full = Path.GetFullPath(dir);
+            stagingDirs.Add(full);
+            var parent = Path.GetDirectoryName(full);
+            if (parent is not null
+                && Path.GetFileName(full).StartsWith("Disc ", StringComparison.OrdinalIgnoreCase)
+                && IsStaged(parent, identifyRoot))
+            {
+                stagingDirs.Add(parent);
+            }
+        }
+
+        foreach (var disc in release.Discs.OrderBy(d => d.DiscNumber))
+        {
+            AddStagingDir(disc.OutputDirectory);
+
+            foreach (var title in disc.Titles.OrderBy(t => t.Index))
+            {
+                if (title.RipStatus != RipJobStatus.Completed || title.OutputPath is not { } source) continue;
+                if (!IsStaged(source, identifyRoot)) continue; // already in the library (or never staged) — idempotent re-runs
+
+                // Also from the file itself: after a partial promote the disc's recorded directory may
+                // already point at the library while leftovers still sit in staging.
+                AddStagingDir(Path.GetDirectoryName(source));
+
+                if (!title.Included)
+                {
+                    if (fileExists(source)) cleanupFiles.Add(source);
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(title.DiscDbName))
+                {
+                    problems.Add($"Disc {disc.DiscNumber} title {title.Index} isn't named yet.");
+                    continue;
+                }
+                if (release.IsSeries && title.Type == "Episode" && (title.Season is null || title.Episode is null))
+                {
+                    problems.Add($"Disc {disc.DiscNumber} title {title.Index} ({title.DiscDbName}) needs Season and Episode.");
+                    continue;
+                }
+
+                // The contribution "(Cut)" convention rides in the Plex {edition-…} tag; the library
+                // title stays clean. Only main features carry editions.
+                var edition = title.Type == "MainMovie"
+                    ? EditionExtractor.FromTitleName(release.MediaTitle, title.DiscDbName) ?? ""
+                    : "";
+                var synthetic = new DiscDbTitle
+                {
+                    Index = title.Index,
+                    HasItem = true,
+                    // The namer's TV branch reads Season/Episode off the Item; its type vocabulary uses
+                    // DiscDB's lowercase "episode" where /contributions stores "Episode".
+                    Item = new DiscDbItem
+                    {
+                        Title = StripEdition(title.DiscDbName, edition),
+                        Type = MapItemType(title.Type),
+                        Season = title.Season,
+                        Episode = title.Episode,
+                    },
+                };
+
+                var relative = MediaNamer.GetTitleRelativePath(result, synthetic, title.Index, edition, naming) + ".mkv";
+                if (seen.TryGetValue(relative, out var count))
+                {
+                    seen[relative] = count + 1;
+                    relative = relative[..^".mkv".Length] + $" ({count + 1}).mkv";
+                }
+                else
+                {
+                    seen[relative] = 1;
+                }
+
+                var destination = Path.Combine(destinationDir, relative.Replace('/', Path.DirectorySeparatorChar));
+                moves.Add(new PromotionMove(
+                    disc.DiscNumber, title.Index, source, relative, destination, SourceMissing: !fileExists(source)));
+            }
+        }
+
+        if (moves.Count == 0 && problems.Count == 0)
+            problems.Add("No ripped titles in staging to promote.");
+
+        return new PromotionPlan
+        {
+            MediaFolderName = folder,
+            DestinationDirectory = destinationDir,
+            Moves = moves,
+            CleanupFiles = cleanupFiles,
+            // Deepest-first so "Disc NN" folders empty out before their parent is tried.
+            StagingDirectories = [.. stagingDirs.OrderByDescending(d => d.Length)],
+            Problems = problems,
+        };
+    }
+
+    /// <summary>Whether a path is inside the identify staging area: under the configured identify root,
+    /// or (legacy rips staged by older builds) containing a literal <c>_identify</c> segment.</summary>
+    public static bool IsStaged(string path, string identifyRootPath)
+    {
+        var full = NormalizeDir(path);
+        var root = NormalizeDir(identifyRootPath);
+        if (full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            || full.Equals(root, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        return full.Split(Path.DirectorySeparatorChar)
+            .Any(s => s.Equals("_identify", StringComparison.OrdinalIgnoreCase));
+    }
+
+    // /contributions stores "Episode"; the namer matches DiscDB's lowercase "episode". Everything else
+    // passes through (MainMovie, Extra, Trailer, DeletedScene, Featurette, Interview, Short, Other).
+    private static string MapItemType(string type) => type == "Episode" ? "episode" : type;
+
+    // A lifted edition ("This Is 40 (Unrated)" → "Unrated") means the DiscDB name is title + cut; the
+    // namer's tokens want the clean title, which the media item already supplies. For extras/episodes the
+    // DiscDB name is used verbatim.
+    private static string StripEdition(string? discDbName, string edition)
+    {
+        if (string.IsNullOrEmpty(edition) || discDbName is null) return discDbName ?? "";
+        var suffix = $"({edition})";
+        var trimmed = discDbName.Trim();
+        return trimmed.EndsWith(suffix, StringComparison.Ordinal)
+            ? trimmed[..^suffix.Length].Trim()
+            : trimmed;
+    }
+
+    private static string NormalizeDir(string path) =>
+        Path.GetFullPath(path)
+            .Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar)
+            .TrimEnd(Path.DirectorySeparatorChar);
+}

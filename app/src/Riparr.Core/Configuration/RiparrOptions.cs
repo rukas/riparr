@@ -13,6 +13,8 @@ public sealed class RiparrOptions
     public OutputOptions Output { get; set; } = new();
     public DiscDbOptions DiscDb { get; set; } = new();
     public NamingOptions Naming { get; set; } = new();
+    public ContributionOptions Contribution { get; set; } = new();
+    public MockOptions Mock { get; set; } = new();
 
     /// <summary>
     /// Folder for app state (the SQLite job-history DB, the settings overrides file). Relative paths
@@ -36,12 +38,56 @@ public sealed class MakeMkvOptions
 
 public sealed class OutputOptions
 {
-    /// <summary>Root output folder. Ports the script's <c>-OutputPath</c> default; Docker maps <c>/output</c>.</summary>
-    public string BasePath { get; set; } = "Output";
+    /// <summary>Movie library root — the folder Plex/Jellyfin watches for movies. Must already exist
+    /// (never auto-created, so a typo can't silently build a library the media server never sees).
+    /// Docker maps <c>/movies</c>.</summary>
+    public string MoviesPath { get; set; } = "Output/Movies";
+
+    /// <summary>TV library root — the folder Plex/Jellyfin watches for series. Same existence rule as
+    /// <see cref="MoviesPath"/>. Docker maps <c>/tv</c>.</summary>
+    public string SeriesPath { get; set; } = "Output/TV";
+
+    /// <summary>Staging root for identify-mode rips (unmatched discs, title-number filenames). Temp
+    /// space — auto-created; files leave it via "Promote to library". Docker maps <c>/identify</c>.</summary>
+    public string IdentifyPath { get; set; } = "Output/_identify";
 }
 
 public sealed class DiscDbOptions
 {
     public string ApiUrl { get; set; } = "https://thediscdb.com/graphql/";
     public string ImageBaseUrl { get; set; } = "https://thediscdb.com/images/";
+}
+
+/// <summary>
+/// Settings for contributing disc data back to TheDiscDB. The app can't mint API keys (admin-only) and
+/// the contribution mutations require an authenticated session, so the UI hands those steps to the
+/// user's logged-in browser and only automates the one anonymous step: uploading the raw MakeMKV log.
+/// <see cref="BaseUrl"/> is the site host used for the deep link and to reconstruct the log-upload
+/// URL when the user pastes only the contribution/disc ids.
+/// </summary>
+public sealed class ContributionOptions
+{
+    public string BaseUrl { get; set; } = "https://thediscdb.com";
+}
+
+/// <summary>
+/// Developer-only mock mode. When <see cref="Enabled"/>, the drive + MakeMKV + DiscDB/Amazon
+/// services are replaced with fixture-driven mocks so the whole scan → rip → history → contribute
+/// UI can be walked through in seconds with no hardware, no network, and no real rips. Selected at
+/// startup (the services are singletons), so toggling requires a restart. Defaults to on in
+/// <c>appsettings.Development.json</c> and off in <c>appsettings.json</c>.
+/// </summary>
+public sealed class MockOptions
+{
+    /// <summary>Replace real drive/MakeMKV/DiscDB/Amazon services with fixture-driven mocks.</summary>
+    public bool Enabled { get; set; }
+
+    /// <summary>
+    /// Fixture JSON path. Relative paths resolve against <see cref="RiparrOptions.DataPath"/>. When
+    /// the file is absent or invalid, a built-in default fixture is used.
+    /// </summary>
+    public string? FixturePath { get; set; } = "mock-disc.json";
+
+    /// <summary>Seconds the fake rip streams progress per title, so the progress bars are visible.</summary>
+    public int RipSeconds { get; set; } = 3;
 }

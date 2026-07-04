@@ -17,7 +17,26 @@ public sealed record ScanResult(
     IReadOnlyList<ScanTitle> Titles,
     IReadOnlyList<string> Messages,
     DiscInfo DiscInfo,
-    string RawMakeMkvOutput);
+    string RawMakeMkvOutput,
+    // Release identifiers carried through for the "contribute to TheDiscDB" hand-off. Nullable because
+    // a label-only / unresolved scan won't have them; the user fills the gaps on the site.
+    string? Upc = null,
+    string? Asin = null,
+    string? RegionCode = null,
+    string? Locale = null,
+    string? ReleaseTitle = null,
+    string? ReleaseSlug = null,
+    string? DiscSlug = null,
+    string? ReleaseDate = null,
+    string? MediaType = null,
+    // Track fork: Identified == matched to a TheDiscDB release (Track A) vs unmatched (Track B). DiscFormat
+    // + ReleaseDiscs drive the matched header and the multi-disc checklist.
+    bool Identified = false,
+    string? DiscFormat = null,
+    IReadOnlyList<ReleaseDiscSummary>? ReleaseDiscs = null);
+
+/// <summary>A catalogued disc of a matched release, for the multi-disc checklist (which disc is which).</summary>
+public sealed record ReleaseDiscSummary(int Index, string? Name, string? Format);
 
 /// <summary>One row in the Review grid: a local (MakeMKV) title with its resolved name + match info.</summary>
 public sealed record ScanTitle(
@@ -31,4 +50,6 @@ public sealed record ScanTitle(
     string? MatchTier,
     bool IsMapped,
     bool SuggestedKeep,
-    string SourceFile);
+    string SourceFile,
+    int? Season = null,
+    int? Episode = null);

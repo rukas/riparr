@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using Riparr.Core.Models;
 
 namespace Riparr.Core.Hashing;
@@ -33,5 +34,22 @@ public static class DiscContentHasher
 
         var hash = md5.Hash ?? throw new InvalidOperationException("Unable to create disc hash");
         return Convert.ToHexString(hash);
+    }
+
+    /// <summary>
+    /// A stable fallback identifier synthesized from the <em>parsed MakeMKV structure</em> when the on-disc
+    /// file structure can't be read (so <see cref="ComputeHash"/> would produce ""). MD5 over the ordered
+    /// (Index, Size, Duration) tuples, prefixed <c>mkv:</c> so it can never collide with a real
+    /// (uppercase-hex) content hash. Lets a disc with an empty content hash still resolve back to its
+    /// <c>Release</c> disc on a re-scan (and stops rip results from being dropped / discs duplicated).
+    /// </summary>
+    public static string ComputeStructureHash(IEnumerable<LocalTitle> titles)
+    {
+        var sb = new StringBuilder();
+        foreach (var t in titles.OrderBy(t => t.Index))
+            sb.Append(t.Index).Append('|').Append(t.Size).Append('|').Append(t.Duration).Append(';');
+
+        var digest = MD5.HashData(Encoding.UTF8.GetBytes(sb.ToString()));
+        return "mkv:" + Convert.ToHexString(digest);
     }
 }

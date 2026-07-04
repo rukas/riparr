@@ -1,0 +1,237 @@
+using Riparr.Core.Models;
+
+namespace Riparr.Core.Releases;
+
+/// <summary>Overall rip lifecycle of a release. Contribution readiness is orthogonal — see the
+/// computed <see cref="Release.AllTitlesNamed"/> / <see cref="Release.AllSubmitted"/> properties.</summary>
+public enum ReleaseStatus
+{
+    /// <summary>Scanned/known, but no disc has been ripped yet.</summary>
+    Scanned,
+
+    /// <summary>At least one disc ripped or ripping, but not all included discs are done.</summary>
+    Ripping,
+
+    /// <summary>Every disc has been ripped successfully.</summary>
+    Ripped,
+
+    /// <summary>All discs attempted but at least one failed (and none are still ripping).</summary>
+    Partial,
+}
+
+/// <summary>Rip state of a single disc within a release.</summary>
+public enum RipDiscState
+{
+    NotRipped,
+    Ripping,
+    Ripped,
+    Failed,
+    Partial,
+}
+
+/// <summary>
+/// The persistent system of record for a disc release — the single "release object" that both the rip
+/// flow and the contribute flow read and write. Replaces the old split between rip history (per-disc
+/// rows) and contribution drafts (a separate release-shaped aggregate): rip history and contributions
+/// are now views of this. Owns the disc metadata (the raw MakeMKV log + parsed <see cref="DiscInfo"/>)
+/// so nothing needs to be written to disk. Mutable (like <see cref="DiscInfo"/>) so the UI binds to it
+/// directly and the store round-trips the discs as JSON.
+/// </summary>
+public sealed class Release
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    // Release-level identity, carried from the scan/resolve (and the contribution create step).
+    public string? MediaTitle { get; set; }
+    public int? Year { get; set; }
+    public string? Upc { get; set; }
+    public string? Asin { get; set; }
+    public string? RegionCode { get; set; }
+    public string? Locale { get; set; }
+    public string? ReleaseTitle { get; set; }
+    public string? ReleaseSlug { get; set; }
+    public string? ReleaseDate { get; set; }
+    public string? CoverUrl { get; set; }
+    public ReleaseSource? Source { get; set; }
+
+    /// <summary>"Movie" or "Series" (DiscDB's media-item vocabulary); null when never determined.
+    /// DiscDB-matched scans are authoritative; unmatched scans carry a title heuristic the user can
+    /// correct on /contributions.</summary>
+    public string? MediaType { get; set; }
+
+    /// <summary>Whether this is a TV release. Rows that predate <see cref="MediaType"/> fall back to
+    /// "any title has a season" so their existing TV-style behavior (season-based disc slugs) is kept.</summary>
+    public bool IsSeries =>
+        string.Equals(MediaType, "Series", StringComparison.OrdinalIgnoreCase)
+        || (MediaType is null && Discs.Any(d => d.Titles.Any(t => t.Season is not null)));
+
+    /// <summary>True when matched to a TheDiscDB release (Track A): we know the disc list + per-title names.</summary>
+    public bool Identified { get; set; }
+
+    /// <summary>Library folder and stable grouping key (e.g. <c>Movie (Year)</c>), under which titles sit.</summary>
+    public string MediaFolder { get; set; } = "";
+
+    /// <summary>Catalogued disc count from TheDiscDB — authoritative when <see cref="Identified"/>;
+    /// <c>null</c> for an unmatched set, where <see cref="DiscCount"/> grows as discs are added.</summary>
+    public int? CatalogDiscCount { get; set; }
+
+    public List<ReleaseDisc> Discs { get; set; } = [];
+
+    public ReleaseStatus Status { get; set; } = ReleaseStatus.Scanned;
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    /// <summary>When this release's identify-mode rips were moved into the library layout ("Promote to
+    /// library"); null if never promoted. Orthogonal to <see cref="Status"/>, like contribution readiness.</summary>
+    public DateTimeOffset? PromotedAt { get; set; }
+
+    /// <summary>A short label for lists (media title + year, falling back to the release/disc name).</summary>
+    public string DisplayName =>
+        !string.IsNullOrWhiteSpace(MediaTitle)
+            ? Year is int y ? $"{MediaTitle} ({y})" : MediaTitle!
+            : !string.IsNullOrWhiteSpace(ReleaseTitle) ? ReleaseTitle!
+            : Discs.FirstOrDefault()?.DiscName is { Length: > 0 } dn ? dn
+            : "Untitled release";
+
+    /// <summary>Total discs for display: the catalogued count when known, else the discs seen so far.</summary>
+    public int DiscCount => CatalogDiscCount is int c && c > 0 ? c : Discs.Count;
+
+    public int RippedDiscCount => Discs.Count(d => d.RipState == RipDiscState.Ripped);
+
+    // --- Contribution readiness (orthogonal to rip status) ---
+    public IEnumerable<ReleaseTitle> IncludedTitles => Discs.SelectMany(d => d.Titles.Where(t => t.Included));
+    public int IncludedTitleCount => IncludedTitles.Count();
+    public int UnnamedTitleCount => IncludedTitles.Count(t => string.IsNullOrWhiteSpace(t.DiscDbName));
+    public bool AllTitlesNamed => IncludedTitleCount > 0 && UnnamedTitleCount == 0;
+    public bool AllSubmitted => Discs.Count > 0 && Discs.All(d => d.ContributeSubmitted);
+
+    /// <summary>The disc matching a re-scan's content hash, or <c>null</c>.</summary>
+    public ReleaseDisc? FindDisc(string? contentHash) =>
+        string.IsNullOrEmpty(contentHash)
+            ? null
+            : Discs.FirstOrDefault(d => string.Equals(d.ContentHash, contentHash, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Write a finished rip's per-title outcomes back onto the matching disc, then refresh status.
+    /// Locates the disc by content hash, falling back to <paramref name="discNumber"/> when the hash is
+    /// empty/unknown (an unreadable disc structure yields no hash) so results aren't silently dropped.</summary>
+    public void ApplyRipResults(string? contentHash, string outputDirectory, IEnumerable<RipJobTitle> titles, int? discNumber = null)
+    {
+        var disc = FindDisc(contentHash)
+            ?? (discNumber is int dn ? Discs.FirstOrDefault(d => d.DiscNumber == dn) : null);
+        if (disc is null) return;
+
+        disc.OutputDirectory = outputDirectory;
+        foreach (var jt in titles)
+        {
+            var rt = disc.Titles.FirstOrDefault(t => t.Index == jt.TitleIndex);
+            if (rt is null) continue;
+            rt.RipStatus = jt.Status;
+            rt.Error = jt.Error;
+            if (jt.Status == RipJobStatus.Completed)
+                rt.OutputPath = Path.Combine(outputDirectory, jt.OutputFileName + ".mkv");
+        }
+
+        disc.RipState = DeriveDiscState(disc.Titles.Where(t => t.Included).ToList());
+        RecomputeStatus();
+    }
+
+    /// <summary>Recompute <see cref="Status"/> from the discs' rip states. Call after any rip update.
+    /// "Ripped" requires every <em>catalogued</em> disc (see <see cref="DiscCount"/>), so a matched
+    /// multi-disc release stays in progress until the discs the user hasn't inserted are also done.</summary>
+    public void RecomputeStatus()
+    {
+        if (Discs.Count == 0 || Discs.All(d => d.RipState == RipDiscState.NotRipped))
+            Status = ReleaseStatus.Scanned;
+        else if (RippedDiscCount >= DiscCount && Discs.All(d => d.RipState == RipDiscState.Ripped))
+            Status = ReleaseStatus.Ripped;
+        else if (Discs.Any(d => d.RipState == RipDiscState.Ripping))
+            Status = ReleaseStatus.Ripping;
+        else if (Discs.Any(d => d.RipState is RipDiscState.Failed or RipDiscState.Partial))
+            Status = ReleaseStatus.Partial;
+        else
+            Status = ReleaseStatus.Ripping;
+    }
+
+    private static RipDiscState DeriveDiscState(List<ReleaseTitle> titles)
+    {
+        if (titles.Count == 0) return RipDiscState.NotRipped;
+        if (titles.Any(t => t.RipStatus == RipJobStatus.Running)) return RipDiscState.Ripping;
+
+        var done = titles.Count(t => t.RipStatus == RipJobStatus.Completed);
+        var failed = titles.Count(t => t.RipStatus == RipJobStatus.Failed);
+        if (done == titles.Count) return RipDiscState.Ripped;
+        if (failed > 0) return done > 0 ? RipDiscState.Partial : RipDiscState.Failed;
+        return done > 0 ? RipDiscState.Partial : RipDiscState.NotRipped;
+    }
+}
+
+/// <summary>One physical disc of a release: identity (content hash), the cached DiscDB payload
+/// (<see cref="RawLog"/> + <see cref="DiscInfo"/>), its titles, and rip/contribute status.</summary>
+public sealed class ReleaseDisc
+{
+    /// <summary>1-based disc number within the release.</summary>
+    public int DiscNumber { get; set; } = 1;
+
+    public string DiscName { get; set; } = "";
+
+    /// <summary>"Blu-ray" / "4K UHD" / "DVD" — the user can refine when contributing.</summary>
+    public string Format { get; set; } = "Blu-ray";
+
+    public string Slug { get; set; } = "";
+
+    /// <summary>Local content hash; a re-scan of the same disc resolves back to this disc.</summary>
+    public string ContentHash { get; set; } = "";
+
+    /// <summary>The raw <c>makemkvcon --robot info</c> log — the TheDiscDB contribution payload, cached so
+    /// the disc never needs re-inserting to submit and nothing is written to disk.</summary>
+    public string RawLog { get; set; } = "";
+
+    /// <summary>Full parsed MakeMKV structure (titles, segment maps, content hash).</summary>
+    public DiscInfo DiscInfo { get; set; } = new();
+
+    public List<ReleaseTitle> Titles { get; set; } = [];
+
+    public RipDiscState RipState { get; set; } = RipDiscState.NotRipped;
+
+    /// <summary>Where this disc's titles were ripped to, once ripped.</summary>
+    public string? OutputDirectory { get; set; }
+
+    /// <summary>True once this disc's TheDiscDB hand-off (log upload + identify) has been completed.</summary>
+    public bool ContributeSubmitted { get; set; }
+}
+
+/// <summary>
+/// One title on a release disc: the cached MakeMKV structure, the rip destination + outcome, and the
+/// contribution fields (name/type/season/episode) the user fills in after watching.
+/// </summary>
+public sealed class ReleaseTitle
+{
+    public int Index { get; set; }
+
+    // Cached structure (what the user matches against what they watched).
+    public string Duration { get; set; } = "";
+    public string DisplaySize { get; set; } = "";
+    public long Size { get; set; }
+    public int Chapters { get; set; }
+    public string SourceFile { get; set; } = "";
+    public string SegmentMap { get; set; } = "";
+
+    /// <summary>Whether this title is kept for the rip / contribution.</summary>
+    public bool Included { get; set; } = true;
+
+    /// <summary>Rip destination filename (relative to the media folder), e.g. <c>Season 01/Show - S01E01</c>.</summary>
+    public string? OutputFileName { get; set; }
+
+    /// <summary>The DiscDB title name submitted when contributing (filled in after watching).</summary>
+    public string? DiscDbName { get; set; }
+
+    public string Type { get; set; } = "Extra";
+    public int? Season { get; set; }
+    public int? Episode { get; set; }
+
+    public RipJobStatus RipStatus { get; set; } = RipJobStatus.Queued;
+    public string? Error { get; set; }
+
+    /// <summary>Path of the ripped file (the handle the user watches to identify the title), if any.</summary>
+    public string? OutputPath { get; set; }
+}
