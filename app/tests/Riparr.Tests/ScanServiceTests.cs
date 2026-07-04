@@ -92,12 +92,56 @@ public class ScanServiceTests
         Assert.False(row.SuggestedKeep);
     }
 
-    private sealed class FakeDrives : IDriveService
+    [Fact]
+    public async Task UnmatchedDiscFormatComesFromDiscStructure()
+    {
+        // A DVD whose MakeMKV source files don't end in .vob/.ifo used to fall through the old
+        // source-file heuristic and get tagged "Blu-ray" — the physical structure is authoritative.
+        var discInfo = new DiscInfo
+        {
+            Name = "",
+            Titles = [new LocalTitle { Index = 0, Duration = "1:00:00", Size = 1, SourceFile = "title00" }],
+        };
+        var dvd = new DiscStructure(DiscMediaType.Dvd, [new DiscFile("VTS_01_1.VOB", 123)]);
+
+        var service = new ScanService(
+            new FakeDrives(dvd),
+            new FakeMakeMkv(new MakeMkvScanResult(discInfo, "raw")),
+            ResolverReturning(null),
+            TestOptionsMonitor.Of(new RiparrOptions()));
+
+        var result = await service.ScanAsync(driveIndex: 0, upc: null);
+
+        Assert.Equal("DVD", result.DiscFormat);
+    }
+
+    [Fact]
+    public async Task UnmatchedDiscWithoutStructureHasNoDetectedFormat()
+    {
+        var discInfo = new DiscInfo
+        {
+            Name = "",
+            Titles = [new LocalTitle { Index = 0, Duration = "1:00:00", Size = 1 }],
+        };
+
+        var service = new ScanService(
+            new FakeDrives(),
+            new FakeMakeMkv(new MakeMkvScanResult(discInfo, "raw")),
+            ResolverReturning(null),
+            TestOptionsMonitor.Of(new RiparrOptions()));
+
+        var result = await service.ScanAsync(driveIndex: 0, upc: null);
+
+        // No structure read -> null, so the merger's source-file heuristic stays the last resort.
+        Assert.Null(result.DiscFormat);
+    }
+
+    private sealed class FakeDrives(DiscStructure? structure = null) : IDriveService
     {
         public Task<IReadOnlyList<OpticalDrive>> ListDrivesAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<OpticalDrive>>([new OpticalDrive(0, "D:")]);
         public Task<DiscStructure?> ReadDiscStructureAsync(int driveIndex, CancellationToken ct = default) =>
-            Task.FromResult<DiscStructure?>(null); // no structure -> empty content hash
+            Task.FromResult(structure); // default: no structure -> empty content hash
         public Task EjectAsync(int driveIndex, CancellationToken ct = default) => Task.CompletedTask;
     }
 

@@ -70,6 +70,23 @@ public class MediaNamerTests
         Assert.Equal("Teaser-trailer", MediaNamer.GetTitleRelativePath(r, trailer, 1, "", Defaults));
     }
 
+    [Theory]
+    [InlineData("Extra", "other")]
+    [InlineData("DeletedScene", "deleted")]
+    [InlineData("Trailer", "trailer")]
+    [InlineData("Featurette", "featurette")]
+    [InlineData("Interview", "interview")]
+    [InlineData("Short", "short")]
+    [InlineData("Scene", "scene")]
+    [InlineData("Music", "other")] // no Plex music-video suffix — falls back to "other"
+    [InlineData("SomethingUnknown", "other")] // unmapped types fall back to "other"
+    public void ExtraTypeMapsToPlexSuffix(string itemType, string expectedSuffix)
+    {
+        var r = Movie();
+        var extra = new DiscDbTitle { Index = 1, HasItem = true, ItemType = itemType, Item = new DiscDbItem { Title = "Bonus", Type = itemType } };
+        Assert.Equal($"Bonus-{expectedSuffix}", MediaNamer.GetTitleRelativePath(r, extra, 1, "", Defaults));
+    }
+
     [Fact]
     public void NoReleaseFallsBackToDiscName()
     {

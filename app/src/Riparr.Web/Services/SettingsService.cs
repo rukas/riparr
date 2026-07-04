@@ -35,8 +35,14 @@ public sealed class SettingsService(IOptionsMonitor<RiparrOptions> options, IHos
                 ExecutablePath = c.MakeMkv.ExecutablePath,
                 MinLengthSeconds = c.MakeMkv.MinLengthSeconds,
             },
-            Output = new OutputOptions { BasePath = c.Output.BasePath },
+            Output = new OutputOptions
+            {
+                MoviesPath = c.Output.MoviesPath,
+                SeriesPath = c.Output.SeriesPath,
+                IdentifyPath = c.Output.IdentifyPath,
+            },
             DiscDb = new DiscDbOptions { ApiUrl = c.DiscDb.ApiUrl, ImageBaseUrl = c.DiscDb.ImageBaseUrl },
+            Contribution = new ContributionOptions { BaseUrl = c.Contribution.BaseUrl },
             Naming = new NamingOptions
             {
                 MovieFolderFormat = c.Naming.MovieFolderFormat,
@@ -46,6 +52,14 @@ public sealed class SettingsService(IOptionsMonitor<RiparrOptions> options, IHos
                 EpisodeFileFormat = c.Naming.EpisodeFileFormat,
             },
             DataPath = c.DataPath, // not on the form, but round-trip it so saving doesn't reset it
+            // Round-trip mock settings too: they're not on the form, and the saved overrides file is
+            // highest-precedence, so omitting them would persist Enabled=false and disable mock mode.
+            Mock = new MockOptions
+            {
+                Enabled = c.Mock.Enabled,
+                FixturePath = c.Mock.FixturePath,
+                RipSeconds = c.Mock.RipSeconds,
+            },
         };
     }
 

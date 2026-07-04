@@ -9,6 +9,26 @@
     <link rel="stylesheet" href="@Assets["lib/bootstrap/dist/css/bootstrap.min.css"]" />
     <link rel="stylesheet" href="@Assets["app.css"]" />
     <link rel="stylesheet" href="@Assets["Riparr.Web.styles.css"]" />
+    <script>
+        // Apply the saved theme before first paint so there's no light-mode flash.
+        (function () {
+            const KEY = 'riparr-theme';
+            const media = window.matchMedia('(prefers-color-scheme: dark)');
+            const resolve = pref => (pref === 'dark' || pref === 'light')
+                ? pref
+                : (media.matches ? 'dark' : 'light');
+            const apply = pref => document.documentElement.setAttribute('data-bs-theme', resolve(pref));
+            apply(localStorage.getItem(KEY) || 'auto');
+            window.riparrTheme = {
+                get: () => localStorage.getItem(KEY) || 'auto',
+                set: pref => { localStorage.setItem(KEY, pref); apply(pref); }
+            };
+            // Follow the OS setting live while in Auto mode.
+            media.addEventListener('change', () => {
+                if ((localStorage.getItem(KEY) || 'auto') === 'auto') apply('auto');
+            });
+        })();
+    </script>
     <ImportMap />
     <link rel="icon" type="image/png" href="favicon.png" />
     <HeadOutlet @rendermode="InteractiveServer" />

@@ -12,12 +12,17 @@ namespace Riparr.Core.Naming;
 /// </summary>
 public static class MediaNamer
 {
-    // DiscDB item type -> Plex inline-extra suffix.
+    // DiscDB item type -> Plex inline-extra suffix. Anything unmapped falls back to "other".
     private static readonly Dictionary<string, string> ExtraTypeMap = new()
     {
         ["Extra"] = "other",
         ["DeletedScene"] = "deleted",
         ["Trailer"] = "trailer",
+        ["Featurette"] = "featurette",
+        ["Interview"] = "interview",
+        ["Short"] = "short",
+        ["Scene"] = "scene",
+        // No Plex/Jellyfin extras suffix for music videos — falls through to "other".
     };
 
     /// <summary>The library folder for the release (e.g. <c>Blade Runner (1982)</c>), already sanitized.</summary>
@@ -68,11 +73,12 @@ public static class MediaNamer
         return Segment(isTv ? $"{name} Title {titleIndex:00}" : $"{name} ({media?.Year}) Title {titleIndex:00}");
     }
 
-    /// <summary>Sample movie + episode outputs for the Settings live preview.</summary>
+    /// <summary>Sample movie + episode outputs for the Settings live preview. The movie sample
+    /// carries an edition so the {Edition} token's effect is visible.</summary>
     public static string PreviewMovie(NamingOptions o)
     {
         var r = SampleMovie();
-        return $"{GetMediaFolderName(r, "", o)}/{GetTitleRelativePath(r, r.Release!.Discs[0].Titles[0], 0, "", o)}.mkv";
+        return $"{GetMediaFolderName(r, "", o)}/{GetTitleRelativePath(r, r.Release!.Discs[0].Titles[0], 0, "The Final Cut", o)}.mkv";
     }
 
     public static string PreviewEpisode(NamingOptions o)

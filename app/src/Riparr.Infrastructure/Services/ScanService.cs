@@ -28,7 +28,12 @@ public sealed class ScanService(
         // 2. MakeMKV scan -> parsed titles.
         var scan = await makeMkv.ScanDiscAsync(driveIndex, options.CurrentValue.MakeMkv.MinLengthSeconds, ct);
         var discInfo = scan.DiscInfo;
-        discInfo.ContentHash = contentHash;
+        // Fall back to a structure-derived pseudo-hash when the on-disc structure couldn't be read (empty
+        // hash) but we still parsed titles — so the disc can be located on the Release for rip write-back
+        // and a re-scan doesn't append a duplicate disc.
+        discInfo.ContentHash = !string.IsNullOrEmpty(contentHash)
+            ? contentHash
+            : discInfo.Titles.Count > 0 ? DiscContentHasher.ComputeStructureHash(discInfo.Titles) : "";
 
         // 3. Resolve the release (content hash -> UPC -> Amazon -> label).
         var release = await resolver.ResolveAsync(upc, discInfo, driveIndex, ct);
@@ -40,6 +45,13 @@ public sealed class ScanService(
         var mapping = TitleMapper.GetDiscTitleMapping(
             discInfo, release, discIndex, namingOptions: options.CurrentValue.Naming);
         var mappedByIndex = mapping.Titles.ToDictionary(t => t.Index);
+
+        // Track fork: a real TheDiscDB release means we know the disc list + per-title names (Track A).
+        var identified = release?.Source == ReleaseSource.DiscDb;
+        var matchedDisc = release?.Release?.Discs.FirstOrDefault(d => d.Index == mapping.MatchedDiscIndex);
+        var releaseDiscs = release?.Release?.Discs
+            .Select(d => new ReleaseDiscSummary(d.Index, d.Name, d.Format))
+            .ToList() ?? [];
 
         // 6. Merge: one row per local title, carrying the resolved name where one matched.
         var titles = discInfo.Titles.Select(lt =>
@@ -57,7 +69,9 @@ public sealed class ScanService(
                 MatchTier: m?.MatchTier,
                 IsMapped: isMapped,
                 SuggestedKeep: isMapped, // default keep DiscDB-mapped items, skip the rest
-                SourceFile: lt.SourceFile);
+                SourceFile: lt.SourceFile,
+                Season: m?.DiscDbTitle?.Season ?? m?.DiscDbTitle?.Item?.Season,
+                Episode: m?.DiscDbTitle?.Episode ?? m?.DiscDbTitle?.Item?.Episode);
         }).ToList();
 
         return new ScanResult(
@@ -73,6 +87,31 @@ public sealed class ScanService(
             Titles: titles,
             Messages: discInfo.Errors,
             DiscInfo: discInfo,
-            RawMakeMkvOutput: scan.RawOutput);
+            RawMakeMkvOutput: scan.RawOutput,
+            // Carry release identifiers for the contribute-to-TheDiscDB hand-off. Prefer the resolved
+            // release's UPC, falling back to whatever the user typed into the scan form.
+            Upc: release?.Release?.Upc ?? upc,
+            Asin: release?.Release?.Asin,
+            RegionCode: release?.Release?.RegionCode,
+            Locale: release?.Release?.Locale,
+            ReleaseTitle: release?.Release?.Title ?? release?.Release?.FullTitle,
+            ReleaseSlug: release?.Release?.Slug,
+            DiscSlug: matchedDisc?.Slug,
+            ReleaseDate: release?.Release?.ReleaseDate,
+            MediaType: release?.MediaItem?.Type,
+            Identified: identified,
+            // Prefer the matched DiscDB disc's format; otherwise the physical structure we just read is
+            // authoritative (BDMV → Blu-ray, VIDEO_TS → DVD) — the old source-file heuristic mis-tagged
+            // DVDs as Blu-ray when it fell through.
+            DiscFormat: matchedDisc?.Format ?? FormatFromStructure(structure),
+            ReleaseDiscs: releaseDiscs);
     }
+
+    private static string? FormatFromStructure(DiscStructure? structure) => structure?.MediaType switch
+    {
+        DiscMediaType.BluRay => "Blu-ray",
+        DiscMediaType.UhdBluRay => "4K UHD",
+        DiscMediaType.Dvd => "DVD",
+        _ => null,
+    };
 }

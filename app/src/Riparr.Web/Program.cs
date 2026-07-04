@@ -1,6 +1,7 @@
 using Riparr.Core.Configuration;
 using Riparr.Infrastructure;
 using Riparr.Web.Components;
+using Riparr.Web.Endpoints;
 using Riparr.Web.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -16,8 +17,11 @@ builder.Configuration.AddJsonFile(
     optional: true, reloadOnChange: true);
 
 // Bind app options (appsettings + env overrides + settings file) and register Riparr services.
+// Mock mode (dev-only flag) swaps in fixture-driven drive/MakeMKV/DiscDB services — read here at
+// startup because those services are singletons.
 builder.Services.Configure<RiparrOptions>(builder.Configuration.GetSection(RiparrOptions.SectionName));
-builder.Services.AddRiparrInfrastructure();
+builder.Services.AddRiparrInfrastructure(
+    builder.Configuration.GetValue<bool>($"{RiparrOptions.SectionName}:Mock:Enabled"));
 
 // Per-circuit scan/rip flow state so navigation between pages doesn't lose an in-progress scan/rip.
 builder.Services.AddScoped<SessionState>();
@@ -38,6 +42,7 @@ app.UseHttpsRedirection();
 app.UseAntiforgery();
 
 app.MapStaticAssets();
+app.MapMediaEndpoints();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 

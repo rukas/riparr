@@ -149,14 +149,17 @@ public static class TitleMapper
     {
         var localTitle = match.Title;
         var edition = "";
-        if (hasMultipleEditions && string.IsNullOrEmpty(dbTitle.ItemType))
+        if (hasMultipleEditions && dbTitle.ItemType == "MainMovie")
         {
-            if (!string.IsNullOrEmpty(dbTitle.Description)) edition = dbTitle.Description;
-            else if (!string.IsNullOrEmpty(dbTitle.Comment)) edition = dbTitle.Comment;
-            else edition = $"Edition_DB{dbTitle.Id}";
-            edition = FileNameSanitizer.SanitizeEdition(edition);
+            // Multi-cut disc: the community convention names each cut "Movie Title (Cut)", so lift
+            // the parenthetical into the Plex edition tag — the filename's movie title stays clean
+            // ("This Is 40 (2012) {edition-Unrated}.mkv"). A bare-titled cut stays untagged (Plex
+            // treats it as the default edition) rather than guessing "Theatrical".
+            var cut = EditionExtractor.FromTitleName(
+                releaseData.MediaItem?.Title, dbTitle.Item?.Title ?? dbTitle.Description);
+            if (cut is not null) edition = FileNameSanitizer.SanitizeEdition(cut);
         }
-        else if (!string.IsNullOrEmpty(resolutionEdition) && dbTitle.ItemType == "MainMovie")
+        if (edition.Length == 0 && !string.IsNullOrEmpty(resolutionEdition) && dbTitle.ItemType == "MainMovie")
         {
             // Keeping both resolutions: tag the main feature so 4K/1080p copies don't collide.
             edition = resolutionEdition;

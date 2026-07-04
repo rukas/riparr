@@ -1,9 +1,11 @@
 @page "/settings"
 @rendermode InteractiveServer
+@using System.IO
 @using Riparr.Core.Configuration
 @using Riparr.Core.Naming
 @using Riparr.Web.Services
 @inject SettingsService SettingsSvc
+@inject IJSRuntime JS
 
 <PageTitle>Riparr — Settings</PageTitle>
 
@@ -13,6 +15,23 @@
     These override <code>appsettings.json</code> and environment defaults and apply immediately —
     no restart. Saved to <code>data/Riparr-settings.json</code>.
 </p>
+
+<div style="max-width: 40rem;">
+    <h5 class="mt-3">Appearance</h5>
+    <label class="form-label">Theme</label>
+    <div class="btn-group d-block" role="group" aria-label="Theme">
+        @foreach (var (value, label, icon) in _themes)
+        {
+            <button type="button" class="btn @(_theme == value ? "btn-primary" : "btn-outline-secondary")"
+                    @onclick="() => SetThemeAsync(value)">
+                <span class="me-1">@icon</span>@label
+            </button>
+        }
+    </div>
+    <div class="form-text">
+        Saved in this browser. <strong>Auto</strong> follows your operating system's light/dark setting.
+    </div>
+</div>
 
 @if (_edit is not null)
 {
@@ -32,9 +51,27 @@
 
         <h5 class="mt-3">Output</h5>
         <div class="mb-3">
-            <label class="form-label">Base path</label>
-            <input class="form-control" @bind="_edit.Output.BasePath" placeholder="Output" />
-            <div class="form-text">Where rips are written (Docker maps this to <code>/output</code>).</div>
+            <label class="form-label">Movie library</label>
+            <input class="form-control" @bind="_edit.Output.MoviesPath" placeholder="Output/Movies" />
+            <div class="form-text">The folder Plex/Jellyfin watches for movies. Absolute (e.g. <code>C:\Media\Movies</code>) or relative to the working directory. Must already exist — Riparr never creates library roots.</div>
+            @if (MissingDir(_edit.Output.MoviesPath) is { } moviesPath)
+            {
+                <div class="form-text text-danger">Folder not found: <code>@moviesPath</code> — rips and promotes into it will refuse until it exists.</div>
+            }
+        </div>
+        <div class="mb-3">
+            <label class="form-label">TV library</label>
+            <input class="form-control" @bind="_edit.Output.SeriesPath" placeholder="Output/TV" />
+            <div class="form-text">The folder Plex/Jellyfin watches for TV series. Same rules as the movie library.</div>
+            @if (MissingDir(_edit.Output.SeriesPath) is { } seriesPath)
+            {
+                <div class="form-text text-danger">Folder not found: <code>@seriesPath</code> — rips and promotes into it will refuse until it exists.</div>
+            }
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Identify staging</label>
+            <input class="form-control" @bind="_edit.Output.IdentifyPath" placeholder="Output/_identify" />
+            <div class="form-text">Temp space where unidentified discs are ripped for watching/naming. Created automatically; files move to the library via <em>Promote to library</em> on the Contributions page.</div>
         </div>
 
         <h5 class="mt-3">Naming (Plex / Jellyfin)</h5>
@@ -45,6 +82,14 @@
             <code>{Episode Title}</code> — add <code>:00</code> to zero-pad numbers, and
             <code>{ - {Token}}</code> for a separator that disappears when the token is empty.
         </p>
+        <p class="form-text mt-0">
+            <code>{Edition}</code> renders as a Plex/Jellyfin edition tag and is otherwise empty:
+            on a multi-cut disc it comes from the cut in the catalogue name
+            (<code>This Is 40 (Unrated)</code> → <code>{edition-Unrated}</code>, with the movie
+            title kept clean), and when keeping both copies of a 4K + Blu-ray combo pack it carries
+            the resolution (<code>{edition-4K}</code> / <code>{edition-1080p}</code>).
+        </p>
+        <h6 class="mt-4 pb-1 border-bottom text-uppercase text-muted fw-semibold" style="font-size: .75rem; letter-spacing: .08em;">Movies</h6>
         <div class="mb-2">
             <label class="form-label">Movie folder</label>
             <input class="form-control" @bind="_edit.Naming.MovieFolderFormat" @bind:event="oninput" />
@@ -53,6 +98,12 @@
             <label class="form-label">Movie file</label>
             <input class="form-control" @bind="_edit.Naming.MovieFileFormat" @bind:event="oninput" />
         </div>
+        <div class="alert alert-secondary py-2 small">
+            <div><strong>Preview</strong></div>
+            <div><code>@MediaNamer.PreviewMovie(_edit.Naming)</code></div>
+        </div>
+
+        <h6 class="mt-4 pb-1 border-bottom text-uppercase text-muted fw-semibold" style="font-size: .75rem; letter-spacing: .08em;">TV series</h6>
         <div class="mb-2">
             <label class="form-label">Series folder</label>
             <input class="form-control" @bind="_edit.Naming.SeriesFolderFormat" @bind:event="oninput" />
@@ -67,8 +118,7 @@
         </div>
         <div class="alert alert-secondary py-2 small">
             <div><strong>Preview</strong></div>
-            <div>Movie: <code>@MediaNamer.PreviewMovie(_edit.Naming)</code></div>
-            <div>Episode: <code>@MediaNamer.PreviewEpisode(_edit.Naming)</code></div>
+            <div><code>@MediaNamer.PreviewEpisode(_edit.Naming)</code></div>
         </div>
 
         <h5 class="mt-3">TheDiscDB</h5>
@@ -95,7 +145,44 @@
     private RiparrOptions? _edit;
     private bool _saved;
 
+    private string _theme = "auto";
+    private static readonly (string Value, string Label, string Icon)[] _themes =
+    [
+        ("light", "Light", "☀"),
+        ("dark", "Dark", "🌙"),
+        ("auto", "Auto", "🖥"),
+    ];
+
     protected override void OnInitialized() => _edit = SettingsSvc.CurrentCopy();
+
+    // localStorage is only reachable once we're interactive (not during prerender).
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        _theme = await JS.InvokeAsync<string>("riparrTheme.get");
+        StateHasChanged();
+    }
+
+    private async Task SetThemeAsync(string value)
+    {
+        _theme = value;
+        await JS.InvokeVoidAsync("riparrTheme.set", value);
+    }
+
+    // The resolved path when the configured library root doesn't exist on disk, else null.
+    private static string? MissingDir(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        try
+        {
+            var full = Path.GetFullPath(path);
+            return Directory.Exists(full) ? null : full;
+        }
+        catch (Exception)
+        {
+            return path; // unparseable path — show it as-is
+        }
+    }
 
     private async Task SaveAsync()
     {

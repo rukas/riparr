@@ -22,7 +22,11 @@ public static class DiscStructureReader
         if (Directory.Exists(bdmvStream))
         {
             var files = EnumerateDiscFiles(bdmvStream, ".m2ts");
-            if (files.Count > 0) return new DiscStructure(DiscMediaType.BluRay, files);
+            if (files.Count > 0)
+            {
+                var type = IsUhd(Path.Combine(root, "BDMV")) ? DiscMediaType.UhdBluRay : DiscMediaType.BluRay;
+                return new DiscStructure(type, files);
+            }
         }
 
         var videoTs = Path.Combine(root, "VIDEO_TS");
@@ -33,6 +37,29 @@ public static class DiscStructureReader
         }
 
         return null;
+    }
+
+    // A UHD Blu-ray is BDMV spec v3: index.bdmv starts "INDX0300", a version that exists only for
+    // UHD (regular BD is 0100/0200). The file is unencrypted, so this works even on drives that
+    // can't decrypt UHD content. Best-effort: unreadable/missing header just means "regular BD".
+    private static bool IsUhd(string bdmvDir)
+    {
+        try
+        {
+            // Locate index.bdmv case-insensitively (a Linux mount is case-sensitive).
+            var index = new DirectoryInfo(bdmvDir).GetFiles()
+                .FirstOrDefault(f => f.Name.Equals("index.bdmv", StringComparison.OrdinalIgnoreCase));
+            if (index is null) return false;
+
+            using var stream = index.OpenRead();
+            Span<byte> header = stackalloc byte[8];
+            return stream.ReadAtLeast(header, 8, throwOnEndOfStream: false) == 8
+                && System.Text.Encoding.ASCII.GetString(header) == "INDX0300";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     // Match by extension case-insensitively: optical media uses uppercase VIDEO_TS/.VOB but a

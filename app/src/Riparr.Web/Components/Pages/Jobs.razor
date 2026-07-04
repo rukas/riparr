@@ -3,10 +3,12 @@
 @implements IDisposable
 @using Riparr.Core.Abstractions
 @using Riparr.Core.Models
+@using Riparr.Core.Releases
 @using Riparr.Web.Services
 @inject IRipJobStore JobStore
-@inject IRipHistoryStore HistoryStore
+@inject IReleaseStore ReleaseStore
 @inject SessionState Session
+@inject NavigationManager Nav
 
 <PageTitle>Riparr — Rips</PageTitle>
 
@@ -37,7 +39,7 @@ else
             <tr><th>Created</th><th>Disc</th><th>Titles</th><th>Status</th><th>Current</th></tr>
         </thead>
         <tbody>
-            @foreach (var g in GroupByRelease(active, j => j.ReleaseKey, j => j.ReleaseTitle, j => j.DiscCount))
+            @foreach (var g in GroupByRelease(active))
             {
                 @if (g.Grouped)
                 {
@@ -63,58 +65,82 @@ else
     </table>
 }
 
-<h2 class="h4 mt-4">History</h2>
-@if (_entries is null)
+<h2 class="h4 mt-4">Releases</h2>
+@if (_releases is null)
 {
     <p><em>Loading…</em></p>
 }
-else if (_entries.Count == 0)
+else if (_releases.Count == 0)
 {
-    <p class="text-muted">No finished rips recorded yet.</p>
+    <p class="text-muted">No releases recorded yet.</p>
 }
 else
 {
     <table class="table table-sm align-middle">
         <thead>
-            <tr><th>When</th><th>Disc</th><th>Titles</th><th>Status</th><th>Output</th></tr>
+            <tr><th>Updated</th><th>Release</th><th>Discs</th><th>Status</th><th></th></tr>
         </thead>
         <tbody>
-            @foreach (var g in GroupByRelease(_entries, e => e.ReleaseKey, e => e.ReleaseTitle, e => e.DiscCount))
+            @foreach (var r in _releases)
             {
-                @if (g.Grouped)
-                {
-                    <tr class="table-light"><td colspan="5"><strong>@g.Title</strong> — @g.DiscCount discs</td></tr>
-                }
-                @foreach (var e in g.Items)
-                {
                 <tr>
-                    <td class="text-nowrap">@e.RecordedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm")</td>
+                    <td class="text-nowrap">@r.UpdatedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm")</td>
                     <td>
-                        @e.DiscName @DiscBadge(g.Grouped, e.DiscNumber, e.DiscCount)
-                        @if (_expanded == e.Id)
+                        @r.DisplayName
+                        @if (!r.Identified) { <span class="badge bg-warning text-dark ms-1">unmatched</span> }
+                        @if (_expanded == r.Id)
                         {
-                            <ul class="small text-muted mb-0 mt-1">
-                                @foreach (var t in e.Titles)
-                                {
-                                    <li>
-                                        @(t.OutputFileName).mkv
-                                        <span class="badge bg-@StatusColor(t.Status)">@t.Status</span>
-                                        @if (!string.IsNullOrEmpty(t.Error)) { <span class="text-danger">— @t.Error</span> }
-                                    </li>
-                                }
-                            </ul>
+                            @foreach (var disc in r.Discs.OrderBy(d => d.DiscNumber))
+                            {
+                                <div class="small text-muted mt-1">
+                                    <strong>Disc @disc.DiscNumber — @disc.DiscName</strong>
+                                    <span class="badge bg-@DiscColor(disc.RipState) ms-1">@disc.RipState</span>
+                                    @if (!string.IsNullOrEmpty(disc.OutputDirectory)) { <code class="ms-1">@disc.OutputDirectory</code> }
+                                    <ul class="mb-0">
+                                        @foreach (var t in disc.Titles.Where(t => t.Included).OrderBy(t => t.Index))
+                                        {
+                                            <li>
+                                                @(t.OutputFileName ?? t.DiscDbName ?? $"Title {t.Index:00}").mkv
+                                                @if (t.RipStatus == RipJobStatus.Completed)
+                                                {
+                                                    <MediaLinks ReleaseId="r.Id" DiscNumber="disc.DiscNumber" TitleIndex="t.Index" OutputPath="@t.OutputPath" />
+                                                }
+                                                @if (!string.IsNullOrEmpty(t.Duration) || !string.IsNullOrEmpty(t.DisplaySize))
+                                                {
+                                                    <span class="text-muted">— @t.Duration@(string.IsNullOrEmpty(t.DisplaySize) ? "" : $", {t.DisplaySize}")</span>
+                                                }
+                                                <span class="badge bg-@StatusColor(t.RipStatus)">@t.RipStatus</span>
+                                                @if (!string.IsNullOrEmpty(t.Error)) { <span class="text-danger">— @t.Error</span> }
+                                            </li>
+                                        }
+                                    </ul>
+                                </div>
+                            }
                         }
                     </td>
-                    <td>@e.CompletedTitleCount/@e.TitleCount</td>
-                    <td><span class="badge bg-@StatusColor(e.Status)">@e.Status</span></td>
-                    <td class="small">
-                        <code>@e.OutputDirectory</code>
-                        <button class="btn btn-link btn-sm p-0 ms-2" @onclick="() => Toggle(e.Id)">
-                            @(_expanded == e.Id ? "hide" : "titles")
-                        </button>
+                    <td>@r.RippedDiscCount/@r.DiscCount</td>
+                    <td><span class="badge bg-@ReleaseColor(r.Status)">@r.Status</span></td>
+                    <td class="text-nowrap">
+                        @if (_confirmDelete == r.Id)
+                        {
+                            <span class="text-danger small me-1">Remove?</span>
+                            <button class="btn btn-danger btn-sm me-1" @onclick="() => DeleteAsync(r.Id)">Yes</button>
+                            <button class="btn btn-outline-secondary btn-sm" @onclick="CancelDelete">No</button>
+                        }
+                        else
+                        {
+                            <button class="btn btn-link btn-sm p-0 me-2" @onclick="() => Toggle(r.Id)">
+                                @(_expanded == r.Id ? "hide" : "details")
+                            </button>
+                            @if (!r.Identified)
+                            {
+                                <button class="btn btn-outline-success btn-sm me-1" @onclick="() => ContributeAsync(r.Id)"
+                                        title="Contribute to TheDiscDB">Contribute</button>
+                            }
+                            <button class="btn btn-outline-danger btn-sm" @onclick="() => _confirmDelete = r.Id" title="Remove">✕</button>
+                        }
                     </td>
                 </tr>
-                }
             }
         </tbody>
     </table>
@@ -122,27 +148,24 @@ else
 
 @code {
     private System.Threading.Timer? _timer;
-    private IReadOnlyList<RipHistoryEntry>? _entries;
+    private IReadOnlyList<Release>? _releases;
     private Guid? _expanded;
+    private Guid? _confirmDelete;
     private bool _hadActive;
 
     protected override async Task OnInitializedAsync()
     {
         Session.Changed += OnSessionChanged;
-        _entries = await HistoryStore.GetRecentAsync();
+        _releases = await ReleaseStore.GetAllAsync();
         _hadActive = HasActive();
-        // Light auto-refresh so running jobs update without manual reload.
         _timer = new System.Threading.Timer(_ => InvokeAsync(Tick), null, 1000, 1000);
     }
 
     private async Task Tick()
     {
-        // When the last active rip finishes, a fresh history entry was just recorded — reload it once.
+        // When the last active rip finishes, the worker just wrote results back to a Release — reload once.
         var nowActive = HasActive();
-        if (_hadActive && !nowActive)
-        {
-            _entries = await HistoryStore.GetRecentAsync();
-        }
+        if (_hadActive && !nowActive) _releases = await ReleaseStore.GetAllAsync();
         _hadActive = nowActive;
         StateHasChanged();
     }
@@ -154,37 +177,50 @@ else
 
     private void Toggle(Guid id) => _expanded = _expanded == id ? null : id;
 
-    // A run of items rendered together: either one standalone disc (Grouped == false) or all the
-    // discs of a multi-disc release under a shared header (Grouped == true). First-seen order is kept.
-    private sealed record ReleaseGroup<T>(string? Title, int DiscCount, bool Grouped, List<T> Items);
-
-    private static List<ReleaseGroup<T>> GroupByRelease<T>(
-        IEnumerable<T> items, Func<T, string?> key, Func<T, string?> title, Func<T, int> discCount)
+    private async Task ContributeAsync(Guid id)
     {
-        var groups = new List<ReleaseGroup<T>>();
-        var byKey = new Dictionary<string, ReleaseGroup<T>>();
+        // Open the hand-off on the Contributions page so the nav highlights Contributions (not Scan).
+        await Session.ContributeFromReleaseAsync(id);
+        Nav.NavigateTo("/contributions");
+    }
+
+    private async Task DeleteAsync(Guid id)
+    {
+        await ReleaseStore.DeleteAsync(id);
+        _releases = await ReleaseStore.GetAllAsync();
+        _confirmDelete = null;
+        if (_expanded == id) _expanded = null;
+    }
+
+    private void CancelDelete() => _confirmDelete = null;
+
+    // A run of in-flight jobs rendered together: a standalone disc, or all discs of a multi-disc release.
+    private sealed record ReleaseGroup(string? Title, int DiscCount, bool Grouped, List<RipJob> Items);
+
+    private static List<ReleaseGroup> GroupByRelease(IEnumerable<RipJob> items)
+    {
+        var groups = new List<ReleaseGroup>();
+        var byKey = new Dictionary<string, ReleaseGroup>();
         foreach (var item in items)
         {
-            var k = key(item);
-            if (discCount(item) > 1 && !string.IsNullOrEmpty(k))
+            if (item.DiscCount > 1 && !string.IsNullOrEmpty(item.ReleaseKey))
             {
-                if (!byKey.TryGetValue(k, out var g))
+                if (!byKey.TryGetValue(item.ReleaseKey, out var g))
                 {
-                    g = new ReleaseGroup<T>(title(item), discCount(item), true, new List<T>());
-                    byKey[k] = g;
+                    g = new ReleaseGroup(item.ReleaseTitle, item.DiscCount, true, []);
+                    byKey[item.ReleaseKey] = g;
                     groups.Add(g);
                 }
                 g.Items.Add(item);
             }
             else
             {
-                groups.Add(new ReleaseGroup<T>(title(item), 1, false, new List<T> { item }));
+                groups.Add(new ReleaseGroup(item.ReleaseTitle, 1, false, [item]));
             }
         }
         return groups;
     }
 
-    // "Disc N of M" pill shown on a disc row that belongs to a multi-disc group.
     private static MarkupString DiscBadge(bool grouped, int? discNumber, int discCount)
     {
         if (!grouped) return new MarkupString(string.Empty);
@@ -198,6 +234,23 @@ else
         RipJobStatus.Failed => "danger",
         RipJobStatus.Running => "info",
         RipJobStatus.Canceled => "secondary",
+        _ => "secondary",
+    };
+
+    private static string ReleaseColor(ReleaseStatus s) => s switch
+    {
+        ReleaseStatus.Ripped => "success",
+        ReleaseStatus.Ripping => "info",
+        ReleaseStatus.Partial => "warning",
+        _ => "secondary",
+    };
+
+    private static string DiscColor(RipDiscState s) => s switch
+    {
+        RipDiscState.Ripped => "success",
+        RipDiscState.Ripping => "info",
+        RipDiscState.Failed => "danger",
+        RipDiscState.Partial => "warning",
         _ => "secondary",
     };
 

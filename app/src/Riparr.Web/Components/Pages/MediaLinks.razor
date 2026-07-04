@@ -1,0 +1,59 @@
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+@* Compact play/copy affordances for a completed rip. Renders nothing until the file is confirmed
+   to exist on disk, so a moved/imported rip never shows a dead link. *@
+@if (_exists)
+{
+    <a class="text-decoration-none ms-1" data-enhance-nav="false"
+       title="Play in VLC — downloads a playlist that opens in your media player"
+       href="@($"api/media/{ReleaseId}/{DiscNumber}/{TitleIndex}/playlist.m3u")">▶</a>
+    <button type="button" class="btn btn-link btn-sm p-0 ms-1 text-decoration-none align-baseline"
+            title="Copy stream URL — paste into VLC's Open Network Stream"
+            @onclick="CopyAsync">@(_copied ? "✓" : "⧉")</button>
+    @if (_fallbackUrl is not null)
+    {
+        <input class="form-control form-control-sm d-inline-block w-auto ms-1" readonly value="@_fallbackUrl"
+               title="Copy this URL manually (clipboard access unavailable)" />
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid ReleaseId { get; set; }
+    [Parameter, EditorRequired] public int DiscNumber { get; set; }
+    [Parameter, EditorRequired] public int TitleIndex { get; set; }
+    [Parameter] public string? OutputPath { get; set; }
+
+    private string? _checkedPath;
+    private bool _exists;
+    private bool _copied;
+    private string? _fallbackUrl;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (OutputPath == _checkedPath) return;
+        _checkedPath = OutputPath;
+        // File.Exists can block for seconds on an unreachable network path — keep it off the circuit
+        // thread, and only re-check when the path actually changes (Jobs re-renders every second).
+        var path = OutputPath;
+        _exists = !string.IsNullOrEmpty(path) && await Task.Run(() => File.Exists(path));
+    }
+
+    private async Task CopyAsync()
+    {
+        // BaseUri is the address the browser used, so LAN clients copy the server host, not localhost.
+        var url = $"{Nav.BaseUri}api/media/{ReleaseId}/{DiscNumber}/{TitleIndex}";
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", url);
+            _copied = true;
+            _fallbackUrl = null;
+        }
+        catch
+        {
+            // Clipboard API needs a secure, focused context; fall back to showing the URL.
+            _copied = false;
+            _fallbackUrl = url;
+        }
+    }
+}
