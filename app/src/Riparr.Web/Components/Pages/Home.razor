@@ -146,6 +146,10 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
     <div class="mb-2 d-flex gap-2">
         <button class="btn btn-sm btn-outline-primary" @onclick="KeepMapped">Keep mapped only</button>
         <button class="btn btn-sm btn-outline-primary" @onclick="KeepAll">Keep all</button>
+        @if (AnyAlreadyRipped)
+        {
+            <button class="btn btn-sm btn-outline-primary" @onclick="KeepUnripped" title="Select only titles that haven't been ripped yet">Keep un-ripped only</button>
+        }
         <button class="btn btn-sm btn-outline-secondary" @onclick="KeepNone">Keep none</button>
         <span class="ms-auto align-self-center text-muted">@KeptCount of @result.Titles.Count selected</span>
     </div>
@@ -181,6 +185,10 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
                             <span class="input-group-text">.mkv</span>
                         </div>
                         @if (t.ResolvedName is null) { <div class="form-text">unmapped (@t.SourceFile)</div> }
+                        @if (PriorTitle(t.LocalIndex) is { RipStatus: RipJobStatus.Completed })
+                        {
+                            <div class="form-text text-success">✓ already ripped — ripping again writes a duplicate <code>(2)</code> file, it won't overwrite</div>
+                        }
                     </td>
                     <td>@(t.ItemType ?? "")</td>
                     <td>@t.Duration</td>
@@ -242,6 +250,10 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
     <div class="mb-2 d-flex gap-2">
         <button class="btn btn-sm btn-outline-primary" @onclick="KeepLargest">Keep largest only</button>
         <button class="btn btn-sm btn-outline-primary" @onclick="KeepAll">Keep all</button>
+        @if (AnyAlreadyRipped)
+        {
+            <button class="btn btn-sm btn-outline-primary" @onclick="KeepUnripped" title="Select only titles that haven't been ripped yet">Keep un-ripped only</button>
+        }
         <button class="btn btn-sm btn-outline-secondary" @onclick="KeepNone">Keep none</button>
         <span class="ms-auto align-self-center text-muted">@KeptCount of @result.Titles.Count selected</span>
     </div>
@@ -268,6 +280,10 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
                         @* Names are assigned after watching, on /contributions — identify rips use
                            title-number filenames, so there's nothing to edit here. *@
                         <span>@Session.NameOverride.GetValueOrDefault(t.LocalIndex, $"Title_{t.LocalIndex:00}")</span>
+                        @if (PriorTitle(t.LocalIndex) is { RipStatus: RipJobStatus.Completed })
+                        {
+                            <span class="badge bg-success ms-1" title="Already ripped to staging — ripping again writes a duplicate, it won't overwrite">ripped</span>
+                        }
                         <div class="form-text">@t.SourceFile</div>
                     </td>
                     <td>@(t.ItemType ?? "")</td>
@@ -450,6 +466,12 @@ else if (Session.Current == SessionState.Phase.Ripping && Session.CurrentJob is 
 
     private int KeptCount => Session.Result?.Titles.Count(t => Session.Keep.GetValueOrDefault(t.LocalIndex)) ?? 0;
 
+    // The persisted title for a scanned local index, if this exact disc was ripped before (content-hash
+    // matched on re-scan). Lets the Review grid flag titles that already have a completed rip on disk — a
+    // repeat rip writes a " (2)" duplicate via OutputPathBuilder.NonColliding rather than overwriting.
+    private ReleaseTitle? PriorTitle(int localIndex) =>
+        Session.CurrentDisc?.Titles.FirstOrDefault(t => t.Index == localIndex);
+
     // Live "is this release already in TheDiscDB?" check as the user types a UPC. Purely informational now —
     // it no longer gates any button. Debounced; each keystroke cancels the previous lookup; a network miss
     // is treated as "not found".
@@ -522,6 +544,20 @@ else if (Session.Current == SessionState.Phase.Ripping && Session.CurrentJob is 
     private void KeepMapped() { if (Session.Result is not null) foreach (var t in Session.Result.Titles) Session.Keep[t.LocalIndex] = t.IsMapped; }
     private void KeepAll() { if (Session.Result is not null) foreach (var t in Session.Result.Titles) Session.Keep[t.LocalIndex] = true; }
     private void KeepNone() { if (Session.Result is not null) foreach (var t in Session.Result.Titles) Session.Keep[t.LocalIndex] = false; }
+
+    // Select only titles that don't already have a completed rip on disk (a re-rip would just write a
+    // " (2)" duplicate), so a re-scan makes it one click to rip only what's missing.
+    private void KeepUnripped()
+    {
+        if (Session.Result is null) return;
+        foreach (var t in Session.Result.Titles)
+            Session.Keep[t.LocalIndex] = PriorTitle(t.LocalIndex) is not { RipStatus: RipJobStatus.Completed };
+    }
+
+    // Any title on the scanned disc already has a completed rip → the "Keep un-ripped only" affordance is
+    // meaningful (otherwise it's identical to "Keep all").
+    private bool AnyAlreadyRipped =>
+        Session.Result?.Titles.Any(t => PriorTitle(t.LocalIndex) is { RipStatus: RipJobStatus.Completed }) ?? false;
 
     private void KeepLargest()
     {
