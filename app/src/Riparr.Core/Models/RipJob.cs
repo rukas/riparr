@@ -16,6 +16,10 @@ public sealed class RipJobTitle
     public required int TitleIndex { get; init; }
     public required string OutputFileName { get; init; }
     public string? SourceFile { get; init; }
+    /// <summary>Title runtime as reported by MakeMKV (e.g. "1:38:42") — shown on the rip status view.</summary>
+    public string Duration { get; init; } = "";
+    /// <summary>Human-readable title size as reported by MakeMKV (e.g. "24.1 GB").</summary>
+    public string DisplaySize { get; init; } = "";
     public RipJobStatus Status { get; set; } = RipJobStatus.Queued;
     public string? Error { get; set; }
 }
@@ -31,6 +35,16 @@ public sealed class RipJob
     public required string DiscName { get; init; }
     public required string OutputDirectory { get; init; }
     public required IReadOnlyList<RipJobTitle> Titles { get; init; }
+
+    /// <summary>The persistent <c>Release</c> this rip belongs to, so the worker can write results back.</summary>
+    public Guid? ReleaseId { get; init; }
+
+    /// <summary>True when the release matched TheDiscDB (Track A) — for UI branding on the rip/done view.</summary>
+    public bool Identified { get; init; }
+
+    /// <summary>True for a "rip to identify" job (title-number filenames into a staging folder). Carried
+    /// so a retry re-enqueues in the same mode instead of defaulting to a real-library rip.</summary>
+    public bool IdentifyMode { get; init; }
 
     // Multi-disc release grouping: lets the UI tie discs of one release together instead of
     // showing each disc as a standalone job. Defaults below describe a plain single-disc rip.
@@ -55,8 +69,7 @@ public sealed class RipJob
     /// re-attach to a rip that finished while its Blazor circuit was disconnected.</summary>
     public DateTimeOffset? CompletedAt { get; set; }
 
-    // Carried for the metadata files written beside the MKVs (best-effort).
-    public string? RawMakeMkvOutput { get; init; }
+    // Carried for the artwork written beside the MKVs + the release write-back (best-effort).
     public string? CoverUrl { get; init; }
     public DiscInfo? DiscInfo { get; init; }
 

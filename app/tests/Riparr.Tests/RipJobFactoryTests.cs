@@ -78,27 +78,140 @@ public class RipJobFactoryTests : IDisposable
     }
 
     [Fact]
-    public void CarriesMultiDiscReleaseContextWithOneBasedDiscNumber()
+    public void CarriesAuthoritativeReleaseContextThrough()
     {
-        // Disc 2 of a 3-disc set: MatchedDiscIndex is 0-based, so DiscNumber should be 2.
-        var scan = ScanWith(matchedDiscIndex: 1, discCount: 3, Title(0, "Movie (2020)"));
+        var scan = ScanWith(Title(0, "Movie (2020)"));
+        var ctx = new RipJobContext(
+            ReleaseId: Guid.NewGuid(), ReleaseKey: "Movie (2020)", ReleaseTitle: "Movie (2020)",
+            DiscNumber: 2, DiscCount: 3, Identified: true);
 
-        var job = RipJobFactory.Create(scan, 0, [0], _base);
+        var job = RipJobFactory.Create(scan, 0, [0], _base, context: ctx);
 
-        Assert.Equal("Movie (2020)", job.ReleaseKey);   // == MediaFolder
+        Assert.Equal(ctx.ReleaseId, job.ReleaseId);
+        Assert.Equal("Movie (2020)", job.ReleaseKey);
         Assert.Equal("Movie (2020)", job.ReleaseTitle);
         Assert.Equal(2, job.DiscNumber);
+        // Regression guard: the authoritative catalogue count is carried through, NOT clobbered down to
+        // "discs ripped so far" (the old _sessionDiscNumber override bug for matched multi-disc sets).
         Assert.Equal(3, job.DiscCount);
+        Assert.True(job.Identified);
     }
 
     [Fact]
-    public void LeavesDiscNumberNullWhenNoDiscMatched()
+    public void DefaultsToStandaloneSingleDiscWhenNoContext()
     {
-        var scan = ScanWith(matchedDiscIndex: null, discCount: 2, Title(0, "Movie (2020)"));
+        var scan = ScanWith(Title(0, "Movie (2020)"));
 
         var job = RipJobFactory.Create(scan, 0, [0], _base);
 
         Assert.Null(job.DiscNumber);
-        Assert.Equal(2, job.DiscCount);
+        Assert.Equal(1, job.DiscCount);
+        Assert.Equal("Movie (2020)", job.ReleaseKey); // falls back to scan.MediaFolder
+    }
+
+    [Fact]
+    public void TrackBSharedFolderOverrideRedirectsOutput()
+    {
+        var scan = ScanWith(Title(0, "Movie (2020)"));
+        var ctx = new RipJobContext(MediaFolderOverride: "My Box Set", DiscNumber: 2, DiscCount: 2);
+
+        var job = RipJobFactory.Create(scan, 0, [0], _base, context: ctx);
+
+        Assert.Contains("My Box Set", job.OutputDirectory);
+    }
+
+    [Fact]
+    public void IdentifyModeUsesTitle_NumberLeadingFilename()
+    {
+        var scan = ScanWith(Title(5, "Movie (2020)"));
+
+        var job = RipJobFactory.Create(scan, 0, [5], _base, context: new RipJobContext(IdentifyMode: true));
+
+        // Filename must start with "title05" so the watched file maps back to MakeMKV title 5.
+        Assert.StartsWith("title05", job.Titles[0].OutputFileName);
+    }
+
+    [Fact]
+    public void IdentifyModeUsesCallerProvidedRootAsIs()
+    {
+        var scan = ScanWith(Title(0, "Movie (2020)"));
+
+        var job = RipJobFactory.Create(scan, 0, [0], _base, context: new RipJobContext(IdentifyMode: true));
+
+        // Staging isolation is the caller's job now (it routes identify rips to the identify root);
+        // the factory must not inject its own _identify prefix on top.
+        Assert.Equal(Path.Combine(_base, "Movie (2020)"), job.OutputDirectory);
+    }
+
+    [Fact]
+    public void CarriesTitleDurationAndSizeThrough()
+    {
+        var scan = ScanWith(Title(0, "Movie (2020)"));
+
+        var job = RipJobFactory.Create(scan, 0, [0], _base);
+
+        // The rip status UI shows what's being ripped — length + size must survive into the job title.
+        Assert.Equal("1:00:00", job.Titles[0].Duration);
+        Assert.Equal("1 GB", job.Titles[0].DisplaySize);
+    }
+
+    [Fact]
+    public void UnmatchedMultiDiscSetGetsPerDiscSubfolder()
+    {
+        var scan = ScanWith(Title(0, null));
+        var ctx = new RipJobContext(MediaFolderOverride: "My Box Set", DiscNumber: 2, DiscCount: 2, Identified: false);
+
+        var job = RipJobFactory.Create(scan, 0, [0], _base, context: ctx);
+
+        // Generic Title_NN names repeat per disc, so each disc needs its own subfolder (the old
+        // "Title_00 (2).mkv" collision).
+        Assert.EndsWith(Path.Combine("My Box Set", "Disc 02"), job.OutputDirectory);
+    }
+
+    [Fact]
+    public void MatchedMultiDiscSetKeepsFlatLibraryLayout()
+    {
+        var scan = ScanWith(Title(0, "Movie (2020)"));
+        var ctx = new RipJobContext(DiscNumber: 2, DiscCount: 3, Identified: true);
+
+        var job = RipJobFactory.Create(scan, 0, [0], _base, context: ctx);
+
+        // Track A template filenames are unique — nesting would break the Plex/Jellyfin layout.
+        Assert.DoesNotContain("Disc 02", job.OutputDirectory);
+    }
+
+    [Fact]
+    public void UnmatchedSingleDiscStaysFlat()
+    {
+        var scan = ScanWith(Title(0, null));
+        var ctx = new RipJobContext(DiscNumber: 1, DiscCount: 1, Identified: false);
+
+        var job = RipJobFactory.Create(scan, 0, [0], _base, context: ctx);
+
+        Assert.DoesNotContain("Disc 01", job.OutputDirectory);
+    }
+
+    [Fact]
+    public void IdentifyModeMultiDiscGetsPerDiscSubfolder()
+    {
+        var scan = ScanWith(Title(0, null));
+        var ctx = new RipJobContext(MediaFolderOverride: "My Box Set", DiscNumber: 2, DiscCount: 2, IdentifyMode: true);
+
+        var job = RipJobFactory.Create(scan, 0, [0], _base, context: ctx);
+
+        Assert.EndsWith(Path.Combine("My Box Set", "Disc 02"), job.OutputDirectory);
+    }
+
+    [Fact]
+    public void IdentifyModeIgnoresNameOverrides()
+    {
+        var scan = ScanWith(Title(0, "Movie (2020)"));
+        var overrides = new Dictionary<int, string> { [0] = "My Custom Name" };
+
+        // Name overrides must NOT apply in identify mode — the title number is the only safe handle.
+        var job = RipJobFactory.Create(scan, 0, [0], _base, overrides, new RipJobContext(IdentifyMode: true));
+
+        Assert.StartsWith("title00", job.Titles[0].OutputFileName);
+        Assert.DoesNotContain("My Custom Name", job.Titles[0].OutputFileName);
     }
 }

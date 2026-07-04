@@ -5,28 +5,67 @@ using Riparr.Infrastructure.Io;
 namespace Riparr.Infrastructure.Jobs;
 
 /// <summary>
-/// Builds a <see cref="RipJob"/> from a completed scan + the user's title selection: resolves the
-/// output folder, maps selected local titles to their output filenames, and carries the metadata
-/// (raw output, cover, disc info) for the worker to write beside the MKVs.
+/// Release-grouping context for a rip job, computed by the caller (SessionState) from the persistent
+/// <c>Release</c> + the disc-number planner. <b>Authoritative</b> — the factory does no derivation of disc
+/// number/count, so a matched multi-disc release's count is never clobbered (the old bug).
+/// </summary>
+public sealed record RipJobContext(
+    Guid? ReleaseId = null,
+    string? ReleaseKey = null,
+    string? ReleaseTitle = null,
+    int? DiscNumber = null,
+    int DiscCount = 1,
+    bool Identified = false,
+    string? MediaFolderOverride = null,
+    bool IdentifyMode = false);
+
+/// <summary>
+/// Builds a <see cref="RipJob"/> from a completed scan + the user's title selection + a
+/// <see cref="RipJobContext"/>: resolves the output folder, maps selected local titles to their output
+/// filenames, and carries the metadata (raw output, cover, disc info) for the worker to write back.
+/// A dumb builder — all release/disc policy is decided by the caller.
 /// </summary>
 public static class RipJobFactory
 {
     public static RipJob Create(
-        ScanResult scan, int driveIndex, IEnumerable<int> selectedLocalIndices, string outputBasePath,
-        IReadOnlyDictionary<int, string>? nameOverrides = null)
+        ScanResult scan, int driveIndex, IEnumerable<int> selectedLocalIndices, string outputRootPath,
+        IReadOnlyDictionary<int, string>? nameOverrides = null, RipJobContext? context = null)
     {
+        var ctx = context ?? new RipJobContext();
+        var identifyMode = ctx.IdentifyMode;
         var selected = selectedLocalIndices.ToHashSet();
 
-        // Library layout: Base/<Media (Year)>/. Per-title sub-paths (Season NN/…) live in OutputFileName.
-        var outputDir = OutputPathBuilder.EnsureMediaDirectory(outputBasePath, scan.MediaFolder);
+        // A Track-B shared-folder override lets every disc of an unmatched set land together; otherwise the
+        // release's own media folder. The caller routes outputRootPath (movie/TV library root, or the
+        // identify staging root for identify rips — title-number filenames there, so a wrong-name guess
+        // never pollutes the media library).
+        var baseFolder = ctx.MediaFolderOverride is { Length: > 0 } mf ? mf : scan.MediaFolder;
+        // Discs of an unmatched/identify multi-disc set each get their own "Disc NN" subfolder — the
+        // generic title-number filenames repeat per disc, so a shared flat folder would collide (the old
+        // "Title_00 (2).mkv" bug). Matched (Track A) rips keep the flat Plex/Jellyfin library layout:
+        // their template filenames are unique per title, so nesting would only break the library shape.
+        var multiDiscSet = ctx.DiscNumber is not null && (ctx.MediaFolderOverride is { Length: > 0 } || ctx.DiscCount > 1);
+        if (multiDiscSet && (identifyMode || !ctx.Identified))
+        {
+            baseFolder = Path.Combine(baseFolder, $"Disc {ctx.DiscNumber:00}");
+        }
+        var outputDir = OutputPathBuilder.EnsureMediaDirectory(outputRootPath, baseFolder);
 
+        var segByIndex = scan.DiscInfo.Titles.ToDictionary(lt => lt.Index, lt => lt.SegmentMap);
+
+        // Name overrides are ignored in identify mode — the title number is the only safe handle for a
+        // disc whose titles the user hasn't watched yet.
         var titles = scan.Titles
             .Where(t => selected.Contains(t.LocalIndex))
             .Select(t => new RipJobTitle
             {
                 TitleIndex = t.LocalIndex,
-                OutputFileName = ResolveOutputName(t, nameOverrides),
+                OutputFileName = identifyMode
+                    ? IdentifyOutputName(t.LocalIndex, t.Duration, segByIndex.GetValueOrDefault(t.LocalIndex, ""))
+                    : ResolveOutputName(t, nameOverrides),
                 SourceFile = t.SourceFile,
+                Duration = t.Duration,
+                DisplaySize = t.DisplaySize,
             })
             .ToList();
 
@@ -36,12 +75,14 @@ public static class RipJobFactory
             DiscName = scan.DiscName,
             OutputDirectory = outputDir,
             Titles = titles,
+            ReleaseId = ctx.ReleaseId,
             // Release grouping so the UI can show "Disc N of M" instead of standalone jobs.
-            ReleaseKey = scan.MediaFolder,
-            ReleaseTitle = scan.ReleaseFullTitle ?? scan.MediaTitle ?? scan.DiscName,
-            DiscNumber = scan.MatchedDiscIndex is int discIndex ? discIndex + 1 : null,
-            DiscCount = scan.DiscCount,
-            RawMakeMkvOutput = scan.RawMakeMkvOutput,
+            ReleaseKey = ctx.ReleaseKey ?? scan.MediaFolder,
+            ReleaseTitle = ctx.ReleaseTitle ?? scan.ReleaseFullTitle ?? scan.MediaTitle ?? scan.DiscName,
+            DiscNumber = ctx.DiscNumber,
+            DiscCount = ctx.DiscCount > 0 ? ctx.DiscCount : 1,
+            Identified = ctx.Identified,
+            IdentifyMode = ctx.IdentifyMode,
             CoverUrl = scan.CoverUrl,
             DiscInfo = scan.DiscInfo,
         };
@@ -61,6 +102,17 @@ public static class RipJobFactory
         }
 
         return fallback;
+    }
+
+    // Identify-rip filename: lead with the MakeMKV title number, then duration + segment count, so the
+    // user can map "the file I just watched" → "title 05" with no guessing. e.g. "title05 (1.23.45, 1 seg)".
+    private static string IdentifyOutputName(int index, string duration, string segmentMap)
+    {
+        var segCount = string.IsNullOrWhiteSpace(segmentMap)
+            ? 0
+            : segmentMap.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length;
+        var raw = $"title{index:00} ({duration}, {segCount} seg)";
+        return FileNameSanitizer.SanitizePathSegment(raw);
     }
 
     // Sanitize a "Season 01/Episode"-style relative path: clean each segment, keep '/' separators,

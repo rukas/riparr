@@ -127,6 +127,7 @@ public sealed class DiscDbGraphQlClient(HttpClient http, IOptionsMonitor<RiparrO
                 discs(order: { index: ASC }) {
                   id
                   index
+                  slug
                   name
                   format
                   contentHash

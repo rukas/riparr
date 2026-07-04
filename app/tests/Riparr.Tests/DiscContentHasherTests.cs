@@ -56,4 +56,34 @@ public class DiscContentHasherTests
         // MD5 of zero bytes is the well-known empty digest.
         Assert.Equal("D41D8CD98F00B204E9800998ECF8427E", DiscContentHasher.ComputeHash([]));
     }
+
+    // ---- Structure pseudo-hash (fallback when on-disc structure is unreadable) ----
+
+    private static LocalTitle T(int index, long size, string duration) =>
+        new() { Index = index, Size = size, Duration = duration };
+
+    [Fact]
+    public void StructureHashIsStableForSameStructureAndIndexOrderIndependent()
+    {
+        var a = new[] { T(0, 42_000_000_000, "1:30:00"), T(1, 500_000_000, "0:03:00") };
+        var b = new[] { T(1, 500_000_000, "0:03:00"), T(0, 42_000_000_000, "1:30:00") };
+
+        Assert.Equal(DiscContentHasher.ComputeStructureHash(a), DiscContentHasher.ComputeStructureHash(b));
+    }
+
+    [Fact]
+    public void StructureHashDiffersWhenATitleChanges()
+    {
+        var a = new[] { T(0, 42_000_000_000, "1:30:00") };
+        var b = new[] { T(0, 42_000_000_001, "1:30:00") }; // one byte larger
+
+        Assert.NotEqual(DiscContentHasher.ComputeStructureHash(a), DiscContentHasher.ComputeStructureHash(b));
+    }
+
+    [Fact]
+    public void StructureHashIsPrefixedSoItCannotCollideWithARealHash()
+    {
+        var hash = DiscContentHasher.ComputeStructureHash([T(0, 1, "0:01:00")]);
+        Assert.StartsWith("mkv:", hash);
+    }
 }

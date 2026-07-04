@@ -79,13 +79,15 @@ COPY --from=build /app/publish ./
 ENV ASPNETCORE_URLS=http://+:8080 \
     DOTNET_RUNNING_IN_CONTAINER=true \
     Riparr__MakeMkv__ExecutablePath=/usr/bin/makemkvcon \
-    Riparr__Output__BasePath=/output \
+    Riparr__Output__MoviesPath=/movies \
+    Riparr__Output__SeriesPath=/tv \
+    Riparr__Output__IdentifyPath=/identify \
     PUID=99 \
     PGID=100 \
     UMASK=022
 
 EXPOSE 8080
-VOLUME /output
+VOLUME /movies /tv /identify
 
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
