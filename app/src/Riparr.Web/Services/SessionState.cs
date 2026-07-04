@@ -197,14 +197,13 @@ public sealed class SessionState : IDisposable
         SetFolderName = CurrentRelease?.MediaFolder ?? result.MediaFolder;
         DiscFormat = CurrentDisc?.Format ?? result.DiscFormat ?? "";
 
-        var largestIndex = result.Identified || result.Titles.Count == 0
-            ? -1
-            : result.Titles.MaxBy(t => t.Size)!.LocalIndex;
         var localNames = result.DiscInfo.Titles.ToDictionary(lt => lt.Index, lt => lt.Name);
 
         foreach (var t in result.Titles)
         {
-            Keep[t.LocalIndex] = result.Identified ? t.SuggestedKeep : t.LocalIndex == largestIndex;
+            // Track A keeps the DiscDB-mapped titles; Track B now defaults to keeping every title (the
+            // user pares down with "Keep largest only" / "Keep un-ripped only" as needed).
+            Keep[t.LocalIndex] = result.Identified ? t.SuggestedKeep : true;
             // Track A seeds the destination from the naming template; Track B seeds an editable name from
             // the local title so the user can rename before ripping.
             NameOverride[t.LocalIndex] = t.ResolvedName
