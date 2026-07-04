@@ -50,6 +50,23 @@ h1:focus {
     border-color: #929292;
 }
 
+/* Theme-adaptive "needs attention" table row. Bootstrap's built-in .table-warning
+   uses fixed light-mode colors (unreadable in dark mode); these subtle/emphasis
+   variables flip automatically between light and dark. */
+.table-warning-subtle {
+    --bs-table-color: var(--bs-warning-text-emphasis);
+    --bs-table-bg: var(--bs-warning-bg-subtle);
+    --bs-table-border-color: var(--bs-warning-border-subtle);
+    --bs-table-striped-color: var(--bs-warning-text-emphasis);
+    --bs-table-striped-bg: var(--bs-warning-bg-subtle);
+    --bs-table-active-color: var(--bs-warning-text-emphasis);
+    --bs-table-active-bg: var(--bs-warning-bg-subtle);
+    --bs-table-hover-color: var(--bs-warning-text-emphasis);
+    --bs-table-hover-bg: var(--bs-warning-bg-subtle);
+    color: var(--bs-table-color);
+    border-color: var(--bs-table-border-color);
+}
+
 .form-floating > .form-control-plaintext::placeholder, .form-floating > .form-control::placeholder {
     color: var(--bs-secondary-color);
     text-align: end;
