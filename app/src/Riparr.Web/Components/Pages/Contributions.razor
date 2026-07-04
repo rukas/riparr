@@ -197,7 +197,7 @@ else
                             <tbody>
                                 @foreach (var title in disc.Titles.OrderBy(t => t.Index))
                                 {
-                                    <tr class="@(!title.Included ? "text-muted" : string.IsNullOrWhiteSpace(title.DiscDbName) ? "table-warning" : "")">
+                                    <tr class="@(!title.Included ? "text-muted" : string.IsNullOrWhiteSpace(title.DiscDbName) ? "table-warning-subtle" : "")">
                                         <td>@title.Index</td>
                                         <td class="text-muted small">
                                             @if (title.OutputPath is { } path)
