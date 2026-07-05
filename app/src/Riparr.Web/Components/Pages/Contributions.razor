@@ -292,6 +292,15 @@ else
                             {
                                 <span class="text-muted small align-self-center">Name all titles to enable submit.</span>
                             }
+                            else
+                            {
+                                <span class="text-success small align-self-center">Submitted to TheDiscDB ✓</span>
+                                <button class="btn btn-sm btn-outline-danger"
+                                        @onclick="() => ResetDiscSubmissionAsync(release, disc.ContentHash)"
+                                        title="Clear the submitted flag and stored TheDiscDB contribution ids so this disc can be submitted again.">
+                                    Reset submission
+                                </button>
+                            }
                         </div>
                     }
 
@@ -498,6 +507,27 @@ else
             await Session.OpenContributionAsync(release.Id, discContentHash);
         }
         catch (Exception ex) { _error = $"Could not open release: {ex.Message}"; }
+    }
+
+    // Clear a disc's submission state (submitted flag + stored TheDiscDB contribution/disc ids) so it can
+    // be submitted again — the next submit starts a fresh contribution rather than resuming.
+    private async Task ResetDiscSubmissionAsync(Release release, string discContentHash)
+    {
+        _error = null;
+        try
+        {
+            await ReleaseStore.UpdateAsync(release.Id, fresh =>
+            {
+                if (fresh.FindDisc(discContentHash) is { } d)
+                {
+                    d.ContributeSubmitted = false;
+                    d.ContributionId = null;
+                    d.ContributionDiscId = null;
+                }
+            });
+            await ReloadAsync();
+        }
+        catch (Exception ex) { _error = $"Reset failed: {ex.Message}"; }
     }
 
     private void AddDisc(Release release)
