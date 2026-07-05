@@ -571,6 +571,41 @@ public sealed class SessionState : IDisposable
         Notify();
     }
 
+    /// <summary>Whether this disc has any submission state worth resetting (submitted flag or stored ids).</summary>
+    public bool HasContributionStatus =>
+        _submittingDisc is { } d && (d.ContributeSubmitted || !string.IsNullOrEmpty(d.ContributionId) || !string.IsNullOrEmpty(d.ContributionDiscId));
+
+    /// <summary>
+    /// Clear this disc's submission state — the submitted flag and the stored TheDiscDB contribution/disc
+    /// ids — so the next submit starts a fresh contribution (rather than resuming). Handy for re-testing.
+    /// </summary>
+    public async Task ResetContributionStatusAsync()
+    {
+        if (_submittingDisc is null || CurrentRelease is null) return;
+
+        var hash = _submittingDisc.ContentHash;
+        var updated = await _releases.UpdateAsync(CurrentRelease.Id, r =>
+        {
+            if (r.FindDisc(hash) is { } d)
+            {
+                d.ContributeSubmitted = false;
+                d.ContributionId = null;
+                d.ContributionDiscId = null;
+            }
+        });
+        if (updated is not null)
+        {
+            CurrentRelease = updated;
+            CurrentDisc = updated.FindDisc(hash) ?? CurrentDisc;
+            _submittingDisc = updated.FindDisc(hash) ?? _submittingDisc;
+        }
+
+        ContributionUploaded = false;
+        ContributionError = null;
+        LogsUrlInput = "";
+        Notify();
+    }
+
     /// <summary>Return from the contribution hand-off to the title review.</summary>
     public void BackToReview()
     {

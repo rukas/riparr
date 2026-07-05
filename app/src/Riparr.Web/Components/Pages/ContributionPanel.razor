@@ -230,6 +230,13 @@
         }
         <button class="btn btn-secondary" @onclick="Session.BackToReview">Back to titles</button>
         <button class="btn btn-outline-secondary" @onclick="Session.Reset">Done</button>
+        @if (Session.HasContributionStatus)
+        {
+            <button class="btn btn-outline-danger ms-auto" @onclick="Session.ResetContributionStatusAsync"
+                    title="Clear the submitted flag and stored TheDiscDB contribution ids so the next submit starts fresh.">
+                Reset submission status
+            </button>
+        }
     </div>
 }
 
