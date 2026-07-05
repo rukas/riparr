@@ -27,7 +27,13 @@ public sealed record ContributionPlan(
     string DiscSlug,
     string ContentHash,
     IReadOnlyList<ContributionItem> Items,
-    string SummaryText);
+    string SummaryText,
+    // Identity for the automated createContribution mutation. ExternalId is the TMDB id and
+    // ExternalProvider is "TMDB"; both null when the release was never DiscDB-matched (automated submit
+    // then can't run until the user supplies a TMDB id). MediaType is DiscDB's "Movie"/"Series".
+    string? ExternalId = null,
+    string? ExternalProvider = null,
+    string? MediaType = null);
 
 /// <summary>One title to be identified on the contributed disc, with its disc-summary "Type".</summary>
 public sealed record ContributionItem(
@@ -98,7 +104,10 @@ public static partial class ContributionPlanBuilder
                 : BuildDiscSlug(disc.Format, release.IsSeries ? DiscSeason(disc) : null, disc.DiscNumber, release.DiscCount),
             ContentHash: disc.ContentHash,
             Items: items,
-            SummaryText: BuildSummary(items));
+            SummaryText: BuildSummary(items),
+            ExternalId: !string.IsNullOrWhiteSpace(release.TmdbId) ? release.TmdbId : null,
+            ExternalProvider: !string.IsNullOrWhiteSpace(release.TmdbId) ? "TMDB" : null,
+            MediaType: release.MediaType);
     }
 
     /// <summary>Render a <c>discNN-summary.txt</c>-style block the user can paste into the site.</summary>

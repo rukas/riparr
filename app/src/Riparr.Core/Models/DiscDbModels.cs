@@ -13,7 +13,18 @@ public sealed class DiscDbMediaItem
     public string? Type { get; set; }
     public string? Plot { get; set; }
     public string? ImageUrl { get; set; }
+
+    /// <summary>External catalogue ids for this media item (notably the TMDB id, which a contribution
+    /// must carry as its <c>externalId</c> so the release links to the right movie/series).</summary>
+    public DiscDbExternalIds? Externalids { get; set; }
+
     public List<DiscDbRelease> Releases { get; set; } = [];
+}
+
+/// <summary>External-provider ids on a DiscDB media item. Only TMDB is needed for contribution.</summary>
+public sealed class DiscDbExternalIds
+{
+    public string? Tmdb { get; set; }
 }
 
 /// <summary>A specific physical release (a particular edition/region/format) of a media item.</summary>
