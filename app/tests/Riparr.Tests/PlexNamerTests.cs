@@ -3,7 +3,7 @@ using Riparr.Core.Models;
 
 namespace Riparr.Tests;
 
-// End-to-end port of Tests/Test-TitleMapping.ps1: drives TitleMapper.GetDiscTitleMapping (which
+// End-to-end coverage driving TitleMapper.GetDiscTitleMapping (which
 // exercises the matcher, the Plex namer, the sanitizer, and the resolution-dedup policy together).
 public class PlexNamerTests
 {

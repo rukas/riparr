@@ -2,8 +2,7 @@ namespace Riparr.Core.Configuration;
 
 /// <summary>
 /// Strongly-typed app configuration, bound from the <c>Riparr</c> section (appsettings + env
-/// overrides for Docker, e.g. <c>Riparr__MakeMkv__ExecutablePath</c>). Defaults mirror the constants
-/// and parameters at the top of Rip-Disc.ps1.
+/// overrides for Docker, e.g. <c>Riparr__MakeMkv__ExecutablePath</c>).
 /// </summary>
 public sealed class RiparrOptions
 {

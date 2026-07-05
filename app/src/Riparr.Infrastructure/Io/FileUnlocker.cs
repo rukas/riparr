@@ -2,8 +2,7 @@ namespace Riparr.Infrastructure.Io;
 
 /// <summary>
 /// Polls until a file can be opened with no sharing (no other process holds a handle), so a rename
-/// doesn't hit a sharing violation from antivirus / indexer / cloud-sync. Port of
-/// <c>Wait-FileUnlock</c> (Rip-Disc.ps1 885-905).
+/// doesn't hit a sharing violation from antivirus / indexer / cloud-sync.
 /// </summary>
 public static class FileUnlocker
 {

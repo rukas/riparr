@@ -7,9 +7,8 @@ using Riparr.Core.Models;
 namespace Riparr.Infrastructure.Amazon;
 
 /// <summary>
-/// Scrapes Amazon for a UPC → ASIN + basic metadata. Ports <c>Get-AmazonMetadata</c> /
-/// <c>Get-AmazonPageContent</c> (Rip-Disc.ps1): search for the UPC, pull the first ASIN, then scrape
-/// the product page for title / year / release-date / cover, detecting bot/CAPTCHA walls. Returns
+/// Scrapes Amazon for a UPC → ASIN + basic metadata: search for the UPC, pull the first ASIN, then
+/// scrape the product page for title / year / release-date / cover, detecting bot/CAPTCHA walls. Returns
 /// <c>null</c> on any failure so the resolver keeps degrading.
 /// </summary>
 public sealed partial class AmazonScraper(HttpClient http) : IAmazonScraper

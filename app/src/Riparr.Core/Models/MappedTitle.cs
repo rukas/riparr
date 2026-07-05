@@ -2,7 +2,7 @@ namespace Riparr.Core.Models;
 
 /// <summary>
 /// One local title mapped to its resolved Plex output filename, carrying the source-title metadata
-/// the rip + rename step needs. Ports the hashtable returned by <c>New-MappedTitle</c> (Rip-Disc.ps1).
+/// the rip + rename step needs.
 /// </summary>
 public sealed class MappedTitle
 {

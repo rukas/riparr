@@ -3,9 +3,8 @@ using System.Text.RegularExpressions;
 namespace Riparr.Core.Util;
 
 /// <summary>
-/// Parses a duration string into whole seconds. Direct port of <c>Get-DurationSeconds</c>
-/// (Rip-Disc.ps1): accepts plain seconds, H:MM:SS / HH:MM:SS(.fff), or MM:SS(.fff). Returns
-/// <c>null</c> for empty/whitespace or unrecognized input.
+/// Parses a duration string into whole seconds: accepts plain seconds, H:MM:SS / HH:MM:SS(.fff),
+/// or MM:SS(.fff). Returns <c>null</c> for empty/whitespace or unrecognized input.
 /// </summary>
 public static partial class DurationParser
 {

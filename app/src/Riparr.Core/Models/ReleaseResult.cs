@@ -2,9 +2,8 @@ namespace Riparr.Core.Models;
 
 /// <summary>
 /// A resolved release, normalized regardless of where it came from (DiscDB, Amazon, or disc label).
-/// Consumers branch on <see cref="Source"/>. Ports the wrapper from <c>New-ReleaseResult</c>
-/// (Rip-Disc.ps1). <see cref="ImageUrl"/> is mutable because the Amazon-bridge tier backfills it
-/// from the Amazon cover when DiscDB has none.
+/// Consumers branch on <see cref="Source"/>. <see cref="ImageUrl"/> is mutable because the
+/// Amazon-bridge tier backfills it from the Amazon cover when DiscDB has none.
 /// </summary>
 public sealed class ReleaseResult
 {

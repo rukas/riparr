@@ -3,8 +3,7 @@ namespace Riparr.Infrastructure.Io;
 /// <summary>
 /// Builds the media-server library folder <c>Base/&lt;Media (Year)&gt;</c> that holds a release's
 /// rips + metadata (the per-title sub-path, e.g. <c>Season 01/…</c>, comes from
-/// <see cref="Riparr.Core.Naming.MediaNamer"/>), and resolves filename collisions
-/// (<c>Get-NonCollidingPath</c>, Rip-Disc.ps1).
+/// <see cref="Riparr.Core.Naming.MediaNamer"/>), and resolves filename collisions.
 /// </summary>
 public static class OutputPathBuilder
 {

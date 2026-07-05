@@ -3,9 +3,8 @@ using Riparr.Core.Models;
 namespace Riparr.Core.Abstractions;
 
 /// <summary>
-/// DiscDB lookups, one round-trip per tier. Mirrors the three DiscDB entry points in Rip-Disc.ps1
-/// (<c>Get-ReleaseByContentHash</c> / <c>Get-ReleaseByUpc</c> / <c>Get-ReleaseFromDiscDB</c> by ASIN);
-/// each returns <c>null</c> on a miss so the resolver waterfall keeps degrading.
+/// DiscDB lookups, one round-trip per tier: by content hash, by UPC, and by ASIN. Each returns
+/// <c>null</c> on a miss so the resolver waterfall keeps degrading.
 /// </summary>
 public interface IDiscDbClient
 {

@@ -7,8 +7,8 @@ namespace Riparr.Core.Matching;
 public sealed record TitleMatch(LocalTitle Title, string Tier);
 
 /// <summary>
-/// Matches a DiscDB-catalogued title to one of the disc's local (MakeMKV) titles. Direct port of
-/// <c>Find-LocalTitleMatch</c> (Rip-Disc.ps1 1230-1293): a four-tier waterfall —
+/// Matches a DiscDB-catalogued title to one of the disc's local (MakeMKV) titles via a four-tier
+/// waterfall —
 /// SourceFile → SegmentMap → Duration (closest within tolerance) → Index (with a source-file sanity
 /// check). <paramref name="claimed"/> holds local indices already assigned so a title isn't matched
 /// twice. Returns <c>null</c> when nothing matches.
@@ -85,7 +85,7 @@ public static class TitleMatcher
         return null;
     }
 
-    // Equivalent to PowerShell's Split-Path -Leaf: last segment after a '/' or '\' separator
+    // Last path segment after a '/' or '\' separator
     // (handles both regardless of host OS, unlike Path.GetFileName on Linux).
     private static string LeafName(string path)
     {

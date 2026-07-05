@@ -13,15 +13,14 @@ public sealed record MainFeatureDisc(int DiscIndex, string Label, int Rank, stri
 public sealed record MainFeatureDuplication(IReadOnlyList<MainFeatureDisc> Discs, int MaxRank);
 
 /// <summary>
-/// Resolution ranking + cross-disc main-feature duplicate detection. Ports <c>Get-ResolutionRank</c>
-/// and <c>Get-MainFeatureDuplication</c> (Rip-Disc.ps1 1330-1388): used to spot a 4K+1080p combo
+/// Resolution ranking + cross-disc main-feature duplicate detection: used to spot a 4K+1080p combo
 /// pack and to tag the kept copies so their files don't collide.
 /// </summary>
 public static partial class ResolutionRanker
 {
     /// <summary>
     /// Map a disc's format (falling back to its main feature's video-track resolution) to a numeric
-    /// rank + label. First match wins, mirroring the ordered PowerShell switch.
+    /// rank + label. First match wins, evaluated in order.
     /// </summary>
     public static ResolutionRank Rank(DiscDbDisc disc)
     {

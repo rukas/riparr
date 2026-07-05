@@ -2,8 +2,7 @@ namespace Riparr.Core.Models;
 
 /// <summary>
 /// The parsed result of a MakeMKV disc scan: disc name/type, optional content hash, the local
-/// titles, and any surfaced MakeMKV messages. Ports the <c>$discInfo</c> hashtable from
-/// <c>Parse-MakeMKVOutput</c> (Rip-Disc.ps1).
+/// titles, and any surfaced MakeMKV messages.
 /// </summary>
 public sealed class DiscInfo
 {

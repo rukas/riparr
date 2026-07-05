@@ -2,7 +2,7 @@ using Riparr.Core.Util;
 
 namespace Riparr.Tests;
 
-// Ports the Get-DurationSeconds cases from Tests/Test-UnitHelpers.ps1.
+// Covers DurationParser across the accepted duration formats.
 public class DurationParserTests
 {
     [Theory]

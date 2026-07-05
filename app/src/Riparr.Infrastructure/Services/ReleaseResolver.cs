@@ -5,8 +5,8 @@ using Riparr.Core.Releases;
 namespace Riparr.Infrastructure.Services;
 
 /// <summary>
-/// Resolves a disc to a named release via the prioritized waterfall from <c>Get-ReleaseInfo</c>
-/// (Rip-Disc.ps1 1166-1206): content hash → DiscDB-by-UPC → Amazon (bridge back to DiscDB by ASIN,
+/// Resolves a disc to a named release via a prioritized waterfall:
+/// content hash → DiscDB-by-UPC → Amazon (bridge back to DiscDB by ASIN,
 /// else a synthetic release) → disc label. Each tier degrades gracefully to the next.
 /// </summary>
 public sealed class ReleaseResolver(
