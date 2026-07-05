@@ -27,6 +27,7 @@ public class SqliteReleaseStoreTests : IDisposable
             Asin = "B000TEST01",
             Source = ReleaseSource.DiscDb,
             MediaType = "Movie",
+            TmdbId = "68734",
             Identified = true,
             MediaFolder = "Test Movie (2020)",
             CatalogDiscCount = 2,
@@ -39,6 +40,8 @@ public class SqliteReleaseStoreTests : IDisposable
                     Format = "Blu-ray",
                     ContentHash = contentHash,
                     RawLog = "raw log data",
+                    ContributionId = "cid123",
+                    ContributionDiscId = "did456",
                     DiscInfo = new DiscInfo
                     {
                         Name = "TEST_BD",
@@ -70,10 +73,14 @@ public class SqliteReleaseStoreTests : IDisposable
         Assert.True(loaded.Identified);
         Assert.Equal(ReleaseSource.DiscDb, loaded.Source);
         Assert.Equal("Movie", loaded.MediaType);
+        Assert.Equal("68734", loaded.TmdbId); // TMDB id column round-trips
         Assert.Equal("Test Movie (2020)", loaded.MediaFolder);
         Assert.Equal(2, loaded.CatalogDiscCount);
         Assert.Single(loaded.Discs);
         Assert.Equal("raw log data", loaded.Discs[0].RawLog);
+        // Contribution resume ids ride in the discs JSON.
+        Assert.Equal("cid123", loaded.Discs[0].ContributionId);
+        Assert.Equal("did456", loaded.Discs[0].ContributionDiscId);
         Assert.Equal(2, loaded.Discs[0].Titles.Count);
         // Nested DiscInfo (with its LocalTitles) survives the JSON round-trip.
         Assert.Single(loaded.Discs[0].DiscInfo.Titles);

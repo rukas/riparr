@@ -109,6 +109,9 @@ public sealed class DiscDbGraphQlClient(HttpClient http, IOptionsMonitor<RiparrO
               type
               plot
               imageUrl
+              externalids {
+                tmdb
+              }
               releases(where: $releaseWhere) {
                 id
                 slug

@@ -70,7 +70,8 @@ public sealed class SqliteReleaseStore : IReleaseStore
                 CreatedAt        TEXT NOT NULL,
                 UpdatedAt        TEXT NOT NULL,
                 DiscsJson        TEXT NOT NULL,
-                PromotedAt       TEXT
+                PromotedAt       TEXT,
+                TmdbId           TEXT
             );
             """;
         cmd.ExecuteNonQuery();
@@ -85,6 +86,12 @@ public sealed class SqliteReleaseStore : IReleaseStore
         using var alterPromoted = conn.CreateCommand();
         alterPromoted.CommandText = "ALTER TABLE releases ADD COLUMN PromotedAt TEXT;";
         try { alterPromoted.ExecuteNonQuery(); }
+        catch (SqliteException) { /* duplicate column name — schema already current */ }
+
+        // Same for TmdbId (added with automated GraphQL contribution — the contribution's externalId).
+        using var alterTmdb = conn.CreateCommand();
+        alterTmdb.CommandText = "ALTER TABLE releases ADD COLUMN TmdbId TEXT;";
+        try { alterTmdb.ExecuteNonQuery(); }
         catch (SqliteException) { /* duplicate column name — schema already current */ }
     }
 
@@ -131,11 +138,11 @@ public sealed class SqliteReleaseStore : IReleaseStore
             INSERT OR REPLACE INTO releases
                 (Id, MediaTitle, Year, Upc, Asin, RegionCode, Locale, ReleaseTitle, ReleaseSlug, ReleaseDate,
                  CoverUrl, Source, MediaType, Identified, MediaFolder, CatalogDiscCount, Status, CreatedAt, UpdatedAt, DiscsJson,
-                 PromotedAt)
+                 PromotedAt, TmdbId)
             VALUES
                 ($id, $title, $year, $upc, $asin, $region, $locale, $relTitle, $relSlug, $relDate,
                  $cover, $source, $mediaType, $identified, $folder, $catalogCount, $status, $created, $updated, $discs,
-                 $promotedAt);
+                 $promotedAt, $tmdbId);
             """;
         cmd.Parameters.AddWithValue("$id", release.Id.ToString());
         cmd.Parameters.AddWithValue("$title", (object?)release.MediaTitle ?? DBNull.Value);
@@ -158,6 +165,7 @@ public sealed class SqliteReleaseStore : IReleaseStore
         cmd.Parameters.AddWithValue("$updated", release.UpdatedAt.ToString("O"));
         cmd.Parameters.AddWithValue("$discs", JsonSerializer.Serialize(release.Discs, JsonOptions));
         cmd.Parameters.AddWithValue("$promotedAt", (object?)release.PromotedAt?.ToString("O") ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$tmdbId", (object?)release.TmdbId ?? DBNull.Value);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
@@ -232,11 +240,11 @@ public sealed class SqliteReleaseStore : IReleaseStore
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
-    // Additive columns (MediaType, PromotedAt) stay at the end: Read() is positional.
+    // Additive columns (MediaType, PromotedAt, TmdbId) stay at the end: Read() is positional.
     private const string Columns =
         "Id, MediaTitle, Year, Upc, Asin, RegionCode, Locale, ReleaseTitle, ReleaseSlug, ReleaseDate, " +
         "CoverUrl, Source, Identified, MediaFolder, CatalogDiscCount, Status, CreatedAt, UpdatedAt, DiscsJson, " +
-        "MediaType, PromotedAt";
+        "MediaType, PromotedAt, TmdbId";
 
     private static Release Read(SqliteDataReader r) => new()
     {
@@ -261,6 +269,7 @@ public sealed class SqliteReleaseStore : IReleaseStore
         Discs = JsonSerializer.Deserialize<List<ReleaseDisc>>(r.GetString(18), JsonOptions) ?? [],
         MediaType = r.IsDBNull(19) ? null : r.GetString(19),
         PromotedAt = r.IsDBNull(20) ? null : DateTimeOffset.Parse(r.GetString(20)),
+        TmdbId = r.IsDBNull(21) ? null : r.GetString(21),
     };
 
     private SqliteConnection Open() => new(_connectionString);

@@ -13,10 +13,76 @@
         }
     </h3>
     <p class="text-muted">
-        TheDiscDB needs you signed in to create a contribution, so this is a guided hand-off:
-        do the create/identify steps in your browser, and Riparr uploads the disc log for you.
+        With your TheDiscDB session cookie saved, Riparr can submit this disc for you — otherwise follow
+        the guided hand-off (do the create/identify steps in your browser, and Riparr uploads the log).
         <a href="@plan.ContributeUrl" target="_blank" rel="noopener">Open TheDiscDB contribute ↗</a>
     </p>
+
+    @* Automated path — create the contribution + disc + titles and upload the log via the GraphQL API. *@
+    @if (Session.CanSubmitAutomatically)
+    {
+        <div class="card mb-3 border-primary">
+            <div class="card-header bg-primary text-white"><strong>Submit automatically</strong></div>
+            <div class="card-body">
+                <p class="text-muted small mb-2">
+                    Riparr creates the contribution, adds this disc and its @plan.Items.Count title(s), and
+                    uploads the MakeMKV log — no browser steps. It ends as a <em>Pending</em> contribution you
+                    can review and edit on TheDiscDB.
+                </p>
+                @if (string.IsNullOrEmpty(plan.ExternalId))
+                {
+                    <div class="alert alert-warning py-2 mb-2">
+                        This release wasn't matched in DiscDB, so it has no TMDB id — which TheDiscDB requires to
+                        create a contribution. Paste its TMDB id or themoviedb.org link:
+                    </div>
+                    <div class="input-group mb-2" style="max-width: 34rem;">
+                        <input class="form-control" placeholder="e.g. 68734 or https://www.themoviedb.org/movie/68734"
+                               @bind="Session.TmdbIdInput" @bind:event="oninput" disabled="@Session.ContributionBusy" />
+                        <button class="btn btn-outline-primary" @onclick="Session.SetContributionTmdbIdAsync"
+                                disabled="@(Session.ContributionBusy || string.IsNullOrWhiteSpace(Session.TmdbIdInput))">
+                            Use this id
+                        </button>
+                    </div>
+                }
+                else
+                {
+                    <p class="text-muted small mb-2">Linked to TMDB <code>@plan.ExternalId</code> (@plan.MediaType).</p>
+                }
+                <button class="btn btn-primary" @onclick="Session.SubmitContributionAutomaticallyAsync"
+                        disabled="@(Session.ContributionBusy || string.IsNullOrEmpty(plan.ExternalId))">
+                    @if (Session.ContributionBusy)
+                    {
+                        <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                        <span>Submitting…</span>
+                    }
+                    else
+                    {
+                        <span>Submit this disc to TheDiscDB</span>
+                    }
+                </button>
+                @if (Session.ContributionUploaded)
+                {
+                    <div class="alert alert-success py-2 mb-0 mt-2">
+                        Submitted as a Pending contribution — review it under
+                        <a href="@plan.ContributeUrl" target="_blank" rel="noopener">My Contributions ↗</a>.
+                    </div>
+                }
+                else if (Session.ContributionError is { } err)
+                {
+                    <div class="alert alert-danger py-2 mb-0 mt-2">@err</div>
+                }
+            </div>
+        </div>
+        <p class="text-muted small mb-3">Or do it manually:</p>
+    }
+    else
+    {
+        <div class="alert alert-secondary py-2">
+            Want one-click submit? Paste your TheDiscDB session cookie in
+            <a href="settings">Settings</a> and Riparr can create the whole contribution for you. Otherwise,
+            follow the guided steps below.
+        </div>
+    }
 
     @if (DiscCount > 1 && DiscNumber == 1)
     {

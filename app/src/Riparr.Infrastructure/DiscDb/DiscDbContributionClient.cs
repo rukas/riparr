@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
@@ -9,16 +10,205 @@ using Riparr.Core.Contribution;
 namespace Riparr.Infrastructure.DiscDb;
 
 /// <summary>
-/// Uploads a raw MakeMKV log to TheDiscDB's anonymous contribution endpoints. This is the only part
-/// of the contribution flow the app can do without a logged-in session — the user creates the
-/// contribution and disc in their browser, then pastes the logs URL (or ids) back so the app can POST
-/// the log it already holds in memory (replacing the copy/paste curl command the site otherwise shows).
-/// The server validates + parses the log and recomputes the disc hash, so we just send the raw text.
+/// Talks to TheDiscDB's contribution flow. <see cref="SubmitContributionAsync"/> drives the
+/// authenticated GraphQL mutations (createContribution → createDisc → addItemToDisc) by replaying the
+/// user's captured session cookie, then uploads the raw MakeMKV log via the anonymous log endpoint.
+/// The server re-parses the uploaded log and recomputes the disc hash, so the mutations only carry
+/// identity + the per-title summary, not the log itself.
 /// </summary>
 public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<RiparrOptions> options)
     : IDiscDbContributionClient
 {
-    private string BaseUrl => options.CurrentValue.Contribution.BaseUrl;
+    private ContributionOptions Config => options.CurrentValue.Contribution;
+    private string BaseUrl => Config.BaseUrl;
+
+    private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
+
+    public async Task<ContributionSubmitResult> SubmitContributionAsync(
+        ContributionPlan plan,
+        string rawLog,
+        string? existingContributionId = null,
+        string? existingDiscId = null,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(Config.AuthCookie))
+            return new(false, "No TheDiscDB session cookie configured — paste it in Settings to submit automatically.");
+
+        var cid = existingContributionId;
+        var did = existingDiscId;
+        try
+        {
+            // 1. Create the contribution (skipped on resume). Needs the TMDB externalId, which the
+            //    server requires non-null to link the release to a media item.
+            if (string.IsNullOrEmpty(cid))
+            {
+                if (string.IsNullOrWhiteSpace(plan.ExternalId))
+                    return new(false, "This release has no TMDB id, which TheDiscDB requires to create a contribution. Match it to a DiscDB title first.");
+
+                var r = await MutateAsync(
+                    "mutation($input: CreateContributionInput!){ createContribution(input:$input){ userContribution{ encodedId } errors{ code:__typename ... on Error{ message } } } }",
+                    new { input = new { input = BuildContributionInput(plan) } },
+                    "createContribution", "userContribution", ct);
+                if (!r.Ok) return new(false, r.Error, ContributionId: cid, CookieExpired: r.CookieExpired);
+                cid = r.Id;
+            }
+
+            // 2. Add the disc — pass the content hash directly (no hashDisc / folder-picker). The server
+            //    upserts by content hash, so re-running on resume updates rather than duplicating.
+            if (string.IsNullOrEmpty(did))
+            {
+                var r = await MutateAsync(
+                    "mutation($input: CreateDiscInput!){ createDisc(input:$input){ userContributionDisc{ encodedId } errors{ code:__typename ... on Error{ message } } } }",
+                    new { input = new { contributionId = cid, contentHash = plan.ContentHash, format = NormalizeFormat(plan.DiscFormat), name = plan.DiscName, slug = plan.DiscSlug } },
+                    "createDisc", "userContributionDisc", ct);
+                if (!r.Ok) return new(false, r.Error, ContributionId: cid, CookieExpired: r.CookieExpired);
+                did = r.Id;
+            }
+
+            // 3. Add each included title. NOTE: addItemToDisc is not idempotent, so a resume after a
+            //    partial item-add can duplicate items — acceptable for a draft the user reviews before
+            //    it's approved, and cheaper than fetching + diffing existing items.
+            foreach (var item in plan.Items)
+            {
+                var r = await MutateAsync(
+                    "mutation($input: AddItemToDiscInput!){ addItemToDisc(input:$input){ userContributionDiscItem{ encodedId } errors{ code:__typename ... on Error{ message } } } }",
+                    new { input = BuildItemInput(cid!, did!, item) },
+                    "addItemToDisc", "userContributionDiscItem", ct);
+                if (!r.Ok) return new(false, r.Error, ContributionId: cid, DiscId: did, CookieExpired: r.CookieExpired);
+            }
+
+            // 4. Upload the raw MakeMKV log to the anonymous endpoint using the ids we just created.
+            var upload = await UploadLogsAsync(new ContributionLogTarget(cid!, did!), rawLog, ct);
+            if (!upload.Success) return new(false, upload.Error, ContributionId: cid, DiscId: did);
+
+            return new(true, null, cid, did);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            return new(false, ex.Message, ContributionId: cid, DiscId: did);
+        }
+    }
+
+    // ---- GraphQL payload builders ------------------------------------------------------------------
+
+    private static object BuildContributionInput(ContributionPlan plan) => new
+    {
+        mediaType = NormalizeMediaType(plan.MediaType),
+        externalId = plan.ExternalId,
+        externalProvider = plan.ExternalProvider ?? "TMDB",
+        releaseDate = ReleaseDateIso(plan.ReleaseDate, plan.Year),
+        asin = plan.Asin ?? "",
+        upc = plan.Upc ?? "",
+        frontImageUrl = plan.CoverUrl ?? "",
+        releaseTitle = plan.ReleaseTitle ?? plan.MediaTitle ?? "",
+        releaseSlug = plan.ReleaseSlug ?? "",
+        regionCode = plan.RegionCode ?? "",
+        locale = plan.Locale ?? "",
+        title = plan.MediaTitle ?? plan.ReleaseTitle ?? "",
+        year = plan.Year?.ToString() ?? "",
+        storageId = Guid.NewGuid().ToString(),
+        status = "PENDING", // HotChocolate enum values are CONSTANT_CASE (UserContributionStatus.Pending)
+    };
+
+    private static object BuildItemInput(string cid, string did, ContributionItem item) => new
+    {
+        contributionId = cid,
+        discId = did,
+        name = item.Name,
+        source = item.SourceFile,
+        duration = item.Duration,
+        // The site stores Size as the human display string (e.g. "32.0 GB"), the same value it derives
+        // from the uploaded log — not the raw byte count.
+        size = item.DisplaySize,
+        chapterCount = item.Chapters,
+        segmentCount = item.SegmentCount,
+        segmentMap = item.SegmentMap,
+        type = item.Type,
+        season = item.Season?.ToString(),
+        episode = item.Episode?.ToString(),
+    };
+
+    // DiscDB's mediaType is lowercase "movie"/"series" (Release.MediaType / DiscDB carry "Movie"/"Series"/"TV").
+    private static string NormalizeMediaType(string? mediaType) =>
+        mediaType is not null && (mediaType.Equals("Series", StringComparison.OrdinalIgnoreCase)
+            || mediaType.Equals("TV", StringComparison.OrdinalIgnoreCase))
+            ? "series"
+            : "movie";
+
+    // The Add-Disc form's format options are "4K" / "Blu-ray" / "DVD"; Riparr carries "4K UHD".
+    private static string NormalizeFormat(string? format) => format?.Trim() switch
+    {
+        "4K UHD" or "UHD" or "4K" => "4K",
+        "DVD" => "DVD",
+        _ => "Blu-ray",
+    };
+
+    // releaseDate is a non-null DateTime! on the server. Prefer the parsed release date, fall back to
+    // Jan 1 of the release year, then Unix epoch — so createContribution never fails on a null date.
+    private static string ReleaseDateIso(string? releaseDate, int? year)
+    {
+        if (DateTimeOffset.TryParse(releaseDate, out var d))
+            return d.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ");
+        if (year is int y && y > 0)
+            return new DateTimeOffset(y, 1, 1, 0, 0, 0, TimeSpan.Zero).ToString("yyyy-MM-ddTHH:mm:ssZ");
+        return DateTimeOffset.UnixEpoch.ToString("yyyy-MM-ddTHH:mm:ssZ");
+    }
+
+    // ---- GraphQL transport ------------------------------------------------------------------------
+
+    private readonly record struct MutationResult(bool Ok, string? Id, string? Error, bool CookieExpired);
+
+    /// <summary>POST a GraphQL mutation with the session cookie; return the nested
+    /// <paramref name="idContainer"/>.encodedId, or the transport/payload error.</summary>
+    private async Task<MutationResult> MutateAsync(string query, object variables, string field, string idContainer, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, Config.GraphQlUrl)
+        {
+            Content = JsonContent.Create(new { query, variables }),
+        };
+        // Per-request so a re-pasted cookie takes effect without restart and the shared HttpClient stays thread-safe.
+        req.Headers.Add("Cookie", $".AspNetCore.Identity.Application={Config.AuthCookie}");
+
+        using var resp = await http.SendAsync(req, ct);
+        // A 302 (redirect to login) or 401 means the cookie is missing/expired.
+        if (resp.StatusCode is HttpStatusCode.Found or HttpStatusCode.Redirect or HttpStatusCode.Unauthorized)
+            return new(false, null, "TheDiscDB rejected the session cookie — it's missing or expired. Re-paste it in Settings.", CookieExpired: true);
+
+        var body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+            return new(false, null, $"{field} failed (HTTP {(int)resp.StatusCode}): {Truncate(body)}", CookieExpired: false);
+
+        using var doc = JsonDocument.Parse(body);
+        var root = doc.RootElement;
+
+        // Top-level GraphQL errors (bad query / variable coercion).
+        if (root.TryGetProperty("errors", out var topErrors) && topErrors.ValueKind == JsonValueKind.Array && topErrors.GetArrayLength() > 0)
+            return new(false, null, $"{field}: {FirstMessage(topErrors)}", CookieExpired: false);
+
+        if (!root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object
+            || !data.TryGetProperty(field, out var payload) || payload.ValueKind != JsonValueKind.Object)
+            return new(false, null, $"{field}: unexpected response: {Truncate(body)}", CookieExpired: false);
+
+        // Payload-level typed errors (auth / ownership / validation).
+        if (payload.TryGetProperty("errors", out var errs) && errs.ValueKind == JsonValueKind.Array && errs.GetArrayLength() > 0)
+            return new(false, null, $"{field}: {FirstMessage(errs)}", CookieExpired: false);
+
+        if (payload.TryGetProperty(idContainer, out var container) && container.ValueKind == JsonValueKind.Object
+            && container.TryGetProperty("encodedId", out var id) && id.GetString() is { Length: > 0 } encoded)
+            return new(true, encoded, null, false);
+
+        return new(false, null, $"{field}: no id returned: {Truncate(body)}", CookieExpired: false);
+    }
+
+    private static string FirstMessage(JsonElement errors)
+    {
+        var first = errors[0];
+        return first.TryGetProperty("message", out var m) && m.GetString() is { Length: > 0 } msg ? msg : "unknown error";
+    }
+
+    private static string Truncate(string s) => s.Length > 400 ? s[..400] + " …" : s;
+
+    // ---- Anonymous disc-log endpoints (unchanged) -------------------------------------------------
 
     public async Task<LogUploadResult> UploadLogsAsync(ContributionLogTarget target, string rawLog, CancellationToken ct = default)
     {

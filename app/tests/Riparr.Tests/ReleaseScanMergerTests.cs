@@ -17,6 +17,7 @@ public class ReleaseScanMergerTests
         string contentHash, bool identified = false, string? upc = null, string? asin = null,
         string? mediaTitle = null, int discCount = 0, int? matchedDiscIndex = null,
         string? discFormat = null, string? discSlug = null, string? mediaType = null,
+        string? tmdbId = null,
         params ScanTitle[] titles)
     {
         var info = new DiscInfo
@@ -33,7 +34,7 @@ public class ReleaseScanMergerTests
             MediaTitle: mediaTitle, Year: null, ReleaseFullTitle: null, CoverUrl: null,
             MatchedDiscIndex: matchedDiscIndex, DiscCount: discCount, MediaFolder: "Folder",
             Titles: titles, Messages: [], DiscInfo: info, RawMakeMkvOutput: "raw",
-            Upc: upc, Asin: asin, DiscSlug: discSlug, MediaType: mediaType,
+            Upc: upc, Asin: asin, DiscSlug: discSlug, MediaType: mediaType, TmdbId: tmdbId,
             Identified: identified, DiscFormat: discFormat);
     }
 
@@ -62,6 +63,18 @@ public class ReleaseScanMergerTests
         Assert.Equal(3, after.Episode);
         Assert.False(after.Included);
         Assert.Equal("Custom Name", after.OutputFileName);
+    }
+
+    [Fact]
+    public void IdentifiedScanCarriesTmdbIdOntoRelease()
+    {
+        var release = new Release();
+        ReleaseScanMerger.Merge(release, Scan("H1", identified: true, tmdbId: "68734", titles: Title(0)));
+        Assert.Equal("68734", release.TmdbId);
+
+        // A later identified scan can correct it; an unidentified one never wipes a known id.
+        ReleaseScanMerger.Merge(release, Scan("H1", identified: false, tmdbId: null, titles: Title(0)));
+        Assert.Equal("68734", release.TmdbId);
     }
 
     [Fact]
