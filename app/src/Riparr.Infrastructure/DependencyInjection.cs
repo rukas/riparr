@@ -70,6 +70,11 @@ public static class DependencyInjection
                 c.Timeout = TimeSpan.FromSeconds(30);
                 c.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);
             });
+
+            // Undo any MakeMKV selection rule stranded by a hard-killed rip. Registered before the worker
+            // (hosted services start in registration order) so reconciliation runs before a rip is dequeued.
+            // Real-client path only — the mock branch never touches MakeMKV's global settings.
+            services.AddHostedService<MakeMkvSelectionReconciler>();
         }
 
         // Anonymous contribution log upload (no auth — the user creates the contribution in their
