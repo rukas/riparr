@@ -14,6 +14,7 @@ public sealed class RiparrOptions
     public DiscDbOptions DiscDb { get; set; } = new();
     public NamingOptions Naming { get; set; } = new();
     public ContributionOptions Contribution { get; set; } = new();
+    public TrackSelectionOptions Tracks { get; set; } = new();
     public MockOptions Mock { get; set; } = new();
 
     /// <summary>
@@ -68,6 +69,42 @@ public sealed class DiscDbOptions
 public sealed class ContributionOptions
 {
     public string BaseUrl { get; set; } = "https://thediscdb.com";
+}
+
+/// <summary>Which subtitle languages are kept by default.</summary>
+public enum SubtitleMode
+{
+    /// <summary>No subtitles.</summary>
+    None,
+
+    /// <summary>Subtitles in the preferred languages.</summary>
+    Preferred,
+
+    /// <summary>Every subtitle language on the disc.</summary>
+    All,
+}
+
+/// <summary>
+/// Defaults for which audio/subtitle <em>languages</em> a rip keeps. Selection is by language (and
+/// track type) because that's what <c>makemkvcon</c> can actually express — its default-selection
+/// string operates on track attributes, not individual tracks, so within-language distinctions
+/// (commentary, embedded cores, forced subs) can't be toggled from the CLI (that's a MakeMKV-GUI-only
+/// capability). These seed the per-title language checkboxes on the Review screen; the user's final
+/// choice is what rips.
+/// </summary>
+public sealed class TrackSelectionOptions
+{
+    /// <summary>Comma/space-separated ISO 639-2 codes (e.g. <c>eng, jpn</c>). Empty keeps every language.</summary>
+    public string PreferredAudioLanguages { get; set; } = "eng";
+
+    /// <summary>Keep audio tracks that carry no language tag (often the only track on the disc).</summary>
+    public bool KeepUnknownLanguageAudio { get; set; } = true;
+
+    /// <summary>Default subtitle policy.</summary>
+    public SubtitleMode SubtitleMode { get; set; } = SubtitleMode.Preferred;
+
+    /// <summary>Comma/space-separated ISO 639-2 codes for subtitles. Empty keeps every language.</summary>
+    public string PreferredSubtitleLanguages { get; set; } = "eng";
 }
 
 /// <summary>

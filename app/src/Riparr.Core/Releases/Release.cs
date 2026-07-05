@@ -128,7 +128,10 @@ public sealed class Release
             rt.RipStatus = jt.Status;
             rt.Error = jt.Error;
             if (jt.Status == RipJobStatus.Completed)
+            {
                 rt.OutputPath = Path.Combine(outputDirectory, jt.OutputFileName + ".mkv");
+                if (!string.IsNullOrEmpty(jt.TrackSummary)) rt.TrackSummary = jt.TrackSummary;
+            }
         }
 
         disc.RipState = DeriveDiscState(disc.Titles.Where(t => t.Included).ToList());
@@ -234,4 +237,7 @@ public sealed class ReleaseTitle
 
     /// <summary>Path of the ripped file (the handle the user watches to identify the title), if any.</summary>
     public string? OutputPath { get; set; }
+
+    /// <summary>Which audio/subtitle tracks the completed rip kept (human-readable), if known.</summary>
+    public string? TrackSummary { get; set; }
 }

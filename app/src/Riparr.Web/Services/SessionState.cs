@@ -5,6 +5,7 @@ using Riparr.Core.Contribution;
 using Riparr.Core.Models;
 using Riparr.Core.Naming;
 using Riparr.Core.Releases;
+using Riparr.Core.Tracks;
 using Riparr.Core.Util;
 using Riparr.Infrastructure.Jobs;
 using Riparr.Infrastructure.Services;
@@ -76,6 +77,13 @@ public sealed class SessionState : IDisposable
     /// <summary>Per-title editable name: the destination (Track A) or the title name (Track B), seeded from
     /// the naming template / local title.</summary>
     public Dictionary<int, string> NameOverride { get; } = [];
+
+    /// <summary>Per-title chosen audio + subtitle languages (the Review grid's language checkboxes),
+    /// seeded from the <see cref="TrackSelectionOptions"/> defaults. Selection is by language because
+    /// that's what makemkvcon can execute. Titles without parsed track info have no entry — their rips
+    /// use MakeMKV's own defaults, exactly as before track selection existed. "und" = untagged tracks.</summary>
+    public Dictionary<int, HashSet<string>> AudioLangKeep { get; } = [];
+    public Dictionary<int, HashSet<string>> SubLangKeep { get; } = [];
 
     /// <summary>Track B: the user asserts this disc is part of a multi-disc set (shared, named folder).</summary>
     public bool PartOfSet { get; set; }
@@ -192,6 +200,14 @@ public sealed class SessionState : IDisposable
     {
         Keep.Clear();
         NameOverride.Clear();
+        AudioLangKeep.Clear();
+        SubLangKeep.Clear();
+        foreach (var lt in result.DiscInfo.Titles.Where(lt => lt.Tracks.Count > 0))
+        {
+            var selection = TrackSelector.SelectDefault(lt.Tracks, _options.CurrentValue.Tracks);
+            AudioLangKeep[lt.Index] = selection.AudioLanguages;
+            SubLangKeep[lt.Index] = selection.SubtitleLanguages;
+        }
 
         PartOfSet = CurrentRelease is { Identified: false } r && r.Discs.Count > 1;
         SetFolderName = CurrentRelease?.MediaFolder ?? result.MediaFolder;
@@ -289,7 +305,21 @@ public sealed class SessionState : IDisposable
             MediaFolderOverride: mediaFolderOverride,
             IdentifyMode: identifyMode);
 
-        CurrentJob = RipJobFactory.Create(Result, DriveIndex, indices, outputRoot, NameOverride, ctx);
+        // Compile each title's chosen languages into a MakeMKV selection string (+ a human-readable
+        // summary for the job/rips views). Titles without parsed tracks get no rule (rip as-is).
+        var selectionRules = new Dictionary<int, string?>();
+        var trackSummaries = new Dictionary<int, string>();
+        foreach (var lt in Result.DiscInfo.Titles.Where(lt => indices.Contains(lt.Index) && lt.Tracks.Count > 0))
+        {
+            var fallback = TrackSelector.SelectDefault(lt.Tracks, _options.CurrentValue.Tracks);
+            var audioLangs = AudioLangKeep.GetValueOrDefault(lt.Index) ?? fallback.AudioLanguages;
+            var subLangs = SubLangKeep.GetValueOrDefault(lt.Index) ?? fallback.SubtitleLanguages;
+            selectionRules[lt.Index] = SelectionStringBuilder.Build(lt.Tracks, audioLangs, subLangs);
+            trackSummaries[lt.Index] = SelectionStringBuilder.Summarize(audioLangs, subLangs);
+        }
+
+        CurrentJob = RipJobFactory.Create(
+            Result, DriveIndex, indices, outputRoot, NameOverride, ctx, selectionRules, trackSummaries);
         _store.Add(CurrentJob);
         await _queue.EnqueueAsync(CurrentJob);
 
@@ -312,6 +342,67 @@ public sealed class SessionState : IDisposable
     }
 
     public void CancelJob() => CurrentJob?.Cancellation.Cancel();
+
+    /// <summary>Re-apply the settings defaults to one title's language checkboxes (the "reset" link).</summary>
+    public void ResetTracksToDefault(int titleIndex)
+    {
+        var lt = Result?.DiscInfo.Titles.FirstOrDefault(t => t.Index == titleIndex);
+        if (lt is null || lt.Tracks.Count == 0) return;
+        var selection = TrackSelector.SelectDefault(lt.Tracks, _options.CurrentValue.Tracks);
+        AudioLangKeep[titleIndex] = selection.AudioLanguages;
+        SubLangKeep[titleIndex] = selection.SubtitleLanguages;
+        Notify();
+    }
+
+    /// <summary>Keep every audio + subtitle language of one title (the per-title "select all").</summary>
+    public void SelectAllTracks(int titleIndex)
+    {
+        var lt = Result?.DiscInfo.Titles.FirstOrDefault(t => t.Index == titleIndex);
+        if (lt is null || lt.Tracks.Count == 0) return;
+        AudioLangKeep[titleIndex] = TrackSelector.DistinctLanguages(lt.Tracks, Core.Models.TrackType.Audio).ToHashSet();
+        SubLangKeep[titleIndex] = TrackSelector.DistinctLanguages(lt.Tracks, Core.Models.TrackType.Subtitles).ToHashSet();
+        Notify();
+    }
+
+    /// <summary>Keep every language of every title on the disc (the whole-disc "select all").</summary>
+    public void SelectAllTracksAllTitles()
+    {
+        if (Result is null) return;
+        foreach (var lt in Result.DiscInfo.Titles.Where(lt => lt.Tracks.Count > 0))
+        {
+            AudioLangKeep[lt.Index] = TrackSelector.DistinctLanguages(lt.Tracks, Core.Models.TrackType.Audio).ToHashSet();
+            SubLangKeep[lt.Index] = TrackSelector.DistinctLanguages(lt.Tracks, Core.Models.TrackType.Subtitles).ToHashSet();
+        }
+        Notify();
+    }
+
+    /// <summary>Re-apply the settings defaults to every title's language selection (whole-disc "reset").</summary>
+    public void ResetAllTracksToDefault()
+    {
+        if (Result is null) return;
+        foreach (var lt in Result.DiscInfo.Titles.Where(lt => lt.Tracks.Count > 0))
+        {
+            var selection = TrackSelector.SelectDefault(lt.Tracks, _options.CurrentValue.Tracks);
+            AudioLangKeep[lt.Index] = selection.AudioLanguages;
+            SubLangKeep[lt.Index] = selection.SubtitleLanguages;
+        }
+        Notify();
+    }
+
+    /// <summary>Toggle one audio language for a title.</summary>
+    public void ToggleAudioLanguage(int titleIndex, string lang, bool keep) =>
+        ToggleLanguage(AudioLangKeep, titleIndex, lang, keep);
+
+    /// <summary>Toggle one subtitle language for a title.</summary>
+    public void ToggleSubtitleLanguage(int titleIndex, string lang, bool keep) =>
+        ToggleLanguage(SubLangKeep, titleIndex, lang, keep);
+
+    private void ToggleLanguage(Dictionary<int, HashSet<string>> map, int titleIndex, string lang, bool keep)
+    {
+        if (!map.TryGetValue(titleIndex, out var set)) { set = []; map[titleIndex] = set; }
+        if (keep) set.Add(lang); else set.Remove(lang);
+        Notify();
+    }
 
     // ---- Contribute to TheDiscDB --------------------------------------------------------------------
 
@@ -465,6 +556,8 @@ public sealed class SessionState : IDisposable
         DiscFormat = "";
         Keep.Clear();
         NameOverride.Clear();
+        AudioLangKeep.Clear();
+        SubLangKeep.Clear();
         Current = Phase.Idle;
         Notify();
     }

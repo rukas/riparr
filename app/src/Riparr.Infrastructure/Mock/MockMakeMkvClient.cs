@@ -39,6 +39,21 @@ public sealed class MockMakeMkvClient(
                     Chapters = t.Chapters,
                     SourceFile = t.SourceFile,
                     SegmentMap = t.SegmentMap,
+                    Tracks = (t.Tracks ?? []).Select(tr => new LocalTrack
+                    {
+                        Index = tr.Index,
+                        Type = Enum.TryParse<TrackType>(tr.Type, ignoreCase: true, out var tt) ? tt : TrackType.Unknown,
+                        Name = tr.Name ?? "",
+                        LangCode = tr.LangCode ?? "",
+                        LangName = tr.LangName ?? "",
+                        CodecShort = tr.CodecShort ?? "",
+                        CodecLong = tr.CodecLong ?? "",
+                        Channels = tr.Channels,
+                        ChannelLayout = tr.ChannelLayout ?? "",
+                        VideoSize = tr.VideoSize ?? "",
+                        StreamFlags = tr.Flags,
+                        TreeInfo = tr.TreeInfo ?? "",
+                    }).ToList(),
                 })
                 .ToList(),
         };
@@ -48,7 +63,7 @@ public sealed class MockMakeMkvClient(
 
     public async IAsyncEnumerable<RipProgress> RipTitleAsync(
         int driveIndex, int titleIndex, string outDir, int minLengthSec,
-        [EnumeratorCancellation] CancellationToken ct = default)
+        string? selectionRule = null, [EnumeratorCancellation] CancellationToken ct = default)
     {
         Directory.CreateDirectory(outDir);
 

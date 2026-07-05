@@ -90,6 +90,32 @@ public sealed class MockFixtureProvider
             new("BDMV/STREAM/00001.m2ts", 18_253_611_008),
         };
 
+        // Realistic feature-title track list: lossless main + its embedded core, a commentary, a
+        // foreign dub, and eng/eng-forced/fra subs — exercises every Track-selection toggle in the UI.
+        // Flags are the AP_AVStreamFlag bitmask: 1=commentary, 256|2048=core-derived, 1024=has-core,
+        // 4096=forced subtitle.
+        List<MockTrackFixture> featureTracks =
+        [
+            new(0, "Video", CodecShort: "Mpeg4", VideoSize: "3840x2160", TreeInfo: "Mpeg4 HEVC High 10 3840x2160"),
+            new(1, "Audio", LangCode: "eng", LangName: "English", CodecShort: "TrueHD", CodecLong: "TrueHD Atmos",
+                Channels: 8, ChannelLayout: "7.1", Flags: 1024, TreeInfo: "TrueHD Atmos 7.1 English"),
+            new(2, "Audio", LangCode: "eng", LangName: "English", CodecShort: "AC3", CodecLong: "Dolby Digital",
+                Channels: 6, ChannelLayout: "5.1", Flags: 256 | 2048, TreeInfo: "AC3 5.1 English"),
+            new(3, "Audio", LangCode: "eng", LangName: "English", CodecShort: "AC3", CodecLong: "Dolby Digital",
+                Channels: 2, ChannelLayout: "2.0", Flags: 1, TreeInfo: "AC3 2.0 English"),
+            new(4, "Audio", LangCode: "fra", LangName: "French", CodecShort: "DTS", CodecLong: "DTS Digital Surround",
+                Channels: 6, ChannelLayout: "5.1", TreeInfo: "DTS 5.1 French"),
+            new(5, "Subtitles", LangCode: "eng", LangName: "English", CodecShort: "PGS"),
+            new(6, "Subtitles", LangCode: "eng", LangName: "English", CodecShort: "PGS", Flags: 4096),
+            new(7, "Subtitles", LangCode: "fra", LangName: "French", CodecShort: "PGS"),
+        ];
+        List<MockTrackFixture> SimpleTracks(string layout = "2.0", int channels = 2) =>
+        [
+            new(0, "Video", CodecShort: "Mpeg4", VideoSize: "1920x1080"),
+            new(1, "Audio", LangCode: "eng", LangName: "English", CodecShort: "AC3",
+                Channels: channels, ChannelLayout: layout),
+        ];
+
         var disc1 = new MockDiscFixture(
             Name: "DUNE_PART_TWO_D1",
             Type: "Blu-ray",
@@ -97,9 +123,9 @@ public sealed class MockFixtureProvider
             Structure: disc1Structure,
             Titles:
             [
-                new(0, "2:46:00", "54.2 GB", 54_223_847_424, "00800.m2ts", 32, "1-32"),
-                new(1, "0:12:30", "1.3 GB", 1_342_177_280, "00112.m2ts", 1, "112"),
-                new(2, "0:02:15", "0.2 GB", 241_172_480, "00120.m2ts", 1, "120"),
+                new(0, "2:46:00", "54.2 GB", 54_223_847_424, "00800.m2ts", 32, "1-32", featureTracks),
+                new(1, "0:12:30", "1.3 GB", 1_342_177_280, "00112.m2ts", 1, "112", SimpleTracks()),
+                new(2, "0:02:15", "0.2 GB", 241_172_480, "00120.m2ts", 1, "120", SimpleTracks()),
             ]);
 
         var disc2 = new MockDiscFixture(
@@ -109,8 +135,22 @@ public sealed class MockFixtureProvider
             Structure: disc2Structure,
             Titles:
             [
-                new(0, "0:45:00", "18.3 GB", 18_253_611_008, "00001.m2ts", 8, "1-8"),
+                new(0, "0:45:00", "18.3 GB", 18_253_611_008, "00001.m2ts", 8, "1-8", SimpleTracks("5.1", 6)),
             ]);
+
+        // DiscDB's catalogued tracks for the feature (aligns by type + position with featureTracks);
+        // the commentary carries the human name the disc itself doesn't label.
+        List<DiscDbTrack> featureDbTracks =
+        [
+            new() { Index = 0, Type = "Video", Resolution = "2160p" },
+            new() { Index = 1, Type = "Audio", Language = "English", LanguageCode = "eng", Name = "Dolby TrueHD Atmos 7.1" },
+            new() { Index = 2, Type = "Audio", Language = "English", LanguageCode = "eng", Name = "Dolby Digital 5.1" },
+            new() { Index = 3, Type = "Audio", Language = "English", LanguageCode = "eng", Name = "Commentary by Denis Villeneuve" },
+            new() { Index = 4, Type = "Audio", Language = "French", LanguageCode = "fra", Name = "Doublage français" },
+            new() { Index = 5, Type = "Subtitles", Language = "English", LanguageCode = "eng" },
+            new() { Index = 6, Type = "Subtitles", Language = "English", LanguageCode = "eng", Description = "Forced" },
+            new() { Index = 7, Type = "Subtitles", Language = "French", LanguageCode = "fra" },
+        ];
 
         var release = new ReleaseResult
         {
@@ -134,7 +174,7 @@ public sealed class MockFixtureProvider
                         ContentHash = HashOf(disc1Structure),
                         Titles =
                         [
-                            DbTitle(0, "2:46:00", "MainMovie", "Dune: Part Two", "Movie"),
+                            DbTitle(0, "2:46:00", "MainMovie", "Dune: Part Two", "Movie", featureDbTracks),
                             DbTitle(1, "0:12:30", "Extra", "Deleted Scenes", "Extra"),
                             DbTitle(2, "0:02:15", "Trailer", "Theatrical Trailer", "Trailer"),
                         ],
@@ -167,7 +207,8 @@ public sealed class MockFixtureProvider
     private static string HashOf(IEnumerable<MockFileFixture> files) =>
         DiscContentHasher.ComputeHash(files.Select(f => new DiscFile(f.Path, f.Size)));
 
-    private static DiscDbTitle DbTitle(int index, string duration, string itemType, string title, string type) =>
+    private static DiscDbTitle DbTitle(
+        int index, string duration, string itemType, string title, string type, List<DiscDbTrack>? tracks = null) =>
         new()
         {
             Index = index,
@@ -176,5 +217,6 @@ public sealed class MockFixtureProvider
             Description = title,
             HasItem = true,
             Item = new DiscDbItem { Title = title, Type = type },
+            Tracks = tracks ?? [],
         };
 }

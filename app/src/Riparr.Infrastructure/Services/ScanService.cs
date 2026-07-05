@@ -4,6 +4,7 @@ using Riparr.Core.Configuration;
 using Riparr.Core.Hashing;
 using Riparr.Core.Matching;
 using Riparr.Core.Models;
+using Riparr.Core.Tracks;
 
 namespace Riparr.Infrastructure.Services;
 
@@ -71,7 +72,8 @@ public sealed class ScanService(
                 SuggestedKeep: isMapped, // default keep DiscDB-mapped items, skip the rest
                 SourceFile: lt.SourceFile,
                 Season: m?.DiscDbTitle?.Season ?? m?.DiscDbTitle?.Item?.Season,
-                Episode: m?.DiscDbTitle?.Episode ?? m?.DiscDbTitle?.Item?.Episode);
+                Episode: m?.DiscDbTitle?.Episode ?? m?.DiscDbTitle?.Item?.Episode,
+                Tracks: BuildScanTracks(lt, m?.DiscDbTitle));
         }).ToList();
 
         return new ScanResult(
@@ -114,4 +116,67 @@ public sealed class ScanService(
         DiscMediaType.Dvd => "DVD",
         _ => null,
     };
+
+    // Flatten the parsed SINFO tracks for the Review grid, merging in TheDiscDB's catalogued track
+    // names when the title matched. DiscDB's track list comes from the same MakeMKV logs, so its
+    // tracks line up with ours by type + position within that type (its Index numbering is the
+    // uploader's whole-title stream order, which may or may not include the video stream — matching
+    // within type sidesteps that ambiguity).
+    private static IReadOnlyList<ScanTrack>? BuildScanTracks(LocalTitle lt, DiscDbTitle? dbTitle)
+    {
+        if (lt.Tracks.Count == 0) return null;
+
+        var dbByType = (dbTitle?.Tracks ?? [])
+            .GroupBy(NormalizeTrackType)
+            .ToDictionary(g => g.Key, g => g.ToList());
+        var seenPerType = new Dictionary<TrackType, int>();
+
+        return lt.Tracks.Select(t =>
+        {
+            var ordinal = seenPerType.GetValueOrDefault(t.Type);
+            seenPerType[t.Type] = ordinal + 1;
+            var db = dbByType.TryGetValue(t.Type, out var list) && ordinal < list.Count ? list[ordinal] : null;
+            var dbName = db?.Name ?? db?.Description;
+
+            return new ScanTrack(
+                Index: t.Index,
+                Type: t.Type,
+                Display: DisplayFor(t),
+                Lang: TrackSelector.LanguageKey(t),
+                LangDisplay: !string.IsNullOrWhiteSpace(t.LangName) ? t.LangName
+                    : !string.IsNullOrWhiteSpace(t.LangCode) ? t.LangCode : "Unknown",
+                IsCommentary: t.IsCommentary,
+                IsDescriptive: t.IsDescriptiveAudio,
+                // "core" is an audio concept (the embedded lossy stream); on subtitles the same derived-
+                // stream flag just means "forced-only", which is surfaced by IsForced instead.
+                IsCore: t.Type == TrackType.Audio && t.IsDerivedStream,
+                IsForced: t.IsForcedSubtitle,
+                DiscDbName: string.IsNullOrWhiteSpace(dbName) ? null : dbName);
+        }).ToList();
+    }
+
+    private static TrackType NormalizeTrackType(DiscDbTrack t) =>
+        (t.Type ?? "").ToLowerInvariant() switch
+        {
+            "video" => TrackType.Video,
+            "audio" => TrackType.Audio,
+            var s when s.StartsWith("sub") => TrackType.Subtitles,
+            _ => TrackType.Unknown,
+        };
+
+    // Prefer MakeMKV's own tree caption (what the GUI shows); otherwise compose from parts.
+    private static string DisplayFor(LocalTrack t)
+    {
+        if (!string.IsNullOrWhiteSpace(t.TreeInfo)) return t.TreeInfo;
+
+        var parts = new List<string>();
+        if (!string.IsNullOrEmpty(t.CodecShort)) parts.Add(t.CodecShort);
+        if (t.Type == TrackType.Video && !string.IsNullOrEmpty(t.VideoSize)) parts.Add(t.VideoSize);
+        if (!string.IsNullOrEmpty(t.ChannelLayout)) parts.Add(t.ChannelLayout);
+        else if (t.Channels is int ch) parts.Add($"{ch}ch");
+        if (!string.IsNullOrEmpty(t.LangName)) parts.Add(t.LangName);
+        else if (!string.IsNullOrEmpty(t.LangCode)) parts.Add(t.LangCode);
+        if (!string.IsNullOrEmpty(t.Name)) parts.Add($"“{t.Name}”");
+        return parts.Count > 0 ? string.Join(" ", parts) : $"Track {t.Index}";
+    }
 }

@@ -23,6 +23,11 @@ for vol in /movies /tv /identify; do
     chown "$PUID:$PGID" "$vol" 2>/dev/null || true
 done
 
+# makemkvcon reads/writes ~/.MakeMKV/settings.conf (Riparr sets the per-rip track selection rule
+# there). The runtime user's home is /app (image-owned), so pre-create the dir and hand it over.
+mkdir -p /app/.MakeMKV
+chown "$PUID:$PGID" /app/.MakeMKV 2>/dev/null || true
+
 # Give the runtime user read/write on any passed-through optical device(s).
 for dev in /dev/sr*; do
     [ -e "$dev" ] || continue
@@ -31,4 +36,6 @@ for dev in /dev/sr*; do
 done
 
 echo "Starting Riparr as UID:GID ${PUID}:${PGID} (umask ${UMASK})"
+# Explicit HOME so both the app and the makemkvcon child resolve ~/.MakeMKV to the same place.
+export HOME=/app
 exec gosu "${PUID}:${PGID}" dotnet Riparr.Web.dll

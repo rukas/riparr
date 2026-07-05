@@ -20,6 +20,14 @@ public sealed class RipJobTitle
     public string Duration { get; init; } = "";
     /// <summary>Human-readable title size as reported by MakeMKV (e.g. "24.1 GB").</summary>
     public string DisplaySize { get; init; } = "";
+
+    /// <summary>Exact MakeMKV selection string for this title's chosen tracks; <c>null</c> when the
+    /// scan had no parsed track info (rip then uses MakeMKV's own defaults).</summary>
+    public string? SelectionRule { get; init; }
+
+    /// <summary>Human-readable "what's kept" line, e.g. <c>Audio: TrueHD 7.1 eng — Subs: eng (forced)</c>.</summary>
+    public string TrackSummary { get; init; } = "";
+
     public RipJobStatus Status { get; set; } = RipJobStatus.Queued;
     public string? Error { get; set; }
 }

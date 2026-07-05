@@ -104,7 +104,7 @@ public class RipJobWorkerTests : IDisposable
 
         public async IAsyncEnumerable<RipProgress> RipTitleAsync(
             int driveIndex, int titleIndex, string dir, int minLengthSec,
-            [EnumeratorCancellation] CancellationToken ct = default)
+            string? selectionRule = null, [EnumeratorCancellation] CancellationToken ct = default)
         {
             if (throwOnTitle == titleIndex)
                 throw new InvalidOperationException("MakeMKV ripping failed. Exit code: 5");

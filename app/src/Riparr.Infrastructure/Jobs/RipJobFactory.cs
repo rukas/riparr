@@ -29,7 +29,9 @@ public static class RipJobFactory
 {
     public static RipJob Create(
         ScanResult scan, int driveIndex, IEnumerable<int> selectedLocalIndices, string outputRootPath,
-        IReadOnlyDictionary<int, string>? nameOverrides = null, RipJobContext? context = null)
+        IReadOnlyDictionary<int, string>? nameOverrides = null, RipJobContext? context = null,
+        IReadOnlyDictionary<int, string?>? selectionRules = null,
+        IReadOnlyDictionary<int, string>? trackSummaries = null)
     {
         var ctx = context ?? new RipJobContext();
         var identifyMode = ctx.IdentifyMode;
@@ -66,6 +68,8 @@ public static class RipJobFactory
                 SourceFile = t.SourceFile,
                 Duration = t.Duration,
                 DisplaySize = t.DisplaySize,
+                SelectionRule = selectionRules?.GetValueOrDefault(t.LocalIndex),
+                TrackSummary = trackSummaries?.GetValueOrDefault(t.LocalIndex) ?? "",
             })
             .ToList();
 

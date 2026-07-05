@@ -98,6 +98,24 @@ public class RipJobFactoryTests : IDisposable
     }
 
     [Fact]
+    public void CarriesSelectionRuleAndTrackSummaryPerTitle()
+    {
+        var scan = ScanWith(Title(0, "Movie (2020)"), Title(1, "Extra"));
+
+        var job = RipJobFactory.Create(
+            scan, 0, [0, 1], _base,
+            selectionRules: new Dictionary<int, string?> { [0] = "-sel:all,+sel:video", [1] = null },
+            trackSummaries: new Dictionary<int, string> { [0] = "Audio: TrueHD 7.1 eng — Subs: none" });
+
+        var t0 = job.Titles.Single(t => t.TitleIndex == 0);
+        var t1 = job.Titles.Single(t => t.TitleIndex == 1);
+        Assert.Equal("-sel:all,+sel:video", t0.SelectionRule);
+        Assert.Equal("Audio: TrueHD 7.1 eng — Subs: none", t0.TrackSummary);
+        Assert.Null(t1.SelectionRule);
+        Assert.Equal("", t1.TrackSummary);
+    }
+
+    [Fact]
     public void DefaultsToStandaloneSingleDiscWhenNoContext()
     {
         var scan = ScanWith(Title(0, "Movie (2020)"));

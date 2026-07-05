@@ -130,6 +130,17 @@
         Titles rip into staging with placeholder <code>Title_00.mkv</code> names for you to identify later.
     </p>
 
+    <h5 class="mt-3">Audio &amp; subtitle languages</h5>
+    <p>
+        Each title row has a <strong>Tracks</strong> expander for choosing which audio and subtitle
+        <strong>languages</strong> to keep; video is always ripped. Selection is by language because
+        that's what the MakeMKV command-line supports — every track of a kept language comes along
+        (commentary, extra mixes, forced subs included), and each language lists its tracks so you can
+        see what's included. Picking one specific track within a language is a MakeMKV-GUI-only feature.
+        The languages start from your <a href="settings">Track selection</a> defaults and can be adjusted
+        per title; on identified discs TheDiscDB's track names are shown alongside each track.
+    </p>
+
     <p>
         While ripping, the page shows an overall progress bar plus the current title's progress, and a
         per-title table with length, size, and status. You can <strong>Cancel</strong> at any time, and
@@ -233,6 +244,10 @@
                 <tr>
                     <td><strong>Output — Identify staging</strong></td>
                     <td>Temp space for unidentified rips awaiting naming. Created automatically.</td>
+                </tr>
+                <tr>
+                    <td><strong>Track selection</strong></td>
+                    <td>Default audio/subtitle languages a rip keeps (preferred languages, keep-unknown-language audio, subtitle mode). Seeds the per-title language checkboxes on the Review screen.</td>
                 </tr>
                 <tr>
                     <td><strong>Naming templates</strong></td>

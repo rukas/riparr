@@ -63,7 +63,8 @@ public sealed class RipJobWorker(
                 try
                 {
                     await foreach (var progress in makeMkv
-                        .RipTitleAsync(job.DriveIndex, title.TitleIndex, job.OutputDirectory, minLength, ct)
+                        .RipTitleAsync(job.DriveIndex, title.TitleIndex, job.OutputDirectory, minLength,
+                            title.SelectionRule, ct)
                         .WithCancellation(ct))
                     {
                         job.Progress = progress;

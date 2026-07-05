@@ -143,14 +143,28 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
         </div>
     }
 
-    <div class="mb-2 d-flex gap-2">
-        <button class="btn btn-sm btn-outline-primary" @onclick="KeepMapped">Keep mapped only</button>
-        <button class="btn btn-sm btn-outline-primary" @onclick="KeepAll">Keep all</button>
-        @if (AnyAlreadyRipped)
+    <div class="mb-2 d-flex gap-2 align-items-center flex-wrap">
+        <span class="text-muted small me-1">Titles:</span>
+        <div class="btn-group btn-group-sm" role="group" aria-label="Title selection">
+            <button class="btn btn-outline-primary" @onclick="KeepMapped">Keep mapped only</button>
+            <button class="btn btn-outline-primary" @onclick="KeepAll">Keep all</button>
+            @if (AnyAlreadyRipped)
+            {
+                <button class="btn btn-outline-primary" @onclick="KeepUnripped" title="Select only titles that haven't been ripped yet">Keep un-ripped only</button>
+            }
+            <button class="btn btn-outline-secondary" @onclick="KeepNone">Keep none</button>
+        </div>
+        @if (AnyTracks)
         {
-            <button class="btn btn-sm btn-outline-primary" @onclick="KeepUnripped" title="Select only titles that haven't been ripped yet">Keep un-ripped only</button>
+            <div class="vr mx-1"></div>
+            <span class="text-muted small me-1">Languages:</span>
+            <div class="btn-group btn-group-sm" role="group" aria-label="Language selection">
+                <button class="btn btn-outline-secondary" @onclick="Session.SelectAllTracksAllTitles"
+                        title="Keep every audio and subtitle language on every title">Select all</button>
+                <button class="btn btn-outline-secondary" @onclick="Session.ResetAllTracksToDefault"
+                        title="Re-apply the Settings language defaults to every title">Reset to defaults</button>
+            </div>
         }
-        <button class="btn btn-sm btn-outline-secondary" @onclick="KeepNone">Keep none</button>
         <span class="ms-auto align-self-center text-muted">@KeptCount of @result.Titles.Count selected</span>
     </div>
 
@@ -189,12 +203,26 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
                         {
                             <div class="form-text text-success">✓ already ripped — ripping again writes a duplicate <code>(2)</code> file, it won't overwrite</div>
                         }
+                        @if (t.Tracks is { Count: > 0 })
+                        {
+                            <button type="button" class="btn btn-link btn-sm p-0 form-text d-block text-decoration-none"
+                                    @onclick="() => ToggleTracks(t.LocalIndex)">
+                                @(_expandedTracks.Contains(t.LocalIndex) ? "▾" : "▸") Tracks: @TrackCountLabel(t)
+                            </button>
+                        }
                     </td>
                     <td>@(t.ItemType ?? "")</td>
                     <td>@t.Duration</td>
                     <td>@t.DisplaySize</td>
                     <td>@(t.MatchTier ?? "")</td>
                 </tr>
+                @if (t.Tracks is { Count: > 0 } && _expandedTracks.Contains(t.LocalIndex))
+                {
+                    <tr>
+                        <td></td>
+                        <td colspan="7"><TrackPicker Title="t" /></td>
+                    </tr>
+                }
             }
         </tbody>
     </table>
@@ -247,14 +275,28 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
         }
     </div>
 
-    <div class="mb-2 d-flex gap-2">
-        <button class="btn btn-sm btn-outline-primary" @onclick="KeepLargest">Keep largest only</button>
-        <button class="btn btn-sm btn-outline-primary" @onclick="KeepAll">Keep all</button>
-        @if (AnyAlreadyRipped)
+    <div class="mb-2 d-flex gap-2 align-items-center flex-wrap">
+        <span class="text-muted small me-1">Titles:</span>
+        <div class="btn-group btn-group-sm" role="group" aria-label="Title selection">
+            <button class="btn btn-outline-primary" @onclick="KeepLargest">Keep largest only</button>
+            <button class="btn btn-outline-primary" @onclick="KeepAll">Keep all</button>
+            @if (AnyAlreadyRipped)
+            {
+                <button class="btn btn-outline-primary" @onclick="KeepUnripped" title="Select only titles that haven't been ripped yet">Keep un-ripped only</button>
+            }
+            <button class="btn btn-outline-secondary" @onclick="KeepNone">Keep none</button>
+        </div>
+        @if (AnyTracks)
         {
-            <button class="btn btn-sm btn-outline-primary" @onclick="KeepUnripped" title="Select only titles that haven't been ripped yet">Keep un-ripped only</button>
+            <div class="vr mx-1"></div>
+            <span class="text-muted small me-1">Languages:</span>
+            <div class="btn-group btn-group-sm" role="group" aria-label="Language selection">
+                <button class="btn btn-outline-secondary" @onclick="Session.SelectAllTracksAllTitles"
+                        title="Keep every audio and subtitle language on every title">Select all</button>
+                <button class="btn btn-outline-secondary" @onclick="Session.ResetAllTracksToDefault"
+                        title="Re-apply the Settings language defaults to every title">Reset to defaults</button>
+            </div>
         }
-        <button class="btn btn-sm btn-outline-secondary" @onclick="KeepNone">Keep none</button>
         <span class="ms-auto align-self-center text-muted">@KeptCount of @result.Titles.Count selected</span>
     </div>
 
@@ -285,11 +327,25 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
                             <span class="badge bg-success ms-1" title="Already ripped to staging — ripping again writes a duplicate, it won't overwrite">ripped</span>
                         }
                         <div class="form-text">@t.SourceFile</div>
+                        @if (t.Tracks is { Count: > 0 })
+                        {
+                            <button type="button" class="btn btn-link btn-sm p-0 form-text d-block text-decoration-none"
+                                    @onclick="() => ToggleTracks(t.LocalIndex)">
+                                @(_expandedTracks.Contains(t.LocalIndex) ? "▾" : "▸") Tracks: @TrackCountLabel(t)
+                            </button>
+                        }
                     </td>
                     <td>@(t.ItemType ?? "")</td>
                     <td>@t.Duration</td>
                     <td>@t.DisplaySize</td>
                 </tr>
+                @if (t.Tracks is { Count: > 0 } && _expandedTracks.Contains(t.LocalIndex))
+                {
+                    <tr>
+                        <td></td>
+                        <td colspan="5"><TrackPicker Title="t" /></td>
+                    </tr>
+                }
             }
         </tbody>
     </table>
@@ -540,6 +596,31 @@ else if (Session.Current == SessionState.Phase.Ripping && Session.CurrentJob is 
     };
 
     private void Toggle(int index, ChangeEventArgs e) => Session.Keep[index] = (bool)(e.Value ?? false);
+
+    // ---- Track expander (per-title audio/subtitle checkboxes) ----
+
+    private readonly HashSet<int> _expandedTracks = [];
+
+    private void ToggleTracks(int index)
+    {
+        if (!_expandedTracks.Remove(index)) _expandedTracks.Add(index);
+    }
+
+    // Any title exposes track info → the whole-disc "Select all tracks" affordance is meaningful.
+    private bool AnyTracks => Session.Result?.Titles.Any(t => t.Tracks is { Count: > 0 }) ?? false;
+
+    // Collapsed-state label of the kept languages, e.g. "audio eng · subs eng" (video is always ripped).
+    private string TrackCountLabel(ScanTitle t)
+    {
+        if (t.Tracks is not { Count: > 0 }
+            || !Session.AudioLangKeep.TryGetValue(t.LocalIndex, out var audio)
+            || !Session.SubLangKeep.TryGetValue(t.LocalIndex, out var subs))
+        {
+            return "";
+        }
+        static string Fmt(HashSet<string> set) => set.Count == 0 ? "none" : string.Join(", ", set.OrderBy(x => x));
+        return $"audio {Fmt(audio)} · subs {Fmt(subs)}";
+    }
 
     private void KeepMapped() { if (Session.Result is not null) foreach (var t in Session.Result.Titles) Session.Keep[t.LocalIndex] = t.IsMapped; }
     private void KeepAll() { if (Session.Result is not null) foreach (var t in Session.Result.Titles) Session.Keep[t.LocalIndex] = true; }

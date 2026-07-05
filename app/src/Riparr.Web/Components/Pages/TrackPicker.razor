@@ -1,0 +1,108 @@
+@using Riparr.Core.Models
+@using Riparr.Core.Tracks
+@using Riparr.Web.Services
+@inject SessionState Session
+
+@* Per-title language selection. makemkvcon selects tracks by type + language (not individual tracks),
+   so the user picks which audio/subtitle languages to keep; every track of a kept language comes along.
+   Video is always ripped. The tracks in each language are listed read-only so it's clear what's included. *@
+
+@if (Title.Tracks is { Count: > 0 } tracks
+     && Session.AudioLangKeep.TryGetValue(Title.LocalIndex, out var audioKeep)
+     && Session.SubLangKeep.TryGetValue(Title.LocalIndex, out var subKeep))
+{
+    <div class="border rounded p-2 my-1" style="max-width: 46rem;">
+        <div class="d-flex align-items-center mb-1">
+            <span class="fw-semibold small">Languages to rip</span>
+            <button type="button" class="btn btn-link btn-sm ms-auto p-0"
+                    @onclick="() => Session.SelectAllTracks(Title.LocalIndex)">
+                Select all
+            </button>
+            <span class="text-muted mx-1">·</span>
+            <button type="button" class="btn btn-link btn-sm p-0"
+                    @onclick="() => Session.ResetTracksToDefault(Title.LocalIndex)">
+                Reset to defaults
+            </button>
+        </div>
+
+        @RenderLanguageGroup("Audio", tracks, TrackType.Audio, audioKeep,
+            (lang, on) => Session.ToggleAudioLanguage(Title.LocalIndex, lang, on))
+        @if (tracks.Any(t => t.Type == TrackType.Audio) && audioKeep.Count == 0)
+        {
+            <div class="small text-danger ms-2">No audio language selected — the ripped file will be silent.</div>
+        }
+
+        @RenderLanguageGroup("Subtitles", tracks, TrackType.Subtitles, subKeep,
+            (lang, on) => Session.ToggleSubtitleLanguage(Title.LocalIndex, lang, on))
+
+        <div class="text-muted small mt-1">Video (always ripped)</div>
+        @foreach (var v in tracks.Where(t => t.Type == TrackType.Video))
+        {
+            <div class="ms-4 small text-muted">@v.Display</div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public ScanTitle Title { get; set; } = default!;
+
+    // One checkbox per distinct language of a track type; the type's tracks are listed under each
+    // language so the user sees exactly what a kept language pulls in (incl. commentary/core/forced).
+    private RenderFragment RenderLanguageGroup(
+        string label, IReadOnlyList<ScanTrack> tracks, TrackType type,
+        HashSet<string> kept, Action<string, bool> toggle) => builder =>
+    {
+        var group = tracks.Where(t => t.Type == type).ToList();
+        if (group.Count == 0) return;
+
+        var seq = 0;
+        builder.OpenElement(seq++, "div");
+        builder.AddAttribute(seq++, "class", "text-muted small mt-1");
+        builder.AddContent(seq++, label);
+        builder.CloseElement();
+
+        foreach (var langKey in group.Select(t => t.Lang).Distinct())
+        {
+            var inLang = group.Where(t => t.Lang == langKey).ToList();
+            var display = inLang[0].LangDisplay;
+            var id = $"lang-{type}-{Title.LocalIndex}-{langKey}";
+            var isKept = kept.Contains(langKey);
+
+            builder.OpenElement(seq++, "div");
+            builder.AddAttribute(seq++, "class", "form-check ms-2 mb-0");
+
+            builder.OpenElement(seq++, "input");
+            builder.AddAttribute(seq++, "class", "form-check-input");
+            builder.AddAttribute(seq++, "type", "checkbox");
+            builder.AddAttribute(seq++, "id", id);
+            builder.AddAttribute(seq++, "checked", isKept);
+            builder.AddAttribute(seq++, "onchange",
+                EventCallback.Factory.Create<ChangeEventArgs>(this, e => toggle(langKey, (bool)(e.Value ?? false))));
+            builder.CloseElement();
+
+            builder.OpenElement(seq++, "label");
+            builder.AddAttribute(seq++, "class", "form-check-label small");
+            builder.AddAttribute(seq++, "for", id);
+            builder.AddContent(seq++, $"{display} — {inLang.Count} track{(inLang.Count == 1 ? "" : "s")}");
+            builder.CloseElement();
+
+            // Read-only track list for this language.
+            foreach (var t in inLang)
+            {
+                builder.OpenElement(seq++, "div");
+                builder.AddAttribute(seq++, "class", "ms-4 small text-muted");
+                var marks = new List<string>();
+                if (t.IsCommentary) marks.Add("commentary");
+                if (t.IsDescriptive) marks.Add("descriptive");
+                if (t.IsCore) marks.Add("core");
+                if (t.IsForced) marks.Add("forced");
+                var suffix = marks.Count > 0 ? $" ({string.Join(", ", marks)})" : "";
+                var dbName = t.DiscDbName is { } n ? $" — {n}" : "";
+                builder.AddContent(seq++, $"{t.Display}{suffix}{dbName}");
+                builder.CloseElement();
+            }
+
+            builder.CloseElement(); // form-check
+        }
+    };
+}
