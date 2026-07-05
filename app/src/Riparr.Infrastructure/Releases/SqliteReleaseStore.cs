@@ -232,36 +232,48 @@ public sealed class SqliteReleaseStore : IReleaseStore
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
-    // Additive columns (MediaType, PromotedAt) stay at the end: Read() is positional.
+    // Columns are read by name (see Read), so this order and the physical column order are both free to
+    // change without corrupting reads — only the names must stay in sync with the schema.
     private const string Columns =
         "Id, MediaTitle, Year, Upc, Asin, RegionCode, Locale, ReleaseTitle, ReleaseSlug, ReleaseDate, " +
         "CoverUrl, Source, Identified, MediaFolder, CatalogDiscCount, Status, CreatedAt, UpdatedAt, DiscsJson, " +
         "MediaType, PromotedAt";
 
-    private static Release Read(SqliteDataReader r) => new()
+    // Read by column name (not ordinal): adding a column or reordering the SELECT list can no longer
+    // silently shift every field and corrupt the mapping — a wrong/missing name throws instead.
+    private static Release Read(SqliteDataReader r)
     {
-        Id = Guid.Parse(r.GetString(0)),
-        MediaTitle = r.IsDBNull(1) ? null : r.GetString(1),
-        Year = r.IsDBNull(2) ? null : r.GetInt32(2),
-        Upc = r.IsDBNull(3) ? null : r.GetString(3),
-        Asin = r.IsDBNull(4) ? null : r.GetString(4),
-        RegionCode = r.IsDBNull(5) ? null : r.GetString(5),
-        Locale = r.IsDBNull(6) ? null : r.GetString(6),
-        ReleaseTitle = r.IsDBNull(7) ? null : r.GetString(7),
-        ReleaseSlug = r.IsDBNull(8) ? null : r.GetString(8),
-        ReleaseDate = r.IsDBNull(9) ? null : r.GetString(9),
-        CoverUrl = r.IsDBNull(10) ? null : r.GetString(10),
-        Source = !r.IsDBNull(11) && Enum.TryParse<Core.Models.ReleaseSource>(r.GetString(11), out var src) ? src : null,
-        Identified = r.GetInt32(12) == 1,
-        MediaFolder = r.GetString(13),
-        CatalogDiscCount = r.IsDBNull(14) ? null : r.GetInt32(14),
-        Status = Enum.TryParse<ReleaseStatus>(r.GetString(15), out var s) ? s : ReleaseStatus.Scanned,
-        CreatedAt = DateTimeOffset.Parse(r.GetString(16)),
-        UpdatedAt = DateTimeOffset.Parse(r.GetString(17)),
-        Discs = JsonSerializer.Deserialize<List<ReleaseDisc>>(r.GetString(18), JsonOptions) ?? [],
-        MediaType = r.IsDBNull(19) ? null : r.GetString(19),
-        PromotedAt = r.IsDBNull(20) ? null : DateTimeOffset.Parse(r.GetString(20)),
-    };
+        string? Str(string col) { var i = r.GetOrdinal(col); return r.IsDBNull(i) ? null : r.GetString(i); }
+        int? Int(string col) { var i = r.GetOrdinal(col); return r.IsDBNull(i) ? null : r.GetInt32(i); }
+        DateTimeOffset? Date(string col) => Str(col) is { } s ? DateTimeOffset.Parse(s) : null;
+
+        return new()
+        {
+            Id = Guid.Parse(Str("Id")!),
+            MediaTitle = Str("MediaTitle"),
+            Year = Int("Year"),
+            Upc = Str("Upc"),
+            Asin = Str("Asin"),
+            RegionCode = Str("RegionCode"),
+            Locale = Str("Locale"),
+            ReleaseTitle = Str("ReleaseTitle"),
+            ReleaseSlug = Str("ReleaseSlug"),
+            ReleaseDate = Str("ReleaseDate"),
+            CoverUrl = Str("CoverUrl"),
+            Source = Str("Source") is { } src && Enum.TryParse<Core.Models.ReleaseSource>(src, out var parsedSrc)
+                ? parsedSrc
+                : null,
+            Identified = Int("Identified") == 1,
+            MediaFolder = Str("MediaFolder")!,
+            CatalogDiscCount = Int("CatalogDiscCount"),
+            Status = Enum.TryParse<ReleaseStatus>(Str("Status"), out var s) ? s : ReleaseStatus.Scanned,
+            CreatedAt = Date("CreatedAt")!.Value,
+            UpdatedAt = Date("UpdatedAt")!.Value,
+            Discs = JsonSerializer.Deserialize<List<ReleaseDisc>>(Str("DiscsJson")!, JsonOptions) ?? [],
+            MediaType = Str("MediaType"),
+            PromotedAt = Date("PromotedAt"),
+        };
+    }
 
     private SqliteConnection Open() => new(_connectionString);
 }
