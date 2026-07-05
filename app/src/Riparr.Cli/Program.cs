@@ -50,8 +50,14 @@ switch (command)
     case "gen-mock":
         await GenMockAsync(provider, args);
         break;
+    case "seltest":
+        await SelTestAsync(provider,
+            driveIndex,
+            args.Length > 2 && int.TryParse(args[2], out var stt) ? stt : 0,
+            args.Length > 3 ? args[3] : "");
+        break;
     default:
-        Console.WriteLine($"Unknown command '{command}'. Try: scan [driveIndex] | resolve <UPC> | mvp <UPC> [driveIndex] | rip <UPC> <titleIndex> [drive] | gen-mock [UPC] [drive] [--out path] [--append]");
+        Console.WriteLine($"Unknown command '{command}'. Try: scan [driveIndex] | resolve <UPC> | mvp <UPC> [driveIndex] | rip <UPC> <titleIndex> [drive] | seltest <drive> <titleIndex> <trackCsv> | gen-mock [UPC] [drive] [--out path] [--append]");
         break;
 }
 
@@ -59,6 +65,7 @@ static async Task ScanAsync(IServiceProvider provider, int driveIndex)
 {
     var drives = provider.GetRequiredService<IDriveService>();
     var makeMkv = provider.GetRequiredService<IMakeMkvClient>();
+    var trackOptions = provider.GetRequiredService<IOptions<RiparrOptions>>().Value.Tracks;
 
     Console.WriteLine($"MakeMKV available: {await makeMkv.IsAvailableAsync()}");
 
@@ -72,7 +79,30 @@ static async Task ScanAsync(IServiceProvider provider, int driveIndex)
     var info = result.DiscInfo;
     Console.WriteLine($"Disc name: '{info.Name}'  Titles: {info.Titles.Count}  Messages: {info.Errors.Count}");
     foreach (var t in info.Titles)
-        Console.WriteLine($"  Title {t.Index}: {t.Duration}  {t.DisplaySize}  src={t.SourceFile}");
+    {
+        Console.WriteLine($"  Title {t.Index}: {t.Duration}  {t.DisplaySize}  src={t.SourceFile}  tracks={t.Tracks.Count}");
+        foreach (var tr in t.Tracks)
+        {
+            var marks = new List<string>();
+            if (tr.IsCommentary) marks.Add("commentary");
+            if (tr.IsDescriptiveAudio) marks.Add("descriptive");
+            if (tr.Type == TrackType.Audio && tr.IsDerivedStream) marks.Add("core");
+            if (tr.IsForcedSubtitle) marks.Add("forced");
+            var suffix = marks.Count > 0 ? " (" + string.Join(",", marks) + ")" : "";
+            var disp = !string.IsNullOrWhiteSpace(tr.TreeInfo)
+                ? tr.TreeInfo
+                : $"{tr.CodecShort} {tr.ChannelLayout} {tr.LangCode}".Trim();
+            Console.WriteLine($"      [{tr.Index}] {tr.Type,-9} {disp}{suffix}");
+        }
+        if (t.Tracks.Count > 0)
+        {
+            // Show what the current Track-selection defaults would seed + the exact MakeMKV rule.
+            var sel = Riparr.Core.Tracks.TrackSelector.SelectDefault(t.Tracks, trackOptions);
+            var rule = Riparr.Core.Tracks.SelectionStringBuilder.Build(t.Tracks, sel.AudioLanguages, sel.SubtitleLanguages);
+            Console.WriteLine($"      default-keep langs:  audio=[{string.Join(",", sel.AudioLanguages.OrderBy(x => x))}]  subs=[{string.Join(",", sel.SubtitleLanguages.OrderBy(x => x))}]");
+            Console.WriteLine($"      selection string:    {rule}");
+        }
+    }
 }
 
 static async Task ResolveAsync(IServiceProvider provider, string upc)
@@ -147,6 +177,51 @@ static async Task RipAsync(IServiceProvider provider, string upc, int titleIndex
         foreach (var f in Directory.GetFiles(job.OutputDirectory))
             Console.WriteLine($"  {Path.GetFileName(f),-50} {new FileInfo(f).Length,12:n0} bytes");
     }
+}
+
+// Rip one title keeping only an explicit set of track indexes, applying the exact MakeMKV selection
+// string the app would generate — for verifying end-to-end (against real MakeMKV) that the rule keeps
+// precisely those tracks. Writes to a temp dir; probe the output (e.g. ffprobe) to confirm.
+static async Task SelTestAsync(IServiceProvider provider, int driveIndex, int titleIndex, string trackCsv)
+{
+    var makeMkv = provider.GetRequiredService<IMakeMkvClient>();
+    var minLen = provider.GetRequiredService<IOptions<RiparrOptions>>().Value.MakeMkv.MinLengthSeconds;
+
+    var scan = await makeMkv.ScanDiscAsync(driveIndex, minLen);
+    var title = scan.DiscInfo.Titles.FirstOrDefault(t => t.Index == titleIndex);
+    if (title is null) { Console.WriteLine($"Title {titleIndex} not found."); return; }
+
+    Console.WriteLine($"Title {titleIndex}: {title.Tracks.Count} tracks");
+    string? rule;
+    // A literal rule (contains ':' or '(') is used verbatim — for diagnosing MakeMKV's grammar; otherwise
+    // the arg is a comma-separated list of audio+subtitle languages compiled through SelectionStringBuilder
+    // (the app's real path), e.g. "eng" or "eng,jpn".
+    if (trackCsv.Contains(':') || trackCsv.Contains('('))
+    {
+        rule = trackCsv;
+        Console.WriteLine($"Literal rule:    {rule}");
+    }
+    else
+    {
+        var langs = trackCsv
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(s => s.ToLowerInvariant()).ToHashSet();
+        rule = Riparr.Core.Tracks.SelectionStringBuilder.Build(title.Tracks, langs, langs);
+        Console.WriteLine($"Languages:       [{string.Join(",", langs)}] (audio + subtitles)");
+        Console.WriteLine($"Selection rule:  {rule}");
+    }
+
+    var outDir = Path.Combine(Path.GetTempPath(), "riparr-seltest");
+    Directory.CreateDirectory(outDir);
+    foreach (var f in Directory.GetFiles(outDir, "*.mkv")) File.Delete(f);
+
+    Console.WriteLine($"Ripping title {titleIndex} -> {outDir} (applying rule via MakeMKV)...");
+    await foreach (var p in makeMkv.RipTitleAsync(driveIndex, titleIndex, outDir, minLen, rule))
+        Console.Write($"\r  {p.CurrentOp}  {p.CurrentTitlePercent}%      ");
+    Console.WriteLine();
+
+    var mkv = new DirectoryInfo(outDir).GetFiles("*.mkv").OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
+    Console.WriteLine(mkv is null ? "No output .mkv produced." : $"Output: {mkv.FullName}  ({mkv.Length:n0} bytes)");
 }
 
 static async Task MvpAsync(IServiceProvider provider, string upc, int driveIndex)

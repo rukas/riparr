@@ -67,22 +67,14 @@ public sealed class LocalTrack
     /// <summary>Descriptive audio for the visually impaired.</summary>
     public bool IsDescriptiveAudio => (StreamFlags & FlagForVisuallyImpaired) != 0;
 
-    /// <summary>A derived duplicate of another track (MakeMKV shows these as nested children): the
-    /// embedded lossy core of a lossless stream, or any other derived stream.</summary>
-    public bool IsDerivedDuplicate => (StreamFlags & (FlagCoreAudio | FlagDerivedStream)) != 0;
+    /// <summary>A derived stream MakeMKV nests under another track: the embedded lossy "core" of a
+    /// lossless audio track (DTS core, AC3 in TrueHD), or any other derived stream. Same program as its
+    /// parent at lower quality — not an independent track.</summary>
+    public bool IsDerivedStream => (StreamFlags & (FlagCoreAudio | FlagDerivedStream)) != 0;
 
     /// <summary>This lossless track carries an embedded lossy core (DTS core / AC3 in TrueHD).</summary>
     public bool HasEmbeddedCore => (StreamFlags & FlagHasCoreAudio) != 0;
 
     /// <summary>Forced subtitle track (foreign-dialogue-only subs).</summary>
     public bool IsForcedSubtitle => (StreamFlags & FlagForcedSubtitles) != 0;
-
-    /// <summary>Lossless audio codec (TrueHD / DTS-HD MA / PCM / FLAC), by codec-name heuristic.</summary>
-    public bool IsLossless =>
-        Type == TrackType.Audio
-        && (ContainsAny(CodecLong, "TrueHD", "Master Audio", "FLAC", "PCM")
-            || ContainsAny(CodecShort, "TrueHD", "DTS-HD MA", "FLAC", "PCM"));
-
-    private static bool ContainsAny(string value, params string[] needles) =>
-        needles.Any(n => value.Contains(n, StringComparison.OrdinalIgnoreCase));
 }

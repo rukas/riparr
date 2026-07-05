@@ -65,6 +65,24 @@ public class ReleaseScanMergerTests
     }
 
     [Fact]
+    public void ApplyRipResultsPersistsTrackSummary_AndReScanPreservesIt()
+    {
+        var release = new Release();
+        ReleaseScanMerger.Merge(release, Scan("H1", titles: Title(0)));
+
+        release.ApplyRipResults("H1", "/out", [new RipJobTitle
+        {
+            TitleIndex = 0, OutputFileName = "Movie", Status = RipJobStatus.Completed,
+            TrackSummary = "Audio: TrueHD 7.1 eng — Subs: eng (forced)",
+        }]);
+        Assert.Equal("Audio: TrueHD 7.1 eng — Subs: eng (forced)", release.Discs[0].Titles[0].TrackSummary);
+
+        // A re-scan rebuilds the disc's titles — the rip-outcome fields (incl. the track summary) survive.
+        ReleaseScanMerger.Merge(release, Scan("H1", titles: Title(0)));
+        Assert.Equal("Audio: TrueHD 7.1 eng — Subs: eng (forced)", release.Discs[0].Titles[0].TrackSummary);
+    }
+
+    [Fact]
     public void ReScanWithoutDetectedFormatPreservesSavedFormat()
     {
         var release = new Release();

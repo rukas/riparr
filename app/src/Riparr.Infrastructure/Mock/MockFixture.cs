@@ -47,7 +47,24 @@ public sealed record MockTitleFixture(
     long Size,
     string SourceFile,
     int Chapters = 0,
-    string SegmentMap = "");
+    string SegmentMap = "",
+    List<MockTrackFixture>? Tracks = null);
+
+/// <summary>One stream of a title (mirrors <see cref="LocalTrack"/>); <c>Flags</c> is the raw
+/// AP_AVStreamFlag bitmask (1/2=commentary, 4=descriptive, 256/2048=core-derived, 4096=forced sub).</summary>
+public sealed record MockTrackFixture(
+    int Index,
+    string Type,
+    string? Name = null,
+    string? LangCode = null,
+    string? LangName = null,
+    string? CodecShort = null,
+    string? CodecLong = null,
+    int? Channels = null,
+    string? ChannelLayout = null,
+    string? VideoSize = null,
+    int Flags = 0,
+    string? TreeInfo = null);
 
 /// <summary>One on-disc media file (mirrors <see cref="DiscFile"/>); feeds the content hash.</summary>
 public sealed record MockFileFixture(string Path, long Size);
