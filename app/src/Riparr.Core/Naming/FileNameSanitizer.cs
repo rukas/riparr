@@ -3,8 +3,7 @@ using System.Text.RegularExpressions;
 namespace Riparr.Core.Naming;
 
 /// <summary>
-/// Strips characters that are illegal in filenames. Ports the sanitization idioms used across
-/// <c>Get-OutputFileName</c> / <c>New-MappedTitle</c> (Rip-Disc.ps1): names replace illegal chars
+/// Strips characters that are illegal in filenames: names replace illegal chars
 /// with a space and collapse whitespace runs.
 /// </summary>
 public static partial class FileNameSanitizer

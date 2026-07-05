@@ -8,9 +8,9 @@ using Riparr.Core.Models;
 namespace Riparr.Infrastructure.Drives;
 
 /// <summary>
-/// Windows optical-drive service. Ports the CIM enumeration and disc-structure reads from
-/// Rip-Disc.ps1: <c>Win32_CDROMDrive</c> sorted by drive letter (so the index matches MakeMKV's
-/// <c>disc:N</c>), <c>BDMV/STREAM/*.m2ts</c> or <c>VIDEO_TS/*.VOB</c> for hashing, and eject via
+/// Windows optical-drive service: CIM enumeration of <c>Win32_CDROMDrive</c> sorted by drive letter
+/// (so the index matches MakeMKV's <c>disc:N</c>), disc-structure reads of
+/// <c>BDMV/STREAM/*.m2ts</c> or <c>VIDEO_TS/*.VOB</c> for hashing, and eject via
 /// <c>IOCTL_STORAGE_EJECT_MEDIA</c>.
 /// </summary>
 [SupportedOSPlatform("windows")]

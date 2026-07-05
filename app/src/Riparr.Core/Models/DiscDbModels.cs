@@ -1,6 +1,6 @@
 namespace Riparr.Core.Models;
 
-// Strongly-typed mirror of the DiscDB GraphQL "GetRelease" selection (Rip-Disc.ps1 302-387).
+// Strongly-typed mirror of the DiscDB GraphQL "GetRelease" selection.
 // The same shapes are reused for the synthetic Amazon/Label releases (only a few fields set);
 // properties are nullable/settable so both JSON deserialization and synthetic construction work.
 

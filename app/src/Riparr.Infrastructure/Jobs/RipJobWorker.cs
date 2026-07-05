@@ -13,7 +13,7 @@ namespace Riparr.Infrastructure.Jobs;
 /// Background service that dequeues rip jobs serially (a single optical drive) and, for each job,
 /// writes the metadata files, rips each selected title via <see cref="IMakeMkvClient"/> (renaming
 /// MakeMKV's <c>title*.mkv</c> output to the resolved Plex name with file-unlock polling), then
-/// ejects. Ports the rip half of <c>Invoke-DiscRip</c> / <c>Invoke-MakeMKVRip</c> (Rip-Disc.ps1).
+/// ejects.
 /// </summary>
 public sealed class RipJobWorker(
     IRipJobQueue queue,
@@ -122,7 +122,7 @@ public sealed class RipJobWorker(
     }
 
     // Rename MakeMKV's freshly-written title*.mkv to the resolved Plex name (collision-safe), after
-    // waiting for the file to be unlocked. Port of the rename block in Invoke-MakeMKVRip.
+    // waiting for the file to be unlocked.
     private async Task FinalizeTitleAsync(string outDir, RipJobTitle title)
     {
         var newest = new DirectoryInfo(outDir)

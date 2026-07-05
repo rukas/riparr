@@ -10,9 +10,8 @@ using Riparr.Core.Models;
 namespace Riparr.Infrastructure.DiscDb;
 
 /// <summary>
-/// DiscDB GraphQL client. Ports <c>Invoke-GraphQLQuery</c> + <c>Get-DiscDbReleaseByFilter</c> and the
-/// three lookup entry points (Rip-Disc.ps1): one parameterized <c>GetRelease</c> query reused by
-/// content-hash / UPC / ASIN, with filters passed as GraphQL <em>variables</em> (not interpolated).
+/// DiscDB GraphQL client with three lookup entry points: one parameterized <c>GetRelease</c> query
+/// reused by content-hash / UPC / ASIN, with filters passed as GraphQL <em>variables</em> (not interpolated).
 /// GraphQL returns HTTP 200 even on query errors, so a null/empty result simply reports "not found"
 /// and the resolver waterfall keeps degrading (the content-hash tier is known broken server-side).
 /// </summary>

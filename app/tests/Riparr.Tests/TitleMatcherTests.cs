@@ -3,8 +3,8 @@ using Riparr.Core.Models;
 
 namespace Riparr.Tests;
 
-// Covers the four-tier matcher (Find-LocalTitleMatch). The end-to-end Get-DiscTitleMapping /
-// naming cases from Tests/Test-TitleMapping.ps1 land in Session 5 with the Plex namer.
+// Covers the four-tier matcher (TitleMatcher.FindMatch). The end-to-end mapping /
+// naming cases are covered by PlexNamerTests.
 public class TitleMatcherTests
 {
     private static HashSet<int> Claimed(params int[] indices) => [.. indices];

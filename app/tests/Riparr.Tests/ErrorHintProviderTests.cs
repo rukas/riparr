@@ -2,7 +2,7 @@ using Riparr.Core.Util;
 
 namespace Riparr.Tests;
 
-// Ports the Get-ErrorHint cases from Tests/Test-UnitHelpers.ps1.
+// Covers ErrorHintProvider: pattern → hint mapping, order, and case-insensitivity.
 public class ErrorHintProviderTests
 {
     [Theory]

@@ -3,8 +3,8 @@ using Riparr.Core.Models;
 
 namespace Riparr.Tests;
 
-// Known-vector tests for the DiscDB content hash. Expected values were captured from the
-// PowerShell oracle (Calculate-DiscHash in Rip-Disc.ps1) so the C# port stays byte-exact —
+// Known-vector tests for the DiscDB content hash. Expected values are pinned against DiscDB's
+// catalogue so the hash stays byte-exact —
 // this guards the Int64 little-endian size encoding, the name sort, and the hex output format.
 public class DiscContentHasherTests
 {

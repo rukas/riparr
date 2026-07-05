@@ -75,7 +75,7 @@ RUN ldconfig
 WORKDIR /app
 COPY --from=build /app/publish ./
 
-# Config via env (overrides appsettings.json). See app/PLAN.md Phase 4.
+# Config via env (overrides appsettings.json).
 ENV ASPNETCORE_URLS=http://+:8080 \
     DOTNET_RUNNING_IN_CONTAINER=true \
     Riparr__MakeMkv__ExecutablePath=/usr/bin/makemkvcon \

@@ -2,7 +2,7 @@ using Riparr.Core.Parsing;
 
 namespace Riparr.Tests;
 
-// Ports Tests/Test-ParseMakeMKVOutput.ps1: a captured makemkvcon --robot info fixture with a disc
+// Parser coverage over a captured makemkvcon --robot info fixture with a disc
 // name, two titles, a 2xxx warning MSG, and a malformed line that must be ignored.
 public class MakeMkvRobotParserTests
 {

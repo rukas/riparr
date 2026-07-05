@@ -1,6 +1,3 @@
-external_code/*
-Output/
-ripper.log
 .vscode/
 .claude/
 
@@ -10,6 +7,13 @@ app/**/obj/
 
 # Runtime settings overrides written by the /settings page
 app/**/data/
+
+# Local dev rip output
+app/**/Output/
+
+# Internal migration/design notes (kept locally, not part of the repo)
+app/PLAN.md
+app/PROGRESS.md
 [Dd]ebug/
 [Rr]elease/
 *.user
