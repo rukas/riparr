@@ -571,6 +571,77 @@ public sealed class SessionState : IDisposable
         Notify();
     }
 
+    /// <summary>Discs of the current release that carry titles to contribute (skip empty discs).</summary>
+    private List<ReleaseDisc> ReleaseDiscsToSubmit =>
+        CurrentRelease?.Discs.Where(d => d.Titles.Any(t => t.Included)).OrderBy(d => d.DiscNumber).ToList() ?? [];
+
+    /// <summary>Number of discs a "submit the whole release" run would send.</summary>
+    public int ContributionReleaseDiscCount => ReleaseDiscsToSubmit.Count;
+
+    /// <summary>
+    /// Submit the entire release in one go: create a <em>single</em> contribution and add every disc (each
+    /// with its titles + log) to it — TheDiscDB models a release as one contribution with many discs.
+    /// The contribution id is threaded across discs (reusing an existing one, or the one the first disc
+    /// creates); each disc's ids + submitted flag are persisted as it completes, so a failure part-way
+    /// leaves the finished discs done and the rest resumable.
+    /// </summary>
+    public async Task SubmitReleaseAutomaticallyAsync()
+    {
+        if (CurrentRelease is null || ContributionBusy) return;
+        var discs = ReleaseDiscsToSubmit;
+        if (discs.Count == 0) return;
+
+        ContributionBusy = true;
+        ContributionError = null;
+        Notify();
+
+        var baseUrl = _options.CurrentValue.Contribution.BaseUrl;
+        // One contribution for the release: start from any disc that already has one.
+        string? cid = discs.Select(d => d.ContributionId).FirstOrDefault(id => !string.IsNullOrEmpty(id));
+        var allOk = true;
+
+        foreach (var disc in discs)
+        {
+            var plan = ContributionPlanBuilder.BuildFromRelease(CurrentRelease, disc, baseUrl);
+
+            // Only resume this disc's own disc-id when it belongs to the contribution we're building;
+            // a disc from a different/old contribution is re-created fresh in the shared one.
+            var resumeDiscId = !string.IsNullOrEmpty(cid) && cid == disc.ContributionId ? disc.ContributionDiscId : null;
+            var result = await _contrib.SubmitContributionAsync(plan, disc.RawLog, cid ?? disc.ContributionId, resumeDiscId);
+
+            // Thread the (possibly newly-created or stale-recovered) contribution id to the next disc.
+            cid = result.ContributionId ?? cid;
+
+            var hash = disc.ContentHash;
+            var (rc, rd, ok) = (result.ContributionId, result.DiscId, result.Success);
+            if (rc is not null || rd is not null)
+            {
+                var updated = await _releases.UpdateAsync(CurrentRelease.Id, r =>
+                {
+                    if (r.FindDisc(hash) is { } d)
+                    {
+                        d.ContributionId = rc ?? d.ContributionId;
+                        d.ContributionDiscId = rd ?? d.ContributionDiscId;
+                        if (ok) d.ContributeSubmitted = true;
+                    }
+                });
+                if (updated is not null) CurrentRelease = updated;
+            }
+
+            if (!result.Success)
+            {
+                allOk = false;
+                ContributionError = $"Disc {disc.DiscNumber}: {result.Error ?? "submit failed."}";
+                break;
+            }
+        }
+
+        ContributionBusy = false;
+        ContributionUploaded = allOk;
+        if (allOk) ContributionError = null;
+        Notify();
+    }
+
     /// <summary>Whether this disc has any submission state worth resetting (submitted flag or stored ids).</summary>
     public bool HasContributionStatus =>
         _submittingDisc is { } d && (d.ContributeSubmitted || !string.IsNullOrEmpty(d.ContributionId) || !string.IsNullOrEmpty(d.ContributionDiscId));

@@ -24,10 +24,12 @@
         <div class="card mb-3 border-primary">
             <div class="card-header bg-primary text-white"><strong>Submit automatically</strong></div>
             <div class="card-body">
+                @{ var releaseDiscs = Session.ContributionReleaseDiscCount; }
                 <p class="text-muted small mb-2">
-                    Riparr creates the contribution, adds this disc and its @plan.Items.Count title(s), and
-                    uploads the MakeMKV log — no browser steps. It ends as a <em>Pending</em> contribution you
-                    can review and edit on TheDiscDB.
+                    Riparr creates <strong>one</strong> contribution and adds
+                    @(releaseDiscs > 1 ? $"all {releaseDiscs} discs" : "this disc") (each with its titles) plus
+                    the MakeMKV log — no browser steps. It ends as a <em>Pending</em> contribution you can review
+                    and edit on TheDiscDB.
                 </p>
                 @if (string.IsNullOrEmpty(plan.ExternalId))
                 {
@@ -48,7 +50,7 @@
                 {
                     <p class="text-muted small mb-2">Linked to TMDB <code>@plan.ExternalId</code> (@plan.MediaType).</p>
                 }
-                <button class="btn btn-primary" @onclick="Session.SubmitContributionAutomaticallyAsync"
+                <button class="btn btn-primary" @onclick="Session.SubmitReleaseAutomaticallyAsync"
                         disabled="@(Session.ContributionBusy || string.IsNullOrEmpty(plan.ExternalId))">
                     @if (Session.ContributionBusy)
                     {
@@ -57,7 +59,7 @@
                     }
                     else
                     {
-                        <span>Submit this disc to TheDiscDB</span>
+                        <span>@(releaseDiscs > 1 ? $"Submit all {releaseDiscs} discs to TheDiscDB" : "Submit this disc to TheDiscDB")</span>
                     }
                 </button>
                 @if (Session.ContributionUploaded)
@@ -84,12 +86,13 @@
         </div>
     }
 
-    @if (DiscCount > 1 && DiscNumber == 1)
+    @if (DiscCount > 1 && DiscNumber == 1 && !Session.CanSubmitAutomatically)
     {
         <div class="alert alert-info py-2">
-            This release has <strong>@DiscCount discs</strong>. Contribute them one at a time: finish this
-            disc, then submit the next disc from the <a href="contributions">Contributions</a> tab (add discs
-            to the release from the scan page or the Contributions "+ Add disc" button).
+            This release has <strong>@DiscCount discs</strong>. With the guided hand-off you contribute them
+            one at a time: create the contribution here, then add each further disc from
+            <a href="contributions">Contributions</a>. (Save a session cookie in Settings to submit all discs
+            at once.)
         </div>
     }
 
