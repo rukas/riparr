@@ -281,18 +281,7 @@ else
 
                         <div class="d-flex gap-2 mb-2">
                             <button class="btn btn-sm btn-primary" @onclick="() => SaveReleaseAsync(release)">Save</button>
-                            @if (!disc.ContributeSubmitted && disc.Titles.Any(t => t.Included)
-                                 && disc.Titles.Where(t => t.Included).All(t => !string.IsNullOrWhiteSpace(t.DiscDbName)))
-                            {
-                                <button class="btn btn-sm btn-success" @onclick="() => SubmitDiscAsync(release, disc.ContentHash)">
-                                    Submit disc @disc.DiscNumber to TheDiscDB
-                                </button>
-                            }
-                            else if (!disc.ContributeSubmitted)
-                            {
-                                <span class="text-muted small align-self-center">Name all titles to enable submit.</span>
-                            }
-                            else
+                            @if (disc.ContributeSubmitted)
                             {
                                 <span class="text-success small align-self-center">Submitted to TheDiscDB ✓</span>
                                 <button class="btn btn-sm btn-outline-danger"
@@ -300,6 +289,33 @@ else
                                         title="Clear the submitted flag and stored TheDiscDB contribution ids so this disc can be submitted again.">
                                     Reset submission
                                 </button>
+                            }
+                            else if (!DiscTitlesNamed(disc))
+                            {
+                                <span class="text-muted small align-self-center">Name all titles to enable submit.</span>
+                            }
+                            else if (!Session.CanSubmitAutomatically)
+                            {
+                                @* Guided per-disc hand-off (no session cookie); auto mode uses the one
+                                   release-level submit button below instead. *@
+                                <button class="btn btn-sm btn-success" @onclick="() => SubmitDiscAsync(release, disc.ContentHash)">
+                                    Submit disc @disc.DiscNumber to TheDiscDB
+                                </button>
+                            }
+                        </div>
+                    }
+
+                    @* Auto mode: one button submits the whole release (one contribution, all discs). *@
+                    @if (Session.CanSubmitAutomatically && ReleaseReadyDiscs(release) is { Count: > 0 } readyDiscs)
+                    {
+                        var unsubmitted = readyDiscs.Count(d => !d.ContributeSubmitted);
+                        <div class="mb-2">
+                            <button class="btn btn-sm btn-success" @onclick="() => SubmitReleaseAsync(release)">
+                                Submit release to TheDiscDB (@readyDiscs.Count disc@(readyDiscs.Count == 1 ? "" : "s"))
+                            </button>
+                            @if (unsubmitted == 0)
+                            {
+                                <span class="text-success small ms-2 align-self-center">All discs submitted ✓</span>
                             }
                         </div>
                     }
@@ -505,6 +521,29 @@ else
             await SaveReleaseAsync(release);
             // Stay on /contributions; entering the Contributing phase swaps the list for the hand-off panel.
             await Session.OpenContributionAsync(release.Id, discContentHash);
+        }
+        catch (Exception ex) { _error = $"Could not open release: {ex.Message}"; }
+    }
+
+    // A disc is submit-ready when every included title has a name.
+    private static bool DiscTitlesNamed(ReleaseDisc disc) =>
+        disc.Titles.Any(t => t.Included)
+        && disc.Titles.Where(t => t.Included).All(t => !string.IsNullOrWhiteSpace(t.DiscDbName));
+
+    // The release's discs that are ready to contribute (have named, included titles); null-safe empty list.
+    private static List<ReleaseDisc> ReleaseReadyDiscs(Release release) =>
+        release.Discs.Where(DiscTitlesNamed).OrderBy(d => d.DiscNumber).ToList();
+
+    // Open the hand-off panel for the release; its auto-submit button sends all discs in one contribution.
+    private async Task SubmitReleaseAsync(Release release)
+    {
+        _error = null;
+        try
+        {
+            await SaveReleaseAsync(release);
+            var first = ReleaseReadyDiscs(release).FirstOrDefault();
+            if (first is null) return;
+            await Session.OpenContributionAsync(release.Id, first.ContentHash);
         }
         catch (Exception ex) { _error = $"Could not open release: {ex.Message}"; }
     }
