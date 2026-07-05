@@ -29,6 +29,8 @@ public sealed record ScanResult(
     string? DiscSlug = null,
     string? ReleaseDate = null,
     string? MediaType = null,
+    // TMDB id of the matched media item, carried for the contribute hand-off (the contribution's externalId).
+    string? TmdbId = null,
     // Track fork: Identified == matched to a TheDiscDB release (Track A) vs unmatched (Track B). DiscFormat
     // + ReleaseDiscs drive the matched header and the multi-disc checklist.
     bool Identified = false,

@@ -485,6 +485,92 @@ public sealed class SessionState : IDisposable
         Notify();
     }
 
+    /// <summary>Whether an automated submit is possible: the user has pasted a TheDiscDB session cookie.</summary>
+    public bool CanSubmitAutomatically => !string.IsNullOrWhiteSpace(_options.CurrentValue.Contribution.AuthCookie);
+
+    /// <summary>Bound to the "enter a TMDB id" field shown when a release carries no auto-resolved id.</summary>
+    public string TmdbIdInput { get; set; } = "";
+
+    /// <summary>
+    /// Set the release's TMDB id from a user-entered id or themoviedb.org URL (the contribution's
+    /// <c>externalId</c>), persist it, and rebuild the plan so automated submit unlocks. A themoviedb URL
+    /// also sets movie-vs-series. No-op with a clear error when the input can't be parsed.
+    /// </summary>
+    public async Task SetContributionTmdbIdAsync()
+    {
+        if (Contribution is null || _submittingDisc is null || CurrentRelease is null) return;
+        if (!TmdbReference.TryParse(TmdbIdInput, out var id, out var kind))
+        {
+            ContributionError = "Enter a TMDB id (e.g. 68734) or a themoviedb.org link.";
+            Notify();
+            return;
+        }
+
+        var hash = _submittingDisc.ContentHash;
+        var updated = await _releases.UpdateAsync(CurrentRelease.Id, r =>
+        {
+            r.TmdbId = id;
+            if (kind is not null) r.MediaType = kind; // the URL form is explicit about movie vs series
+        });
+        if (updated is not null)
+        {
+            CurrentRelease = updated;
+            CurrentDisc = updated.FindDisc(hash) ?? CurrentDisc;
+            _submittingDisc = updated.FindDisc(hash) ?? _submittingDisc;
+            Contribution = ContributionPlanBuilder.BuildFromRelease(
+                updated, _submittingDisc, _options.CurrentValue.Contribution.BaseUrl);
+        }
+
+        ContributionError = null;
+        TmdbIdInput = "";
+        Notify();
+    }
+
+    /// <summary>
+    /// Fully submit this disc to TheDiscDB via the authenticated GraphQL API (create contribution + disc
+    /// + titles) and upload its log — no browser steps. Resumes against any ids already created for this
+    /// disc so a retry after a failure doesn't duplicate the contribution.
+    /// </summary>
+    public async Task SubmitContributionAutomaticallyAsync()
+    {
+        if (Contribution is null || ContributionBusy || _submittingDisc is null) return;
+
+        ContributionBusy = true;
+        ContributionError = null;
+        Notify();
+
+        var result = await _contrib.SubmitContributionAsync(
+            Contribution, _submittingDisc.RawLog,
+            _submittingDisc.ContributionId, _submittingDisc.ContributionDiscId);
+
+        // Persist whatever ids were created (even on a partial failure) so a retry resumes instead of
+        // creating a duplicate contribution.
+        var hash = _submittingDisc.ContentHash;
+        if (CurrentRelease is not null && (result.ContributionId is not null || result.DiscId is not null))
+        {
+            var updated = await _releases.UpdateAsync(CurrentRelease.Id, r =>
+            {
+                if (r.FindDisc(hash) is { } d)
+                {
+                    d.ContributionId = result.ContributionId ?? d.ContributionId;
+                    d.ContributionDiscId = result.DiscId ?? d.ContributionDiscId;
+                    if (result.Success) d.ContributeSubmitted = true;
+                }
+            });
+            if (updated is not null)
+            {
+                CurrentRelease = updated;
+                CurrentDisc = updated.FindDisc(hash) ?? CurrentDisc;
+                _submittingDisc = updated.FindDisc(hash) ?? _submittingDisc;
+            }
+        }
+
+        ContributionBusy = false;
+        ContributionUploaded = result.Success;
+        ContributionError = result.Success ? null : result.Error ?? "Submit failed.";
+        Notify();
+    }
+
     /// <summary>Return from the contribution hand-off to the title review.</summary>
     public void BackToReview()
     {

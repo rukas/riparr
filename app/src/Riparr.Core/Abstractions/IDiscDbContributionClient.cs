@@ -3,12 +3,27 @@ using Riparr.Core.Contribution;
 namespace Riparr.Core.Abstractions;
 
 /// <summary>
-/// Talks to the one part of TheDiscDB's contribution flow that doesn't require an authenticated
-/// session: the anonymous disc-log endpoints. Everything else (creating the contribution, adding a
-/// disc, identifying titles) needs a logged-in browser and is handled by the user on thediscdb.com.
+/// Talks to TheDiscDB's contribution flow. The disc-log endpoints are anonymous; the create/add
+/// mutations (<see cref="SubmitContributionAsync"/>) go through the authenticated GraphQL API, replaying
+/// the user's captured session cookie (an API key can't own a contribution). When no cookie is
+/// configured the app falls back to the guided hand-off and only the log upload is automated.
 /// </summary>
 public interface IDiscDbContributionClient
 {
+    /// <summary>
+    /// Create the contribution + disc + titles for one disc via the authenticated GraphQL API, then
+    /// upload its raw MakeMKV log. Idempotent/resumable: pass the ids already created for this disc
+    /// (<paramref name="existingContributionId"/>/<paramref name="existingDiscId"/>) to resume after a
+    /// mid-flow failure instead of creating duplicates. The returned ids should be persisted as soon as
+    /// they're known.
+    /// </summary>
+    Task<ContributionSubmitResult> SubmitContributionAsync(
+        ContributionPlan plan,
+        string rawLog,
+        string? existingContributionId = null,
+        string? existingDiscId = null,
+        CancellationToken ct = default);
+
     /// <summary>POST a raw <c>makemkvcon --robot info</c> log to the target disc (text/plain).</summary>
     Task<LogUploadResult> UploadLogsAsync(ContributionLogTarget target, string rawLog, CancellationToken ct = default);
 
@@ -18,3 +33,16 @@ public interface IDiscDbContributionClient
 
 /// <summary>Outcome of a log upload (or error-reset) call.</summary>
 public sealed record LogUploadResult(bool Success, string? Error);
+
+/// <summary>
+/// Outcome of an automated contribution submit. <see cref="ContributionId"/>/<see cref="DiscId"/> are
+/// populated as soon as each is created (even on a later-step failure) so the caller can persist them
+/// and resume. <see cref="CookieExpired"/> is set when the server rejected the session cookie (302/401)
+/// so the UI can prompt for a fresh one rather than showing a generic error.
+/// </summary>
+public sealed record ContributionSubmitResult(
+    bool Success,
+    string? Error,
+    string? ContributionId = null,
+    string? DiscId = null,
+    bool CookieExpired = false);

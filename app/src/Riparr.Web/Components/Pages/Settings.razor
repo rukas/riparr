@@ -160,6 +160,23 @@
             <label class="form-label">Image base URL</label>
             <input class="form-control" @bind="_edit.DiscDb.ImageBaseUrl" />
         </div>
+        <div class="mb-3">
+            <label class="form-label">Contribution site URL</label>
+            <input class="form-control" @bind="_edit.Contribution.BaseUrl" placeholder="https://thediscdb.com" />
+            <div class="form-text">Host used for the contribute hand-off and the contribution GraphQL endpoint.</div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Session cookie (for automated submit)</label>
+            <textarea class="form-control" rows="2" @bind="_edit.Contribution.AuthCookie"
+                      placeholder="Paste the .AspNetCore.Identity.Application cookie value"></textarea>
+            <div class="form-text">
+                Lets Riparr create contributions for you instead of the guided hand-off. Log in to TheDiscDB in
+                your browser, open DevTools → Application → Cookies → copy the value of
+                <code>.AspNetCore.Identity.Application</code>, and paste it here. It expires periodically — if a
+                submit reports the cookie was rejected, paste a fresh one. Stored in
+                <code>data/riparr-settings.json</code>.
+            </div>
+        </div>
 
         <div class="d-flex gap-2 align-items-center">
             <button class="btn btn-primary" type="submit">Save</button>

@@ -101,6 +101,7 @@ public sealed class ScanService(
             DiscSlug: matchedDisc?.Slug,
             ReleaseDate: release?.Release?.ReleaseDate,
             MediaType: release?.MediaItem?.Type,
+            TmdbId: release?.MediaItem?.Externalids?.Tmdb,
             Identified: identified,
             // Prefer the matched DiscDB disc's format; otherwise the physical structure we just read is
             // authoritative (BDMV → Blu-ray, VIDEO_TS → DVD) — the old source-file heuristic mis-tagged

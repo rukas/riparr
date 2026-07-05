@@ -79,6 +79,7 @@ public static class ReleaseScanMerger
             release.CoverUrl = scan.CoverUrl ?? release.CoverUrl;
             release.Source = scan.Source ?? release.Source;
             release.MediaType = scan.MediaType ?? release.MediaType;
+            release.TmdbId = scan.TmdbId ?? release.TmdbId;
         }
         else
         {
@@ -94,6 +95,7 @@ public static class ReleaseScanMerger
             release.CoverUrl ??= scan.CoverUrl;
             release.Source ??= scan.Source;
             release.MediaType ??= scan.MediaType;
+            release.TmdbId ??= scan.TmdbId;
         }
         if (string.IsNullOrEmpty(release.MediaFolder)) release.MediaFolder = scan.MediaFolder;
     }

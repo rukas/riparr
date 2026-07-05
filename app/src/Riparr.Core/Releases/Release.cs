@@ -59,6 +59,11 @@ public sealed class Release
     /// correct on /contributions.</summary>
     public string? MediaType { get; set; }
 
+    /// <summary>The TMDB id of the resolved media item, carried from a DiscDB match. Required as the
+    /// contribution's <c>externalId</c> so the release links to the right movie/series; null for an
+    /// unmatched/label release (the user must supply it before automated submit).</summary>
+    public string? TmdbId { get; set; }
+
     /// <summary>Whether this is a TV release. Rows that predate <see cref="MediaType"/> fall back to
     /// "any title has a season" so their existing TV-style behavior (season-based disc slugs) is kept.</summary>
     public bool IsSeries =>
@@ -201,6 +206,15 @@ public sealed class ReleaseDisc
 
     /// <summary>True once this disc's TheDiscDB hand-off (log upload + identify) has been completed.</summary>
     public bool ContributeSubmitted { get; set; }
+
+    /// <summary>TheDiscDB contribution (encoded) id created by the automated GraphQL submit, once known.
+    /// Persisted so a submit interrupted mid-flow resumes against the same contribution instead of
+    /// creating a duplicate. Rides in the discs JSON — no schema change.</summary>
+    public string? ContributionId { get; set; }
+
+    /// <summary>TheDiscDB contribution-disc (encoded) id created by the automated submit, once known.
+    /// Paired with <see cref="ContributionId"/> to resume item-adds / log-upload after a failure.</summary>
+    public string? ContributionDiscId { get; set; }
 }
 
 /// <summary>
