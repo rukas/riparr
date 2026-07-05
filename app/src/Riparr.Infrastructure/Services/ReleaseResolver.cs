@@ -129,8 +129,8 @@ public sealed class ReleaseResolver(
             },
             Release = new DiscDbRelease
             {
-                FullTitle = discInfo.Name + " (Label)",
-                Asin = "LABEL-" + discInfo.Name,
+                FullTitle = LabelRelease.SyntheticTitle(discInfo.Name),
+                Asin = LabelRelease.SyntheticAsin(discInfo.Name),
                 Discs = [],
             },
         };

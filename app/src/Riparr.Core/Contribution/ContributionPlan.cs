@@ -77,10 +77,13 @@ public static partial class ContributionPlanBuilder
             MediaTitle: release.MediaTitle,
             Year: release.Year,
             Upc: release.Upc,
-            Asin: release.Asin,
+            // A label-tier release carries synthetic identity keys (a "LABEL-<name>" ASIN and a
+            // "<name> (Label)" title) that aren't real DiscDB/Amazon metadata, so never offer them as
+            // copy-ready values on the site — the user fills those in there.
+            Asin: Releases.LabelRelease.IsSyntheticAsin(release.Asin) ? null : release.Asin,
             RegionCode: release.RegionCode,
             Locale: release.Locale,
-            ReleaseTitle: release.ReleaseTitle,
+            ReleaseTitle: Releases.LabelRelease.IsSyntheticTitle(release.ReleaseTitle) ? null : release.ReleaseTitle,
             ReleaseSlug: !string.IsNullOrWhiteSpace(release.ReleaseSlug)
                 ? release.ReleaseSlug
                 : BuildReleaseSlug(release.Year, disc.Format, release.Locale, release.RegionCode),
