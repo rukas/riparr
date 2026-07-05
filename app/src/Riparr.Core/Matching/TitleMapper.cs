@@ -29,8 +29,7 @@ public sealed class TitleMappingResult
 }
 
 /// <summary>
-/// Maps a scanned disc's local titles to resolved Plex filenames. Direct port of
-/// <c>Get-DiscTitleMapping</c> + <c>New-MappedTitle</c> (Rip-Disc.ps1 1295-1552): finds the matching
+/// Maps a scanned disc's local titles to resolved Plex filenames: finds the matching
 /// DiscDB disc (by content hash, else index), applies the resolution-dedup policy, then runs the
 /// <see cref="TitleMatcher"/> in two passes (strict 2s tolerance, then a relaxed 5s pass for
 /// orphans). Falls back to generic <c>Title_NN</c> names when there's no DiscDB match.

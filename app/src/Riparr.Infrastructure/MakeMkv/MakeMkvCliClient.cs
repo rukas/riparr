@@ -10,7 +10,7 @@ namespace Riparr.Infrastructure.MakeMkv;
 
 /// <summary>
 /// Real MakeMKV client: shells out to <c>makemkvcon</c> and feeds robot output to
-/// <see cref="MakeMkvRobotParser"/>. Ports <c>Get-MakeMKVDiscInfo</c> (Rip-Disc.ps1 469-485). The
+/// <see cref="MakeMkvRobotParser"/>. The
 /// executable is resolved from options, falling back to the platform default
 /// (<c>makemkvcon64.exe</c> on Windows, <c>makemkvcon</c> on PATH on Linux).
 /// </summary>

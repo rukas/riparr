@@ -2,7 +2,7 @@ using Riparr.Core.Metadata;
 
 namespace Riparr.Tests;
 
-// Ports the ConvertTo-DiscDbImageUrl cases from Tests/Test-UnitHelpers.ps1.
+// Covers DiscDbImageUrlResolver: relative-path resolution and absolute-URL passthrough.
 public class DiscDbImageUrlResolverTests
 {
     [Fact]

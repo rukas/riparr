@@ -2,8 +2,7 @@ namespace Riparr.Core.Models;
 
 /// <summary>
 /// A single playable title parsed from MakeMKV's robot output. Built incrementally by the
-/// robot parser (Session 2), so the properties are mutable. Ports the title hashtable shape
-/// created in <c>Parse-MakeMKVOutput</c> (Rip-Disc.ps1).
+/// robot parser, so the properties are mutable.
 /// </summary>
 public sealed class LocalTitle
 {

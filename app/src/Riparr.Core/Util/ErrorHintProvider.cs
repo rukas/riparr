@@ -4,9 +4,8 @@ namespace Riparr.Core.Util;
 
 /// <summary>
 /// Maps an error message to an actionable, user-facing hint so the UI can advise a fix instead of
-/// showing only a generic failure. Direct port of <c>Get-ErrorHint</c> (Rip-Disc.ps1): the patterns
-/// are checked in order (first match wins) and matching is case-insensitive, mirroring PowerShell's
-/// <c>switch -Regex</c>. Returns <c>null</c> when no pattern matches.
+/// showing only a generic failure: the patterns are checked in order (first match wins) and matching
+/// is case-insensitive. Returns <c>null</c> when no pattern matches.
 /// </summary>
 public static class ErrorHintProvider
 {

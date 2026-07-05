@@ -5,8 +5,8 @@ using Riparr.Core.Models;
 namespace Riparr.Core.Hashing;
 
 /// <summary>
-/// Computes the DiscDB content hash for a disc. Direct port of <c>Calculate-DiscHash</c>
-/// (Rip-Disc.ps1 509-537), mirroring <c>TheDiscDb.Core.DiscHash.HashingExtensions.CalculateHash</c>:
+/// Computes the DiscDB content hash for a disc, mirroring
+/// <c>TheDiscDb.Core.DiscHash.HashingExtensions.CalculateHash</c>:
 /// sort the media files by name (case-insensitive), then MD5 over each file's <see cref="long"/>
 /// size in <see cref="BitConverter"/> byte order (little-endian on every target platform), and
 /// return the digest as uppercase hex with no separators.

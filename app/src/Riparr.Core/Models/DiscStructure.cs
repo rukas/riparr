@@ -12,8 +12,8 @@ public enum DiscMediaType
 }
 
 /// <summary>
-/// The media files on a disc needed to compute the DiscDB content hash. Ports what
-/// <c>Get-DiscContentHash</c> (Rip-Disc.ps1) gathers from <c>BDMV/STREAM/*.m2ts</c> or
-/// <c>VIDEO_TS/*.VOB</c> before handing off to <see cref="Hashing.DiscContentHasher"/>.
+/// The media files on a disc needed to compute the DiscDB content hash, gathered from
+/// <c>BDMV/STREAM/*.m2ts</c> or <c>VIDEO_TS/*.VOB</c> before handing off to
+/// <see cref="Hashing.DiscContentHasher"/>.
 /// </summary>
 public sealed record DiscStructure(DiscMediaType MediaType, IReadOnlyList<DiscFile> Files);

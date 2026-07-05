@@ -5,8 +5,7 @@ namespace Riparr.Core.Abstractions;
 /// <summary>
 /// Caches resolved <see cref="ReleaseResult"/>s keyed by UPC/ASIN for the lifetime of the process, so
 /// scanning the next disc of a multi-disc set reuses the release already fetched for the first disc
-/// (no repeat DiscDB/Amazon lookups, and a consistent disc list to map each disc against). Ports the
-/// cross-disc <c>releaseData</c> reuse from Rip-Disc.ps1.
+/// (no repeat DiscDB/Amazon lookups, and a consistent disc list to map each disc against).
 /// </summary>
 public interface IReleaseCache
 {

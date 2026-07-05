@@ -4,8 +4,8 @@ using Riparr.Core.Models;
 namespace Riparr.Core.Parsing;
 
 /// <summary>
-/// Parses MakeMKV's robot-mode output (<c>makemkvcon --robot info</c>) into a <see cref="DiscInfo"/>.
-/// Direct port of <c>Parse-MakeMKVOutput</c> (Rip-Disc.ps1 593-711): handles CINFO (disc), TINFO
+/// Parses MakeMKV's robot-mode output (<c>makemkvcon --robot info</c>) into a <see cref="DiscInfo"/>:
+/// handles CINFO (disc), TINFO
 /// (per-title fields) and MSG (notable messages). Each line is trimmed and matched independently,
 /// so a malformed line with no recognized prefix is simply ignored.
 /// </summary>

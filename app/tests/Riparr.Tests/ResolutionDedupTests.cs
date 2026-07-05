@@ -3,7 +3,7 @@ using Riparr.Core.Models;
 
 namespace Riparr.Tests;
 
-// Combo-pack (multi-resolution) cases from Tests/Test-TitleMapping.ps1: detection plus the
+// Combo-pack (multi-resolution) cases: detection plus the
 // HighestOnly / Both main-feature policies.
 public class ResolutionDedupTests
 {
