@@ -49,6 +49,13 @@ public sealed class ScanService(
 
         // Track fork: a real TheDiscDB release means we know the disc list + per-title names (Track A).
         var identified = release?.Source == ReleaseSource.DiscDb;
+
+        // For an identified match, probe the destination library folder so the Review screen can warn
+        // that this title may already be in the library (a re-rip would otherwise silently merge in with
+        // " (2)" filenames). Only meaningful for Track A — unmatched discs stage under identify and get a
+        // library folder only at Promote time. Series vs movie mirrors MediaNamer's DiscDB vocabulary.
+        var (existsInLibrary, libraryFolderPath) =
+            ProbeLibraryFolder(identified, release?.MediaItem?.Type, mapping.MediaFolder);
         var matchedDisc = release?.Release?.Discs.FirstOrDefault(d => d.Index == mapping.MatchedDiscIndex);
         var releaseDiscs = release?.Release?.Discs
             .Select(d => new ReleaseDiscSummary(d.Index, d.Name, d.Format))
@@ -106,7 +113,23 @@ public sealed class ScanService(
             // authoritative (BDMV → Blu-ray, VIDEO_TS → DVD) — the old source-file heuristic mis-tagged
             // DVDs as Blu-ray when it fell through.
             DiscFormat: matchedDisc?.Format ?? FormatFromStructure(structure),
-            ReleaseDiscs: releaseDiscs);
+            ReleaseDiscs: releaseDiscs,
+            ExistsInLibrary: existsInLibrary,
+            LibraryFolderPath: libraryFolderPath);
+    }
+
+    // Returns whether the resolved release's library folder already exists on disk, and its full path.
+    // No-op (false) unless the scan matched a real release and produced a media folder name.
+    private (bool Exists, string? Path) ProbeLibraryFolder(bool identified, string? mediaType, string mediaFolder)
+    {
+        if (!identified || string.IsNullOrWhiteSpace(mediaFolder))
+            return (false, null);
+
+        var output = options.CurrentValue.Output;
+        var isSeries = mediaType is "TV" or "Series";
+        var root = Path.GetFullPath(isSeries ? output.SeriesPath : output.MoviesPath);
+        var full = Path.Combine(root, mediaFolder);
+        return (Directory.Exists(full), full);
     }
 
     private static string? FormatFromStructure(DiscStructure? structure) => structure?.MediaType switch
