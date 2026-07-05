@@ -116,6 +116,15 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
         </div>
     </div>
 
+    @if (result.ExistsInLibrary)
+    {
+        <div class="alert alert-warning py-2" role="alert">
+            <strong>⚠ Already in your library.</strong> A folder for this title already exists at
+            <code>@result.LibraryFolderPath</code>. Ripping again will merge new files in alongside the
+            existing ones (colliding filenames get a <code> (2)</code> suffix).
+        </div>
+    }
+
     @if (result.DiscCount > 1 && result.ReleaseDiscs is { Count: > 0 } discs)
     {
         <div class="mb-3" style="max-width: 40rem;">
