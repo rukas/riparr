@@ -45,7 +45,7 @@
                 @CopyField("ASIN", plan.Asin)
                 @CopyField("UPC/EAN", plan.Upc)
                 @CopyField("Release Date", plan.ReleaseDate)
-                @CopyField("Front Image", plan.CoverUrl)
+                @LinkField("Front Image", plan.CoverUrl)
                 @CopyField("Release Title", plan.ReleaseTitle)
                 @CopyField("Release Slug", plan.ReleaseSlug)
                 @CopyField("Locale", plan.Locale)
@@ -182,6 +182,31 @@
                             disabled="@string.IsNullOrEmpty(value)" title="Copy">
                         Copy
                     </button>
+                </div>
+            </div>
+        </div>
+    };
+
+    // Like CopyField, but the cover URL is a link you open (to grab/verify the image on the site)
+    // rather than a value to paste, so its action opens the image in a new tab.
+    private RenderFragment LinkField(string label, string? value) => __builder =>
+    {
+        <div class="row g-2 mb-2 align-items-center" style="max-width: 48rem;">
+            <label class="col-3 col-form-label col-form-label-sm text-muted">@label</label>
+            <div class="col-9">
+                <div class="input-group input-group-sm">
+                    <input class="form-control" readonly value="@value" placeholder="—" />
+                    @if (string.IsNullOrEmpty(value))
+                    {
+                        <button class="btn btn-outline-secondary" disabled title="Open in new tab">Open</button>
+                    }
+                    else
+                    {
+                        <a class="btn btn-outline-secondary" href="@value" target="_blank" rel="noopener"
+                           title="Open in new tab">
+                            Open ↗
+                        </a>
+                    }
                 </div>
             </div>
         </div>
