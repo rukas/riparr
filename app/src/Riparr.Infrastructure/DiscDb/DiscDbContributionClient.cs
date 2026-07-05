@@ -34,6 +34,24 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
         if (string.IsNullOrWhiteSpace(Config.AuthCookie))
             return new(false, "No TheDiscDB session cookie configured — paste it in Settings to submit automatically.");
 
+        var (result, staleResume) = await TrySubmitAsync(plan, rawLog, existingContributionId, existingDiscId, ct);
+
+        // The stored ids pointed at a contribution/disc that no longer exists on the server (deleted) or
+        // isn't ours — discard them and retry once from a fresh contribution.
+        if (staleResume)
+            (result, _) = await TrySubmitAsync(plan, rawLog, null, null, ct);
+
+        return result;
+    }
+
+    private async Task<(ContributionSubmitResult result, bool staleResume)> TrySubmitAsync(
+        ContributionPlan plan,
+        string rawLog,
+        string? existingContributionId,
+        string? existingDiscId,
+        CancellationToken ct)
+    {
+        var resuming = !string.IsNullOrEmpty(existingContributionId) || !string.IsNullOrEmpty(existingDiscId);
         var cid = existingContributionId;
         var did = existingDiscId;
         try
@@ -43,13 +61,13 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
             if (string.IsNullOrEmpty(cid))
             {
                 if (string.IsNullOrWhiteSpace(plan.ExternalId))
-                    return new(false, "This release has no TMDB id, which TheDiscDB requires to create a contribution. Match it to a DiscDB title first.");
+                    return (new(false, "This release has no TMDB id, which TheDiscDB requires to create a contribution. Match it to a DiscDB title first."), false);
 
                 var r = await MutateAsync(
                     "mutation($input: CreateContributionInput!){ createContribution(input:$input){ userContribution{ encodedId } errors{ code:__typename ... on Error{ message } } } }",
                     new { input = new { input = BuildContributionInput(plan) } },
                     "createContribution", "userContribution", ct);
-                if (!r.Ok) return new(false, r.Error, ContributionId: cid, CookieExpired: r.CookieExpired);
+                if (!r.Ok) return (new(false, r.Error, ContributionId: cid, CookieExpired: r.CookieExpired), false);
                 cid = r.Id;
             }
 
@@ -61,7 +79,7 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
                     "mutation($input: CreateDiscInput!){ createDisc(input:$input){ userContributionDisc{ encodedId } errors{ code:__typename ... on Error{ message } } } }",
                     new { input = new { contributionId = cid, contentHash = plan.ContentHash, format = NormalizeFormat(plan.DiscFormat), name = plan.DiscName, slug = plan.DiscSlug } },
                     "createDisc", "userContributionDisc", ct);
-                if (!r.Ok) return new(false, r.Error, ContributionId: cid, CookieExpired: r.CookieExpired);
+                if (!r.Ok) return (new(false, r.Error, ContributionId: cid, CookieExpired: r.CookieExpired), resuming && IsStaleResumeCode(r.Code));
                 did = r.Id;
             }
 
@@ -74,18 +92,18 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
                     "mutation($input: AddItemToDiscInput!){ addItemToDisc(input:$input){ userContributionDiscItem{ encodedId } errors{ code:__typename ... on Error{ message } } } }",
                     new { input = BuildItemInput(cid!, did!, item) },
                     "addItemToDisc", "userContributionDiscItem", ct);
-                if (!r.Ok) return new(false, r.Error, ContributionId: cid, DiscId: did, CookieExpired: r.CookieExpired);
+                if (!r.Ok) return (new(false, r.Error, ContributionId: cid, DiscId: did, CookieExpired: r.CookieExpired), resuming && IsStaleResumeCode(r.Code));
             }
 
             // 4. Upload the raw MakeMKV log to the anonymous endpoint using the ids we just created.
             var upload = await UploadLogsAsync(new ContributionLogTarget(cid!, did!), rawLog, ct);
-            if (!upload.Success) return new(false, upload.Error, ContributionId: cid, DiscId: did);
+            if (!upload.Success) return (new(false, upload.Error, ContributionId: cid, DiscId: did), false);
 
-            return new(true, null, cid, did);
+            return (new(true, null, cid, did), false);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
-            return new(false, ex.Message, ContributionId: cid, DiscId: did);
+            return (new(false, ex.Message, ContributionId: cid, DiscId: did), false);
         }
     }
 
@@ -156,7 +174,7 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
 
     // ---- GraphQL transport ------------------------------------------------------------------------
 
-    private readonly record struct MutationResult(bool Ok, string? Id, string? Error, bool CookieExpired);
+    private readonly record struct MutationResult(bool Ok, string? Id, string? Error, bool CookieExpired, string? Code = null);
 
     /// <summary>POST a GraphQL mutation with the session cookie; return the nested
     /// <paramref name="idContainer"/>.encodedId, or the transport/payload error.</summary>
@@ -189,9 +207,13 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
             || !data.TryGetProperty(field, out var payload) || payload.ValueKind != JsonValueKind.Object)
             return new(false, null, $"{field}: unexpected response: {Truncate(body)}", CookieExpired: false);
 
-        // Payload-level typed errors (auth / ownership / validation).
+        // Payload-level typed errors (auth / ownership / validation). Carry the __typename code so the
+        // caller can recognize a stale-resume (contribution/disc gone) and retry fresh.
         if (payload.TryGetProperty("errors", out var errs) && errs.ValueKind == JsonValueKind.Array && errs.GetArrayLength() > 0)
-            return new(false, null, $"{field}: {FirstMessage(errs)}", CookieExpired: false);
+        {
+            var (message, code) = FirstError(errs);
+            return new(false, null, $"{field}: {message}", CookieExpired: false, Code: code);
+        }
 
         if (payload.TryGetProperty(idContainer, out var container) && container.ValueKind == JsonValueKind.Object
             && container.TryGetProperty("encodedId", out var id) && id.GetString() is { Length: > 0 } encoded)
@@ -200,11 +222,20 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
         return new(false, null, $"{field}: no id returned: {Truncate(body)}", CookieExpired: false);
     }
 
-    private static string FirstMessage(JsonElement errors)
+    private static string FirstMessage(JsonElement errors) => FirstError(errors).Message;
+
+    private static (string Message, string? Code) FirstError(JsonElement errors)
     {
         var first = errors[0];
-        return first.TryGetProperty("message", out var m) && m.GetString() is { Length: > 0 } msg ? msg : "unknown error";
+        var message = first.TryGetProperty("message", out var m) && m.GetString() is { Length: > 0 } msg ? msg : "unknown error";
+        var code = first.TryGetProperty("code", out var c) ? c.GetString() : null;
+        return (message, code);
     }
+
+    // Payload error codes (__typename) that mean a resume target no longer exists / isn't ours — the
+    // stored ids are stale, so the submit should be retried against a fresh contribution.
+    private static bool IsStaleResumeCode(string? code) =>
+        code is "ContributionNotFoundError" or "InvalidIdError" or "InvalidOwnershipError";
 
     private static string Truncate(string s) => s.Length > 400 ? s[..400] + " …" : s;
 
