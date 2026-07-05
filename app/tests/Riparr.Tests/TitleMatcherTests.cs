@@ -25,7 +25,7 @@ public class TitleMatcherTests
 
         Assert.NotNull(match);
         Assert.Equal(1, match.Title.Index);
-        Assert.Equal("SourceFile", match.Tier);
+        Assert.Equal(MatchTier.SourceFile, match.Tier);
     }
 
     [Fact]
@@ -37,7 +37,7 @@ public class TitleMatcherTests
         var match = TitleMatcher.FindMatch(db, locals, Claimed(), 2);
 
         Assert.NotNull(match);
-        Assert.Equal("SourceFile", match.Tier);
+        Assert.Equal(MatchTier.SourceFile, match.Tier);
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public class TitleMatcherTests
 
         Assert.NotNull(match);
         Assert.Equal(1, match.Title.Index);
-        Assert.Equal("SegmentMap", match.Tier);
+        Assert.Equal(MatchTier.SegmentMap, match.Tier);
     }
 
     [Fact]
@@ -71,7 +71,9 @@ public class TitleMatcherTests
 
         Assert.NotNull(match);
         Assert.Equal(1, match.Title.Index);
-        Assert.Equal("Duration (delta 1s)", match.Tier);
+        Assert.Equal(MatchTier.Duration, match.Tier);
+        Assert.Equal(1, match.DeltaSeconds);
+        Assert.Equal("Duration (delta 1s)", match.Description);
     }
 
     [Fact]
@@ -84,7 +86,8 @@ public class TitleMatcherTests
 
         var relaxed = TitleMatcher.FindMatch(db, locals, Claimed(), 5);
         Assert.NotNull(relaxed);
-        Assert.Equal("Duration (delta 4s)", relaxed.Tier);
+        Assert.Equal(MatchTier.Duration, relaxed.Tier);
+        Assert.Equal(4, relaxed.DeltaSeconds);
     }
 
     [Fact]
@@ -101,7 +104,7 @@ public class TitleMatcherTests
 
         Assert.NotNull(match);
         Assert.Equal(1, match.Title.Index);
-        Assert.Equal("Index", match.Tier);
+        Assert.Equal(MatchTier.Index, match.Tier);
     }
 
     [Fact]

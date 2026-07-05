@@ -174,7 +174,7 @@ public static class TitleMapper
             Duration = localTitle.Duration,
             SourceFile = localTitle.SourceFile,
             DiscDbTitle = dbTitle,
-            MatchTier = match.Tier,
+            MatchTier = match.Description,
         };
     }
 
