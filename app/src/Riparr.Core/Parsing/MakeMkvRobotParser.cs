@@ -16,84 +16,76 @@ public static partial class MakeMkvRobotParser
         var discInfo = new DiscInfo();
         var seenErrors = new HashSet<string>();
 
+        // Each robot line carries a record-type prefix; dispatch on it once and parse the one
+        // matching shape, rather than trying every field pattern against every line.
         foreach (var lineSpan in (output ?? "").AsSpan().EnumerateLines())
         {
             var line = lineSpan.Trim().ToString();
 
-            // MSG:Code,Flags,Count,"Message",...
-            // Treat codes 2000-4999 as potential issues (2xxx hardware/OS, 3xxx content/AACS, 4xxx app).
-            var msg = MsgLine().Match(line);
-            if (msg.Success)
+            if (line.StartsWith("TINFO:", StringComparison.Ordinal))
             {
-                var code = int.Parse(msg.Groups[1].Value);
-                var text = msg.Groups[2].Value;
+                // TINFO:idx,attrCode,flags,"value" — a per-title field.
+                var m = TinfoLine().Match(line);
+                if (!m.Success) continue;
+                var title = EnsureTitle(discInfo, int.Parse(m.Groups[1].Value));
+                var value = m.Groups[3].Value;
+                switch (int.Parse(m.Groups[2].Value))
+                {
+                    case 2: title.Name = value; break;
+                    case 9: title.Duration = value; break;
+                    case 10: title.DisplaySize = value; break;                             // human-readable, e.g. "65.7 GB"
+                    case 11: if (long.TryParse(value, out var sz)) title.Size = sz; break;  // size in bytes (NOT code 10)
+                    case 8: if (int.TryParse(value, out var ch)) title.Chapters = ch; break;
+                    case 16: title.SourceFile = value; break;                              // e.g. 00001.mpls
+                    case 30: title.SourceDescription = value; break;
+                    case 33: title.SegmentMap = value; break;
+                }
+            }
+            else if (line.StartsWith("SINFO:", StringComparison.Ordinal))
+            {
+                // SINFO:titleIdx,streamIdx,attrCode,msgCode,"value" — per-stream (track) attributes.
+                var m = SinfoLine().Match(line);
+                if (!m.Success) continue;
+                ApplyStreamAttribute(
+                    discInfo,
+                    titleIndex: int.Parse(m.Groups[1].Value),
+                    streamIndex: int.Parse(m.Groups[2].Value),
+                    code: int.Parse(m.Groups[3].Value),
+                    value: m.Groups[4].Value);
+            }
+            else if (line.StartsWith("CINFO:", StringComparison.Ordinal))
+            {
+                // CINFO:attrCode,flags,"value" — disc-level fields; we only need the name (code 2).
+                var m = CinfoLine().Match(line);
+                if (m.Success && m.Groups[1].Value == "2") discInfo.Name = m.Groups[2].Value;
+            }
+            else if (line.StartsWith("MSG:", StringComparison.Ordinal))
+            {
+                // MSG:Code,Flags,Count,"Message",... — treat codes 2000-4999 as potential issues
+                // (2xxx hardware/OS, 3xxx content/AACS, 4xxx app).
+                var m = MsgLine().Match(line);
+                if (!m.Success) continue;
+                var code = int.Parse(m.Groups[1].Value);
+                var text = m.Groups[2].Value;
                 if (code >= 2000 && code < 5000 && seenErrors.Add(text))
                 {
                     discInfo.Errors.Add($"{code} - {text}");
                 }
             }
-
-            // Generic TINFO check to ensure the title object exists before any field assignment.
-            var tinfo = TinfoLine().Match(line);
-            if (tinfo.Success)
-            {
-                var tIndex = int.Parse(tinfo.Groups[1].Value);
-                while (discInfo.Titles.Count <= tIndex)
-                {
-                    discInfo.Titles.Add(new LocalTitle { Index = discInfo.Titles.Count });
-                }
-            }
-
-            // CINFO:2,0,"Disc_Name"
-            var cName = DiscName().Match(line);
-            if (cName.Success) discInfo.Name = cName.Groups[1].Value;
-
-            // TINFO:idx,2,0,"Title_Name"
-            var tName = TitleName().Match(line);
-            if (tName.Success) discInfo.Titles[int.Parse(tName.Groups[1].Value)].Name = tName.Groups[2].Value;
-
-            // TINFO:idx,9,0,"Duration"
-            var duration = TitleDuration().Match(line);
-            if (duration.Success) discInfo.Titles[int.Parse(duration.Groups[1].Value)].Duration = duration.Groups[2].Value;
-
-            // TINFO code 11 = size in bytes (NOT code 10, which is the human-readable string).
-            var size = TitleSize().Match(line);
-            if (size.Success) discInfo.Titles[int.Parse(size.Groups[1].Value)].Size = long.Parse(size.Groups[2].Value);
-
-            // TINFO:idx,10,0,"65.7 GB" (human-readable display size)
-            var displaySize = TitleDisplaySize().Match(line);
-            if (displaySize.Success) discInfo.Titles[int.Parse(displaySize.Groups[1].Value)].DisplaySize = displaySize.Groups[2].Value;
-
-            // TINFO:idx,8,0,"Chapters"
-            var chapters = TitleChapters().Match(line);
-            if (chapters.Success) discInfo.Titles[int.Parse(chapters.Groups[1].Value)].Chapters = int.Parse(chapters.Groups[2].Value);
-
-            // TINFO:idx,16,0,"SourceFileName" (e.g. 00001.mpls)
-            var sourceFile = TitleSourceFile().Match(line);
-            if (sourceFile.Success) discInfo.Titles[int.Parse(sourceFile.Groups[1].Value)].SourceFile = sourceFile.Groups[2].Value;
-
-            // TINFO:idx,30,0,"SourceDescription"
-            var sourceDescription = TitleSourceDescription().Match(line);
-            if (sourceDescription.Success) discInfo.Titles[int.Parse(sourceDescription.Groups[1].Value)].SourceDescription = sourceDescription.Groups[2].Value;
-
-            // TINFO:idx,33,0,"SegmentMap"
-            var segmentMap = TitleSegmentMap().Match(line);
-            if (segmentMap.Success) discInfo.Titles[int.Parse(segmentMap.Groups[1].Value)].SegmentMap = segmentMap.Groups[2].Value;
-
-            // SINFO:titleIdx,streamIdx,attrCode,msgCode,"value" — per-stream (track) attributes.
-            var sinfo = SinfoLine().Match(line);
-            if (sinfo.Success)
-            {
-                ApplyStreamAttribute(
-                    discInfo,
-                    titleIndex: int.Parse(sinfo.Groups[1].Value),
-                    streamIndex: int.Parse(sinfo.Groups[2].Value),
-                    code: int.Parse(sinfo.Groups[3].Value),
-                    value: sinfo.Groups[4].Value);
-            }
         }
 
         return discInfo;
+    }
+
+    /// <summary>Return title <paramref name="index"/>, growing the list (with correctly-indexed
+    /// placeholders) if the disc reported titles out of order or with gaps.</summary>
+    private static LocalTitle EnsureTitle(DiscInfo discInfo, int index)
+    {
+        while (discInfo.Titles.Count <= index)
+        {
+            discInfo.Titles.Add(new LocalTitle { Index = discInfo.Titles.Count });
+        }
+        return discInfo.Titles[index];
     }
 
     // Attribute codes are AP_ItemAttributeId (apdefs.h): 1=Type, 2=Name, 3=LangCode, 4=LangName,
@@ -102,11 +94,7 @@ public static partial class MakeMkvRobotParser
     private static void ApplyStreamAttribute(DiscInfo discInfo, int titleIndex, int streamIndex, int code, string value)
     {
         // Defensive: SINFO normally follows its title's TINFO block, but grow the list if not.
-        while (discInfo.Titles.Count <= titleIndex)
-        {
-            discInfo.Titles.Add(new LocalTitle { Index = discInfo.Titles.Count });
-        }
-        var tracks = discInfo.Titles[titleIndex].Tracks;
+        var tracks = EnsureTitle(discInfo, titleIndex).Tracks;
         while (tracks.Count <= streamIndex)
         {
             tracks.Add(new LocalTrack { Index = tracks.Count });
@@ -137,39 +125,19 @@ public static partial class MakeMkvRobotParser
         }
     }
 
-    [GeneratedRegex(@"^MSG:(\d+),\d+,\d+,""([^""]*)""")]
-    private static partial Regex MsgLine();
-
-    [GeneratedRegex(@"^TINFO:(\d+),")]
+    // idx, attrCode, "value" (the flags field between attrCode and the value is ignored).
+    [GeneratedRegex(@"^TINFO:(\d+),(\d+),\d+,""(.*)""")]
     private static partial Regex TinfoLine();
 
-    [GeneratedRegex(@"^CINFO:2,0,""(.+)""")]
-    private static partial Regex DiscName();
+    // attrCode, "value".
+    [GeneratedRegex(@"^CINFO:(\d+),\d+,""(.*)""")]
+    private static partial Regex CinfoLine();
 
-    [GeneratedRegex(@"^TINFO:(\d+),2,0,""(.+)""")]
-    private static partial Regex TitleName();
-
-    [GeneratedRegex(@"^TINFO:(\d+),9,0,""(.+)""")]
-    private static partial Regex TitleDuration();
-
-    [GeneratedRegex(@"^TINFO:(\d+),11,0,""(\d+)""")]
-    private static partial Regex TitleSize();
-
-    [GeneratedRegex(@"^TINFO:(\d+),10,0,""(.+)""")]
-    private static partial Regex TitleDisplaySize();
-
-    [GeneratedRegex(@"^TINFO:(\d+),8,0,""(\d+)""")]
-    private static partial Regex TitleChapters();
-
-    [GeneratedRegex(@"^TINFO:(\d+),16,0,""(.+)""")]
-    private static partial Regex TitleSourceFile();
-
-    [GeneratedRegex(@"^TINFO:(\d+),30,0,""(.+)""")]
-    private static partial Regex TitleSourceDescription();
-
-    [GeneratedRegex(@"^TINFO:(\d+),33,0,""(.+)""")]
-    private static partial Regex TitleSegmentMap();
-
+    // titleIdx, streamIdx, attrCode, "value" (msgCode field ignored).
     [GeneratedRegex(@"^SINFO:(\d+),(\d+),(\d+),\d+,""(.*)""")]
     private static partial Regex SinfoLine();
+
+    // code, "message".
+    [GeneratedRegex(@"^MSG:(\d+),\d+,\d+,""([^""]*)""")]
+    private static partial Regex MsgLine();
 }
