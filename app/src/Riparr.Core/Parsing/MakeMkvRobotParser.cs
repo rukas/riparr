@@ -16,9 +16,9 @@ public static partial class MakeMkvRobotParser
         var discInfo = new DiscInfo();
         var seenErrors = new HashSet<string>();
 
-        foreach (var rawLine in (output ?? "").Split('\n'))
+        foreach (var lineSpan in (output ?? "").AsSpan().EnumerateLines())
         {
-            var line = rawLine.Trim();
+            var line = lineSpan.Trim().ToString();
 
             // MSG:Code,Flags,Count,"Message",...
             // Treat codes 2000-4999 as potential issues (2xxx hardware/OS, 3xxx content/AACS, 4xxx app).

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
@@ -36,13 +37,15 @@ public sealed class SessionState : IDisposable
     private readonly IReleaseStore _releases;
     private readonly IDiscDbContributionClient _contrib;
     private readonly IOptionsMonitor<RiparrOptions> _options;
+    private readonly ILogger<SessionState> _logger;
     private Timer? _pollTimer;
     private ReleaseDisc? _submittingDisc;
     private bool _latestJobAttachAttempted;
 
     public SessionState(
         ScanService scanner, IRipJobQueue queue, IRipJobStore store, IReleaseStore releases,
-        IDiscDbContributionClient contrib, IOptionsMonitor<RiparrOptions> options)
+        IDiscDbContributionClient contrib, IOptionsMonitor<RiparrOptions> options,
+        ILogger<SessionState> logger)
     {
         _scanner = scanner;
         _queue = queue;
@@ -50,6 +53,7 @@ public sealed class SessionState : IDisposable
         _releases = releases;
         _contrib = contrib;
         _options = options;
+        _logger = logger;
     }
 
     // Resolved fresh each enqueue so a Settings change to the output paths applies without a restart.
@@ -600,12 +604,21 @@ public sealed class SessionState : IDisposable
 
     private async Task ReloadReleaseAsync(Guid id)
     {
-        var release = await _releases.GetAsync(id);
-        if (release is null) return;
-        var hash = CurrentDisc?.ContentHash ?? CurrentJob?.DiscInfo?.ContentHash;
-        CurrentRelease = release;
-        CurrentDisc = hash is not null ? release.FindDisc(hash) ?? CurrentDisc : CurrentDisc;
-        Notify();
+        // Fire-and-forget from the poll timer / reconnect recovery: guard so a transient store error
+        // (e.g. a SQLite lock) is logged rather than silently swallowed by the unobserved task.
+        try
+        {
+            var release = await _releases.GetAsync(id);
+            if (release is null) return;
+            var hash = CurrentDisc?.ContentHash ?? CurrentJob?.DiscInfo?.ContentHash;
+            CurrentRelease = release;
+            CurrentDisc = hash is not null ? release.FindDisc(hash) ?? CurrentDisc : CurrentDisc;
+            Notify();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to reload release {ReleaseId} for the session view", id);
+        }
     }
 
     private void StartPolling()

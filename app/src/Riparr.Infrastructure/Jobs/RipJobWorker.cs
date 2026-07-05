@@ -70,7 +70,7 @@ public sealed class RipJobWorker(
                         job.Progress = progress;
                     }
 
-                    FinalizeTitle(job.OutputDirectory, title);
+                    await FinalizeTitleAsync(job.OutputDirectory, title);
                     title.Status = RipJobStatus.Completed;
                 }
                 catch (OperationCanceledException)
@@ -123,7 +123,7 @@ public sealed class RipJobWorker(
 
     // Rename MakeMKV's freshly-written title*.mkv to the resolved Plex name (collision-safe), after
     // waiting for the file to be unlocked. Port of the rename block in Invoke-MakeMKVRip.
-    private void FinalizeTitle(string outDir, RipJobTitle title)
+    private async Task FinalizeTitleAsync(string outDir, RipJobTitle title)
     {
         var newest = new DirectoryInfo(outDir)
             .GetFiles("*.mkv")
@@ -138,7 +138,7 @@ public sealed class RipJobWorker(
         var target = OutputPathBuilder.NonColliding(Path.Combine(outDir, relative + ".mkv"));
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
 
-        if (!FileUnlocker.WaitForUnlockAsync(newest.FullName).GetAwaiter().GetResult())
+        if (!await FileUnlocker.WaitForUnlockAsync(newest.FullName))
             logger.LogWarning("Output file {File} still locked after waiting; attempting rename anyway.", newest.Name);
 
         File.Move(newest.FullName, target);
