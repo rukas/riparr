@@ -33,7 +33,12 @@ public sealed record ScanResult(
     // + ReleaseDiscs drive the matched header and the multi-disc checklist.
     bool Identified = false,
     string? DiscFormat = null,
-    IReadOnlyList<ReleaseDiscSummary>? ReleaseDiscs = null);
+    IReadOnlyList<ReleaseDiscSummary>? ReleaseDiscs = null,
+    // Set when the release's destination library folder (Movies/&lt;Media (Year)&gt; or TV/…) already exists
+    // on disk, so the Review screen can warn that this title may already be in the library before ripping.
+    // Only meaningful for identified (Track A) scans; unmatched discs have no library folder yet.
+    bool ExistsInLibrary = false,
+    string? LibraryFolderPath = null);
 
 /// <summary>A catalogued disc of a matched release, for the multi-disc checklist (which disc is which).</summary>
 public sealed record ReleaseDiscSummary(int Index, string? Name, string? Format);
