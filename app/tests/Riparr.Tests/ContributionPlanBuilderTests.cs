@@ -73,6 +73,26 @@ public class ContributionPlanBuilderTests
     }
 
     [Fact]
+    public void BuildFromReleaseHidesSyntheticLabelIdentity()
+    {
+        var disc = new ReleaseDisc
+        {
+            DiscNumber = 1, ContentHash = "X", Format = "Blu-ray",
+            Titles = [new ReleaseTitle { Index = 0, DiscDbName = "Feature", Type = "MainMovie", Included = true }],
+        };
+        // A label-tier release stores "LABEL-<name>" / "<name> (Label)" as identity keys, not real
+        // Amazon/DiscDB metadata — the contribution hand-off must not surface them as copy-ready values.
+        var release = SampleReleaseWith(disc);
+        release.Asin = Riparr.Core.Releases.LabelRelease.SyntheticAsin("Project X");
+        release.ReleaseTitle = Riparr.Core.Releases.LabelRelease.SyntheticTitle("Project X");
+
+        var plan = ContributionPlanBuilder.BuildFromRelease(release, disc, BaseUrl);
+
+        Assert.Null(plan.Asin);
+        Assert.Null(plan.ReleaseTitle);
+    }
+
+    [Fact]
     public void BuildFromReleaseExcludesNonIncludedTitles()
     {
         var disc = new ReleaseDisc
