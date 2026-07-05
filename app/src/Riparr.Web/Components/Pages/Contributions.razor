@@ -106,6 +106,14 @@ else
                             <label class="form-label form-label-sm text-muted mb-1">UPC</label>
                             <input class="form-control form-control-sm" @bind="release.Upc" />
                         </div>
+                        <div class="col-2">
+                            <label class="form-label form-label-sm text-muted mb-1"
+                                   title="TheDiscDB links a contribution to a TMDB title. Auto-filled when the disc matched DiscDB; set it here (id or themoviedb.org URL) so automated submit can run.">
+                                TMDB id
+                            </label>
+                            <input class="form-control form-control-sm" @bind="release.TmdbId"
+                                   placeholder="e.g. 68734" />
+                        </div>
                         <div class="col-4">
                             <label class="form-label form-label-sm text-muted mb-1"
                                    title="TheDiscDB release slug (year-format-country). Leave blank to use the suggested default.">
@@ -382,6 +390,15 @@ else
         fresh.Year = edited.Year;
         fresh.Upc = edited.Upc;
         fresh.MediaType = edited.MediaType;
+        // TMDB id: blank clears it; an id or themoviedb.org URL is normalized to the bare id (a URL also
+        // sets movie/series). Unparseable junk is ignored so we never store a bad externalId.
+        if (string.IsNullOrWhiteSpace(edited.TmdbId))
+            fresh.TmdbId = null;
+        else if (TmdbReference.TryParse(edited.TmdbId, out var tmdbId, out var tmdbKind))
+        {
+            fresh.TmdbId = tmdbId;
+            if (tmdbKind is not null) fresh.MediaType = tmdbKind;
+        }
         fresh.ReleaseSlug = string.IsNullOrWhiteSpace(edited.ReleaseSlug)
             ? null
             : ContributionPlanBuilder.Slugify(edited.ReleaseSlug);
