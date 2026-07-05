@@ -1,3 +1,5 @@
+using Riparr.Core.Util;
+
 namespace Riparr.Core.Models;
 
 /// <summary>
@@ -8,7 +10,24 @@ public sealed class LocalTitle
 {
     public int Index { get; set; }
     public string Name { get; set; } = "";
-    public string Duration { get; set; } = "";
+
+    private string _duration = "";
+
+    /// <summary>Raw duration string as MakeMKV reports it (e.g. "1:55:00"). Used for display,
+    /// hashing, and serialization. Assigning this also refreshes <see cref="DurationSeconds"/>.</summary>
+    public string Duration
+    {
+        get => _duration;
+        set
+        {
+            _duration = value;
+            DurationSeconds = DurationParser.ToSeconds(value);
+        }
+    }
+
+    /// <summary>The duration parsed to whole seconds (computed once when <see cref="Duration"/> is
+    /// set), or <c>null</c> if unparseable. Avoids re-parsing the string in the matching hot loop.</summary>
+    public int? DurationSeconds { get; private set; }
 
     /// <summary>Size in bytes (TINFO code 11). NOT the human-readable string (code 10).</summary>
     public long Size { get; set; }

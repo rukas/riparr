@@ -3,8 +3,24 @@ using Riparr.Core.Util;
 
 namespace Riparr.Core.Matching;
 
-/// <summary>The local title a DiscDB title matched to, plus the tier that produced the match.</summary>
-public sealed record TitleMatch(LocalTitle Title, string Tier);
+/// <summary>Which tier of the matching waterfall produced a title match.</summary>
+public enum MatchTier
+{
+    SourceFile,
+    SegmentMap,
+    Duration,
+    Index,
+}
+
+/// <summary>The local title a DiscDB title matched to, plus the tier that produced the match and
+/// (for <see cref="MatchTier.Duration"/>) how many seconds apart the durations were.</summary>
+public sealed record TitleMatch(LocalTitle Title, MatchTier Tier, int? DeltaSeconds = null)
+{
+    /// <summary>Human-readable tier label for display/logging, e.g. "SourceFile" or "Duration (delta 1s)".</summary>
+    public string Description => Tier == MatchTier.Duration && DeltaSeconds is int d
+        ? $"Duration (delta {d}s)"
+        : Tier.ToString();
+}
 
 /// <summary>
 /// Matches a DiscDB-catalogued title to one of the disc's local (MakeMKV) titles via a four-tier
@@ -35,7 +51,7 @@ public static class TitleMatcher
                 var tSrcLeaf = LeafName(tSrc);
                 return tSrc == dbSrc || tSrcLeaf == dbSrcLeaf;
             });
-            if (hit is not null) return new TitleMatch(hit, "SourceFile");
+            if (hit is not null) return new TitleMatch(hit, MatchTier.SourceFile);
         }
 
         // Tier 2: SegmentMap (exact). Robust against re-presses that renumber playlists.
@@ -44,7 +60,7 @@ public static class TitleMatcher
             var dbSeg = dbTitle.SegmentMap.Trim();
             var hit = available.FirstOrDefault(t =>
                 !string.IsNullOrEmpty(t.SegmentMap) && t.SegmentMap.Trim() == dbSeg);
-            if (hit is not null) return new TitleMatch(hit, "SegmentMap");
+            if (hit is not null) return new TitleMatch(hit, MatchTier.SegmentMap);
         }
 
         // Tier 3: Duration within tolerance. Pick the closest match.
@@ -55,16 +71,15 @@ public static class TitleMatcher
             var bestDelta = int.MaxValue;
             foreach (var lt in available)
             {
-                var ltDur = DurationParser.ToSeconds(lt.Duration);
-                if (ltDur is null) continue;
-                var delta = Math.Abs(ltDur.Value - dbDur.Value);
+                if (lt.DurationSeconds is not int ltDur) continue;
+                var delta = Math.Abs(ltDur - dbDur.Value);
                 if (delta <= durationToleranceSec && delta < bestDelta)
                 {
                     best = lt;
                     bestDelta = delta;
                 }
             }
-            if (best is not null) return new TitleMatch(best, $"Duration (delta {bestDelta}s)");
+            if (best is not null) return new TitleMatch(best, MatchTier.Duration, bestDelta);
         }
 
         // Tier 4: Index, but reject if DB and local both have a SourceFile and they disagree.
@@ -79,7 +94,7 @@ public static class TitleMatcher
                 var localSrcLeaf = LeafName(localSrc);
                 if (dbSrc != localSrc && dbSrcLeaf != localSrcLeaf) return null;
             }
-            return new TitleMatch(candidate, "Index");
+            return new TitleMatch(candidate, MatchTier.Index);
         }
 
         return null;

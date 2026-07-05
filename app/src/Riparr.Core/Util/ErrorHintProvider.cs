@@ -12,7 +12,7 @@ public static class ErrorHintProvider
     private static readonly (string Pattern, string Hint)[] Hints =
     [
         ("MakeMKV not found",
-            "Set -MakeMKVPath to your makemkvcon64.exe."),
+            "Set the MakeMKV executable path on the Settings page (or the Riparr__MakeMkv__ExecutablePath env var)."),
         ("Insufficient disk space|not enough space",
             "Free up space on the output drive, then Retry."),
         ("sharing violation|being used by another process|locked",
