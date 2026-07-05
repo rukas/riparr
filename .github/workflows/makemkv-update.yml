@@ -1,0 +1,70 @@
+name: Check MakeMKV version
+
+# makemkv.com only hosts the LATEST release at /download/makemkv-*-<version>.tar.gz.
+# When a new version ships, the pinned URL in app/Dockerfile 404s and the image build breaks.
+# This job detects the latest version weekly and opens a PR bumping MAKEMKV_VERSION.
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'   # Mondays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Detect versions
+        id: ver
+        run: |
+          latest=$(curl -fsSL https://www.makemkv.com/download/ \
+            | grep -oiE 'makemkv v?[0-9]+\.[0-9]+\.[0-9]+' \
+            | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' \
+            | sort -V | tail -1)
+          if [ -z "$latest" ]; then
+            echo "::error::Could not detect the latest MakeMKV version from makemkv.com" >&2
+            exit 1
+          fi
+          current=$(sed -n 's/.*ARG MAKEMKV_VERSION=\([0-9.]*\).*/\1/p' app/Dockerfile)
+          echo "current=$current" >> "$GITHUB_OUTPUT"
+          echo "latest=$latest"   >> "$GITHUB_OUTPUT"
+          echo "Current pinned: $current   Latest available: $latest"
+
+      - name: Verify tarball URLs exist
+        if: steps.ver.outputs.latest != steps.ver.outputs.current
+        run: |
+          v=${{ steps.ver.outputs.latest }}
+          for pkg in oss bin; do
+            url="https://www.makemkv.com/download/makemkv-$pkg-$v.tar.gz"
+            echo "HEAD $url"
+            curl -fsI "$url" > /dev/null || { echo "::error::$url is not reachable"; exit 1; }
+          done
+
+      - name: Bump Dockerfile
+        if: steps.ver.outputs.latest != steps.ver.outputs.current
+        run: |
+          sed -i "s/ARG MAKEMKV_VERSION=.*/ARG MAKEMKV_VERSION=${{ steps.ver.outputs.latest }}/" app/Dockerfile
+
+      - name: Open pull request
+        if: steps.ver.outputs.latest != steps.ver.outputs.current
+        uses: peter-evans/create-pull-request@v6
+        with:
+          branch: chore/makemkv-${{ steps.ver.outputs.latest }}
+          base: ${{ github.ref_name }}
+          title: 'chore(docker): bump MakeMKV to ${{ steps.ver.outputs.latest }}'
+          commit-message: 'chore(docker): bump MakeMKV ${{ steps.ver.outputs.current }} -> ${{ steps.ver.outputs.latest }}'
+          body: |
+            Automated bump of `MAKEMKV_VERSION` in `app/Dockerfile`.
+
+            - Currently pinned: `${{ steps.ver.outputs.current }}`
+            - Latest on makemkv.com: `${{ steps.ver.outputs.latest }}`
+
+            Both the `makemkv-oss` and `makemkv-bin` tarball URLs for the new version were
+            verified reachable before opening this PR. Merge to trigger a full image build.
+          add-paths: app/Dockerfile
+          delete-branch: true
