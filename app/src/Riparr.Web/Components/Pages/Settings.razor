@@ -74,6 +74,36 @@
             <div class="form-text">Temp space where unidentified discs are ripped for watching/naming. Created automatically; files move to the library via <em>Promote to library</em> on the Contributions page.</div>
         </div>
 
+        <h5 class="mt-3">Track selection</h5>
+        <p class="form-text mt-0">
+            Which audio/subtitle <strong>languages</strong> a rip keeps by default. Selection is by
+            language because that's what the MakeMKV command-line can do — every track of a kept language
+            comes along (picking individual tracks within a language is a MakeMKV-GUI-only feature). These
+            seed the per-title language checkboxes on the Review screen. Video is always kept.
+        </p>
+        <div class="mb-3">
+            <label class="form-label">Preferred audio languages</label>
+            <input class="form-control" @bind="_edit.Tracks.PreferredAudioLanguages" placeholder="eng" />
+            <div class="form-text">ISO 639-2 codes, comma-separated (e.g. <code>eng, jpn</code>). Blank keeps every language.</div>
+        </div>
+        <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="trkUnknown" @bind="_edit.Tracks.KeepUnknownLanguageAudio" />
+            <label class="form-check-label" for="trkUnknown">Keep audio with no language tag</label>
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Subtitles</label>
+            <select class="form-select" @bind="_edit.Tracks.SubtitleMode">
+                <option value="@SubtitleMode.None">None</option>
+                <option value="@SubtitleMode.Preferred">Preferred languages</option>
+                <option value="@SubtitleMode.All">All</option>
+            </select>
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Preferred subtitle languages</label>
+            <input class="form-control" @bind="_edit.Tracks.PreferredSubtitleLanguages" placeholder="eng" />
+            <div class="form-text">Used by the <em>Preferred languages</em> mode. Blank keeps every language.</div>
+        </div>
+
         <h5 class="mt-3">Naming (Plex / Jellyfin)</h5>
         <p class="form-text mt-0">
             Sonarr/Radarr-style format tokens. Available: <code>{Movie Title}</code>,

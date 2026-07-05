@@ -52,4 +52,22 @@ public sealed record ScanTitle(
     bool SuggestedKeep,
     string SourceFile,
     int? Season = null,
-    int? Episode = null);
+    int? Episode = null,
+    IReadOnlyList<ScanTrack>? Tracks = null);
+
+/// <summary>
+/// One stream of a title for the Review grid's track checkboxes: the parsed MakeMKV attributes
+/// flattened to display fields, plus TheDiscDB's catalogued track name when the disc matched
+/// (e.g. "Commentary by Denis Villeneuve" — the disc itself rarely labels commentaries).
+/// </summary>
+public sealed record ScanTrack(
+    int Index,
+    TrackType Type,
+    string Display,
+    string Lang,
+    string LangDisplay,
+    bool IsCommentary,
+    bool IsDescriptive,
+    bool IsCore,
+    bool IsForced,
+    string? DiscDbName = null);

@@ -150,7 +150,7 @@ public class ScanServiceTests
         public Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(true);
         public Task<MakeMkvScanResult> ScanDiscAsync(int driveIndex, int minLengthSec, CancellationToken ct = default) =>
             Task.FromResult(result);
-        public IAsyncEnumerable<RipProgress> RipTitleAsync(int driveIndex, int titleIndex, string outDir, int minLengthSec, CancellationToken ct = default) =>
+        public IAsyncEnumerable<RipProgress> RipTitleAsync(int driveIndex, int titleIndex, string outDir, int minLengthSec, string? selectionRule = null, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }
 

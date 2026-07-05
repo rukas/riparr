@@ -17,6 +17,7 @@ public sealed class NullMakeMkvClient : IMakeMkvClient
         Task.FromException<MakeMkvScanResult>(new InvalidOperationException(Unavailable));
 
     public IAsyncEnumerable<RipProgress> RipTitleAsync(
-        int driveIndex, int titleIndex, string outDir, int minLengthSec, CancellationToken ct = default) =>
+        int driveIndex, int titleIndex, string outDir, int minLengthSec,
+        string? selectionRule = null, CancellationToken ct = default) =>
         throw new InvalidOperationException(Unavailable);
 }

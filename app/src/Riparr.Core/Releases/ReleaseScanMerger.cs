@@ -152,6 +152,7 @@ public static class ReleaseScanMerger
                 RipStatus = old?.RipStatus ?? RipJobStatus.Queued,
                 Error = old?.Error,
                 OutputPath = old?.OutputPath,
+                TrackSummary = old?.TrackSummary,
             };
         }).ToList();
     }

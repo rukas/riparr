@@ -111,6 +111,10 @@ else
                                                 }
                                                 <span class="badge bg-@StatusColor(t.RipStatus)">@t.RipStatus</span>
                                                 @if (!string.IsNullOrEmpty(t.Error)) { <span class="text-danger">— @t.Error</span> }
+                                                @if (!string.IsNullOrEmpty(t.TrackSummary))
+                                                {
+                                                    <div class="text-muted" style="font-size: .8em;">@t.TrackSummary</div>
+                                                }
                                             </li>
                                         }
                                     </ul>

@@ -79,9 +79,62 @@ public static partial class MakeMkvRobotParser
             // TINFO:idx,33,0,"SegmentMap"
             var segmentMap = TitleSegmentMap().Match(line);
             if (segmentMap.Success) discInfo.Titles[int.Parse(segmentMap.Groups[1].Value)].SegmentMap = segmentMap.Groups[2].Value;
+
+            // SINFO:titleIdx,streamIdx,attrCode,msgCode,"value" — per-stream (track) attributes.
+            var sinfo = SinfoLine().Match(line);
+            if (sinfo.Success)
+            {
+                ApplyStreamAttribute(
+                    discInfo,
+                    titleIndex: int.Parse(sinfo.Groups[1].Value),
+                    streamIndex: int.Parse(sinfo.Groups[2].Value),
+                    code: int.Parse(sinfo.Groups[3].Value),
+                    value: sinfo.Groups[4].Value);
+            }
         }
 
         return discInfo;
+    }
+
+    // Attribute codes are AP_ItemAttributeId (apdefs.h): 1=Type, 2=Name, 3=LangCode, 4=LangName,
+    // 6=CodecShort, 7=CodecLong, 14=AudioChannelsCount, 19=VideoSize, 22=StreamFlags (AP_AVStreamFlag
+    // bitmask: commentary/core/forced…), 30=TreeInfo (the GUI tree caption), 40=ChannelLayoutName.
+    private static void ApplyStreamAttribute(DiscInfo discInfo, int titleIndex, int streamIndex, int code, string value)
+    {
+        // Defensive: SINFO normally follows its title's TINFO block, but grow the list if not.
+        while (discInfo.Titles.Count <= titleIndex)
+        {
+            discInfo.Titles.Add(new LocalTitle { Index = discInfo.Titles.Count });
+        }
+        var tracks = discInfo.Titles[titleIndex].Tracks;
+        while (tracks.Count <= streamIndex)
+        {
+            tracks.Add(new LocalTrack { Index = tracks.Count });
+        }
+        var track = tracks[streamIndex];
+
+        switch (code)
+        {
+            case 1:
+                track.Type = value switch
+                {
+                    "Video" => TrackType.Video,
+                    "Audio" => TrackType.Audio,
+                    "Subtitles" => TrackType.Subtitles,
+                    _ => TrackType.Unknown,
+                };
+                break;
+            case 2: track.Name = value; break;
+            case 3: track.LangCode = value; break;
+            case 4: track.LangName = value; break;
+            case 6: track.CodecShort = value; break;
+            case 7: track.CodecLong = value; break;
+            case 14: if (int.TryParse(value, out var ch)) track.Channels = ch; break;
+            case 19: track.VideoSize = value; break;
+            case 22: if (int.TryParse(value, out var flags)) track.StreamFlags = flags; break;
+            case 30: track.TreeInfo = value; break;
+            case 40: track.ChannelLayout = value; break;
+        }
     }
 
     [GeneratedRegex(@"^MSG:(\d+),\d+,\d+,""([^""]*)""")]
@@ -116,4 +169,7 @@ public static partial class MakeMkvRobotParser
 
     [GeneratedRegex(@"^TINFO:(\d+),33,0,""(.+)""")]
     private static partial Regex TitleSegmentMap();
+
+    [GeneratedRegex(@"^SINFO:(\d+),(\d+),(\d+),\d+,""(.*)""")]
+    private static partial Regex SinfoLine();
 }

@@ -27,4 +27,8 @@ public sealed class LocalTitle
 
     /// <summary>Source description, e.g. "Movie - 20 chapters, 34.6 GB" (TINFO code 30).</summary>
     public string SourceDescription { get; set; } = "";
+
+    /// <summary>The title's streams (video/audio/subtitle tracks) parsed from SINFO lines, in
+    /// MakeMKV's stream order. Empty for scans captured before track parsing existed.</summary>
+    public List<LocalTrack> Tracks { get; set; } = [];
 }

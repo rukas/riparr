@@ -17,7 +17,21 @@ public static class MockFixtureBuilder
             Name: discInfo.Name,
             Type: discInfo.Type,
             Titles: discInfo.Titles
-                .Select(t => new MockTitleFixture(t.Index, t.Duration, t.DisplaySize, t.Size, t.SourceFile, t.Chapters, t.SegmentMap))
+                .Select(t => new MockTitleFixture(
+                    t.Index, t.Duration, t.DisplaySize, t.Size, t.SourceFile, t.Chapters, t.SegmentMap,
+                    Tracks: t.Tracks.Count == 0 ? null : t.Tracks.Select(tr => new MockTrackFixture(
+                        tr.Index,
+                        tr.Type.ToString(),
+                        Name: NullIfEmpty(tr.Name),
+                        LangCode: NullIfEmpty(tr.LangCode),
+                        LangName: NullIfEmpty(tr.LangName),
+                        CodecShort: NullIfEmpty(tr.CodecShort),
+                        CodecLong: NullIfEmpty(tr.CodecLong),
+                        Channels: tr.Channels,
+                        ChannelLayout: NullIfEmpty(tr.ChannelLayout),
+                        VideoSize: NullIfEmpty(tr.VideoSize),
+                        Flags: tr.StreamFlags,
+                        TreeInfo: NullIfEmpty(tr.TreeInfo))).ToList()))
                 .ToList(),
             Structure: (structureFiles ?? [])
                 .Select(f => new MockFileFixture(f.Name, f.Size))
@@ -26,6 +40,8 @@ public static class MockFixtureBuilder
 
         return new MockDriveFixture(index, name, description, disc);
     }
+
+    private static string? NullIfEmpty(string value) => string.IsNullOrEmpty(value) ? null : value;
 
     /// <summary>
     /// Stamp the locally-computed content hash onto the DiscDB disc at <paramref name="discIndex"/>,

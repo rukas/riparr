@@ -39,13 +39,31 @@ public sealed class MakeMkvCliClient(IOptionsMonitor<RiparrOptions> options) : I
 
     public async IAsyncEnumerable<RipProgress> RipTitleAsync(
         int driveIndex, int titleIndex, string outDir, int minLengthSec,
-        [EnumeratorCancellation] CancellationToken ct = default)
+        string? selectionRule = null, [EnumeratorCancellation] CancellationToken ct = default)
     {
         var exe = ResolveExecutable();
         if (!ExecutableExists(exe))
             throw new InvalidOperationException($"MakeMKV not found at: {exe}");
 
         Directory.CreateDirectory(outDir);
+
+        // Track selection: makemkvcon reads app_DefaultSelectionString at process start (there's no
+        // per-track CLI flag and --profile is deprecated), so set the exact per-title rule now and
+        // restore the previous value in the finally below — a MakeMKV GUI on the same box keeps its
+        // configured rule. Best-effort: if settings can't be written, the rip proceeds with MakeMKV's
+        // defaults rather than failing.
+        var ruleApplied = false;
+        string? previousRule = null;
+        if (!string.IsNullOrEmpty(selectionRule))
+        {
+            try
+            {
+                previousRule = MakeMkvSelectionSettings.ReadRule();
+                MakeMkvSelectionSettings.WriteRule(selectionRule);
+                ruleApplied = true;
+            }
+            catch { /* best effort */ }
+        }
 
         var psi = new ProcessStartInfo
         {
@@ -85,6 +103,10 @@ public sealed class MakeMkvCliClient(IOptionsMonitor<RiparrOptions> options) : I
         }
         finally
         {
+            if (ruleApplied)
+            {
+                try { MakeMkvSelectionSettings.WriteRule(previousRule); } catch { /* best effort */ }
+            }
             if (!proc.HasExited)
             {
                 try { proc.Kill(entireProcessTree: true); } catch { /* best effort */ }

@@ -15,7 +15,10 @@ public interface IMakeMkvClient
     /// <summary>Scan a disc and return its parsed titles plus the raw robot output.</summary>
     Task<MakeMkvScanResult> ScanDiscAsync(int driveIndex, int minLengthSec, CancellationToken ct = default);
 
-    /// <summary>Rip a single title, streaming progress as it runs.</summary>
+    /// <summary>Rip a single title, streaming progress as it runs. <paramref name="selectionRule"/> is
+    /// an optional MakeMKV selection string that controls which tracks the MKV keeps (null/empty ⇒
+    /// MakeMKV's own defaults, exactly as if no rule were configured).</summary>
     IAsyncEnumerable<RipProgress> RipTitleAsync(
-        int driveIndex, int titleIndex, string outDir, int minLengthSec, CancellationToken ct = default);
+        int driveIndex, int titleIndex, string outDir, int minLengthSec,
+        string? selectionRule = null, CancellationToken ct = default);
 }
