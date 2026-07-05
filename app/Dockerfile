@@ -32,7 +32,7 @@ RUN dotnet publish src/Riparr.Web/Riparr.Web.csproj -c Release -o /app/publish -
 # installs in the final stage. Follows the jlesage/makemkv precedent.
 # ---------------------------------------------------------------------------
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS makemkv
-ARG MAKEMKV_VERSION=1.18.1
+ARG MAKEMKV_VERSION=1.18.4
 WORKDIR /tmp/makemkv
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential pkg-config wget ca-certificates \
