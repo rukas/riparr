@@ -116,6 +116,15 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
         </div>
     </div>
 
+    @if (result.ExistsInLibrary)
+    {
+        <div class="alert alert-warning py-2" role="alert">
+            <strong>⚠ Already in your library.</strong> A folder for this title already exists at
+            <code>@result.LibraryFolderPath</code>. Ripping again will merge new files in alongside the
+            existing ones (colliding filenames get a <code> (2)</code> suffix).
+        </div>
+    }
+
     @if (result.DiscCount > 1 && result.ReleaseDiscs is { Count: > 0 } discs)
     {
         <div class="mb-3" style="max-width: 40rem;">
@@ -233,7 +242,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
     }
 
     <div class="d-flex gap-2">
-        <button class="btn btn-success" @onclick="Session.RipSelectedAsync" disabled="@(KeptCount == 0)">
+        <button class="btn btn-success" @onclick="RipSelectedGuarded" disabled="@(KeptCount == 0)">
             Rip selected (@KeptCount)
         </button>
         <button class="btn btn-secondary" @onclick="Session.ScanAnother">Scan another</button>
@@ -481,6 +490,31 @@ else if (Session.Current == SessionState.Phase.Ripping && Session.CurrentJob is 
     }
 }
 
+@if (_showLibraryConfirm && Session.Result is { ExistsInLibrary: true } confirmResult)
+{
+    <div class="modal fade show d-block" tabindex="-1" role="dialog" style="background: rgba(0,0,0,.5);">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Already in your library</h5>
+                    <button type="button" class="btn-close" aria-label="Close" @onclick="CancelLibraryConfirm"></button>
+                </div>
+                <div class="modal-body">
+                    <p>A folder for this title already exists at <code>@confirmResult.LibraryFolderPath</code>.</p>
+                    <p class="mb-0">
+                        Ripping again will merge the new files in alongside the existing ones — colliding
+                        filenames get a <code>(2)</code> suffix; nothing is overwritten.
+                    </p>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="CancelLibraryConfirm">Cancel</button>
+                    <button class="btn btn-warning" @onclick="ConfirmLibraryRip">Rip anyway</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @if (_showDoneModal)
 {
     <div class="modal fade show d-block" tabindex="-1" role="dialog" style="background: rgba(0,0,0,.5);">
@@ -510,6 +544,27 @@ else if (Session.Current == SessionState.Phase.Ripping && Session.CurrentJob is 
 @code {
     private IReadOnlyList<OpticalDrive> _drives = [];
     private bool _showDoneModal;
+    private bool _showLibraryConfirm;
+
+    // Gate the identified-flow rip: if the resolved release's library folder already exists on disk,
+    // confirm before ripping (a re-rip merges in rather than overwriting). Otherwise rip straight away.
+    private Task RipSelectedGuarded()
+    {
+        if (Session.Result is { ExistsInLibrary: true })
+        {
+            _showLibraryConfirm = true;
+            return Task.CompletedTask;
+        }
+        return Session.RipSelectedAsync();
+    }
+
+    private void CancelLibraryConfirm() => _showLibraryConfirm = false;
+
+    private Task ConfirmLibraryRip()
+    {
+        _showLibraryConfirm = false;
+        return Session.RipSelectedAsync();
+    }
 
     private enum UpcStatus { None, Checking, Exists, NotFound }
     private UpcStatus _upcStatus = UpcStatus.None;
