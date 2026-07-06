@@ -79,6 +79,13 @@ public sealed class ContributionOptions
     /// </summary>
     public string AuthCookie { get; set; } = "";
 
+    /// <summary>
+    /// Shared secret the browser-extension cookie-sync endpoint (<c>POST /api/contribution/cookie</c>)
+    /// requires in the <c>X-Riparr-Token</c> header. Empty disables the endpoint (returns 403), so the
+    /// cookie-push path is opt-in — upgrading Riparr never silently opens a write surface.
+    /// </summary>
+    public string CookieSyncToken { get; set; } = "";
+
     /// <summary>The contribution GraphQL endpoint, derived from <see cref="BaseUrl"/>
     /// (e.g. <c>https://thediscdb.com/graphql/contributions</c>).</summary>
     public string GraphQlUrl => $"{BaseUrl.TrimEnd('/')}/graphql/contributions";
