@@ -47,6 +47,7 @@ public sealed class SettingsService(IOptionsMonitor<RiparrOptions> options, IHos
                 BaseUrl = c.Contribution.BaseUrl,
                 AuthCookie = c.Contribution.AuthCookie,
                 CookieSyncToken = c.Contribution.CookieSyncToken,
+                CookieLastSyncedAt = c.Contribution.CookieLastSyncedAt,
             },
             Naming = new NamingOptions
             {
