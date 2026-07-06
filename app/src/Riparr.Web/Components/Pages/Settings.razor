@@ -73,6 +73,10 @@
             <input class="form-control" @bind="_edit.Output.IdentifyPath" placeholder="Output/_identify" />
             <div class="form-text">Temp space where unidentified discs are ripped for watching/naming. Created automatically; files move to the library via <em>Promote to library</em> on the Contributions page.</div>
         </div>
+        <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="outSkipCover" @bind="_edit.Output.SkipCoverImageCopy" />
+            <label class="form-check-label" for="outSkipCover">Skip copying cover image to rip folder</label>
+        </div>
 
         <h5 class="mt-3">Track selection</h5>
         <p class="form-text mt-0">

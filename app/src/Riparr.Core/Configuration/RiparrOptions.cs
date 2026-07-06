@@ -50,6 +50,9 @@ public sealed class OutputOptions
     /// <summary>Staging root for identify-mode rips (unmatched discs, title-number filenames). Temp
     /// space — auto-created; files leave it via "Promote to library". Docker maps <c>/identify</c>.</summary>
     public string IdentifyPath { get; set; } = "Output/_identify";
+
+    /// <summary>Whether to skip downloading the cover image (front.jpg) into the rip folder.</summary>
+    public bool SkipCoverImageCopy { get; set; }
 }
 
 public sealed class DiscDbOptions
