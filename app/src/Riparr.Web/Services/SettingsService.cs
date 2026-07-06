@@ -42,7 +42,12 @@ public sealed class SettingsService(IOptionsMonitor<RiparrOptions> options, IHos
                 IdentifyPath = c.Output.IdentifyPath,
             },
             DiscDb = new DiscDbOptions { ApiUrl = c.DiscDb.ApiUrl, ImageBaseUrl = c.DiscDb.ImageBaseUrl },
-            Contribution = new ContributionOptions { BaseUrl = c.Contribution.BaseUrl, AuthCookie = c.Contribution.AuthCookie },
+            Contribution = new ContributionOptions
+            {
+                BaseUrl = c.Contribution.BaseUrl,
+                AuthCookie = c.Contribution.AuthCookie,
+                CookieSyncToken = c.Contribution.CookieSyncToken,
+            },
             Naming = new NamingOptions
             {
                 MovieFolderFormat = c.Naming.MovieFolderFormat,
