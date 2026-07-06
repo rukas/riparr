@@ -83,21 +83,29 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
                 did = r.Id;
             }
 
-            // 3. Add each included title. NOTE: addItemToDisc is not idempotent, so a resume after a
-            //    partial item-add can duplicate items — acceptable for a draft the user reviews before
-            //    it's approved, and cheaper than fetching + diffing existing items.
+            // 3. Upload the raw MakeMKV log FIRST so the server parses the disc's titles. The site binds an
+            //    added item to a parsed title by matching SegmentMap + ChapterCount + DisplaySize exactly,
+            //    so items must be added with the server's own parsed values (our parser numbers some SINFO
+            //    fields differently, e.g. the segment map), which we read back in step 4.
+            var upload = await UploadLogsAsync(new ContributionLogTarget(cid!, did!), rawLog, ct);
+            if (!upload.Success) return (new(false, upload.Error, ContributionId: cid, DiscId: did), false);
+
+            // 4. Read the server's parsed titles, keyed by MakeMKV title index (stable — same log). Falls
+            //    back to our own values if the read fails, so a submit still goes through.
+            var serverTitles = await GetDiscLogTitlesAsync(cid!, did!, ct);
+
+            // 5. Add each included title, using the server's match-keys so it binds to the parsed title and
+            //    our Name/Type/Season/Episode land on it. NOTE: addItemToDisc isn't idempotent, so a resume
+            //    after a partial add can duplicate items — acceptable for a draft the user reviews.
             foreach (var item in plan.Items)
             {
+                serverTitles.TryGetValue(item.Index, out var serverTitle);
                 var r = await MutateAsync(
                     "mutation($input: AddItemToDiscInput!){ addItemToDisc(input:$input){ userContributionDiscItem{ encodedId } errors{ code:__typename ... on Error{ message } } } }",
-                    new { input = BuildItemInput(cid!, did!, item) },
+                    new { input = BuildItemInput(cid!, did!, item, serverTitle) },
                     "addItemToDisc", "userContributionDiscItem", ct);
                 if (!r.Ok) return (new(false, r.Error, ContributionId: cid, DiscId: did, CookieExpired: r.CookieExpired), resuming && IsStaleResumeCode(r.Code));
             }
-
-            // 4. Upload the raw MakeMKV log to the anonymous endpoint using the ids we just created.
-            var upload = await UploadLogsAsync(new ContributionLogTarget(cid!, did!), rawLog, ct);
-            if (!upload.Success) return (new(false, upload.Error, ContributionId: cid, DiscId: did), false);
 
             return (new(true, null, cid, did), false);
         }
@@ -128,19 +136,22 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
         status = "PENDING", // HotChocolate enum values are CONSTANT_CASE (UserContributionStatus.Pending)
     };
 
-    private static object BuildItemInput(string cid, string did, ContributionItem item) => new
+    // Build the addItemToDisc payload. The match-key fields (segmentMap, chapterCount, size=displaySize)
+    // and the disc-derived fields (source, duration, segmentCount) come from the server's own parse of the
+    // uploaded log when available — that's what its identify step matches against — while Name/Type/
+    // Season/Episode carry the user's identification. Falls back to our parsed values if the server read
+    // failed. Size is the human display string (e.g. "32.0 GB"), not the raw byte count.
+    private static object BuildItemInput(string cid, string did, ContributionItem item, ServerTitle? server) => new
     {
         contributionId = cid,
         discId = did,
         name = item.Name,
-        source = item.SourceFile,
-        duration = item.Duration,
-        // The site stores Size as the human display string (e.g. "32.0 GB"), the same value it derives
-        // from the uploaded log — not the raw byte count.
-        size = item.DisplaySize,
-        chapterCount = item.Chapters,
-        segmentCount = item.SegmentCount,
-        segmentMap = item.SegmentMap,
+        source = server?.Playlist ?? item.SourceFile,
+        duration = server?.Length ?? item.Duration,
+        size = server?.DisplaySize ?? item.DisplaySize,
+        chapterCount = server?.ChapterCount ?? item.Chapters,
+        segmentCount = server?.VideoSegmentCount ?? item.SegmentCount,
+        segmentMap = server?.SegmentMap ?? item.SegmentMap,
         type = item.Type,
         season = item.Season?.ToString(),
         episode = item.Episode?.ToString(),
@@ -238,6 +249,69 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
         code is "ContributionNotFoundError" or "InvalidIdError" or "InvalidOwnershipError";
 
     private static string Truncate(string s) => s.Length > 400 ? s[..400] + " …" : s;
+
+    /// <summary>The server's parse of an uploaded disc log title — the values its identify step matches an
+    /// added item against (SegmentMap + ChapterCount + DisplaySize), plus the disc-derived fields.</summary>
+    private sealed record ServerTitle(int Index, int ChapterCount, string? Length, string? DisplaySize, string? Playlist, string? SegmentMap, int VideoSegmentCount);
+
+    /// <summary>
+    /// Read the server's parsed titles for a disc (after its log was uploaded), keyed by MakeMKV title
+    /// index. Best-effort: returns an empty map on any failure so the caller falls back to our own values.
+    /// </summary>
+    private async Task<Dictionary<int, ServerTitle>> GetDiscLogTitlesAsync(string contributionId, string discId, CancellationToken ct)
+    {
+        var result = new Dictionary<int, ServerTitle>();
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, Config.GraphQlUrl)
+            {
+                Content = JsonContent.Create(new
+                {
+                    query = "mutation($input: DiscLogsInput!){ discLogs(input:$input){ discLogs{ info{ titles{ index chapterCount length displaySize playlist segmentMap segments{ type } } } } errors{ code:__typename ... on Error{ message } } } }",
+                    variables = new { input = new { contributionId, discId } },
+                }),
+            };
+            req.Headers.Add("Cookie", $".AspNetCore.Identity.Application={Config.AuthCookie}");
+
+            using var resp = await http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode) return result;
+
+            var body = await resp.Content.ReadAsStringAsync(ct);
+            using var doc = JsonDocument.Parse(body);
+            if (!doc.RootElement.TryGetProperty("data", out var data)
+                || !data.TryGetProperty("discLogs", out var payload) || payload.ValueKind != JsonValueKind.Object
+                || !payload.TryGetProperty("discLogs", out var logs) || logs.ValueKind != JsonValueKind.Object
+                || !logs.TryGetProperty("info", out var info) || info.ValueKind != JsonValueKind.Object
+                || !info.TryGetProperty("titles", out var titles) || titles.ValueKind != JsonValueKind.Array)
+                return result;
+
+            foreach (var t in titles.EnumerateArray())
+            {
+                var index = t.TryGetProperty("index", out var i) && i.TryGetInt32(out var iv) ? iv : -1;
+                if (index < 0) continue;
+                var videoSegments = 0;
+                if (t.TryGetProperty("segments", out var segs) && segs.ValueKind == JsonValueKind.Array)
+                    videoSegments = segs.EnumerateArray().Count(s =>
+                        s.TryGetProperty("type", out var ty) && string.Equals(ty.GetString(), "Video", StringComparison.OrdinalIgnoreCase));
+
+                result[index] = new ServerTitle(
+                    Index: index,
+                    ChapterCount: t.TryGetProperty("chapterCount", out var cc) && cc.TryGetInt32(out var ccv) ? ccv : 0,
+                    Length: Str(t, "length"),
+                    DisplaySize: Str(t, "displaySize"),
+                    Playlist: Str(t, "playlist"),
+                    SegmentMap: Str(t, "segmentMap"),
+                    VideoSegmentCount: videoSegments);
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            // Best-effort — fall back to our own parsed values.
+        }
+        return result;
+
+        static string? Str(JsonElement e, string name) => e.TryGetProperty(name, out var v) ? v.GetString() : null;
+    }
 
     // ---- Anonymous disc-log endpoints (unchanged) -------------------------------------------------
 
