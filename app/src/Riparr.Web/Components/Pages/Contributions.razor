@@ -284,11 +284,6 @@ else
                             @if (disc.ContributeSubmitted)
                             {
                                 <span class="text-success small align-self-center">Submitted to TheDiscDB ✓</span>
-                                <button class="btn btn-sm btn-outline-danger"
-                                        @onclick="() => ResetDiscSubmissionAsync(release, disc.ContentHash)"
-                                        title="Clear the submitted flag and stored TheDiscDB contribution ids so this disc can be submitted again.">
-                                    Reset submission
-                                </button>
                             }
                             else if (!DiscTitlesNamed(disc))
                             {
@@ -309,13 +304,21 @@ else
                     @if (Session.CanSubmitAutomatically && ReleaseReadyDiscs(release) is { Count: > 0 } readyDiscs)
                     {
                         var unsubmitted = readyDiscs.Count(d => !d.ContributeSubmitted);
-                        <div class="mb-2">
+                        <div class="d-flex gap-2 align-items-center mb-2">
                             <button class="btn btn-sm btn-success" @onclick="() => SubmitReleaseAsync(release)">
                                 Submit release to TheDiscDB (@readyDiscs.Count disc@(readyDiscs.Count == 1 ? "" : "s"))
                             </button>
                             @if (unsubmitted == 0)
                             {
-                                <span class="text-success small ms-2 align-self-center">All discs submitted ✓</span>
+                                <span class="text-success small align-self-center">All discs submitted ✓</span>
+                            }
+                            @if (release.Discs.Any(d => d.ContributeSubmitted))
+                            {
+                                <button class="btn btn-sm btn-outline-danger"
+                                        @onclick="() => ResetReleaseSubmissionAsync(release)"
+                                        title="Clear the submitted flag and stored TheDiscDB contribution ids on all discs so the release can be submitted again.">
+                                    Reset submission
+                                </button>
                             }
                         </div>
                     }
@@ -558,6 +561,26 @@ else
             await ReleaseStore.UpdateAsync(release.Id, fresh =>
             {
                 if (fresh.FindDisc(discContentHash) is { } d)
+                {
+                    d.ContributeSubmitted = false;
+                    d.ContributionId = null;
+                    d.ContributionDiscId = null;
+                }
+            });
+            await ReloadAsync();
+        }
+        catch (Exception ex) { _error = $"Reset failed: {ex.Message}"; }
+    }
+
+    // Clear submission state for all discs in a release at once — one reset per release.
+    private async Task ResetReleaseSubmissionAsync(Release release)
+    {
+        _error = null;
+        try
+        {
+            await ReleaseStore.UpdateAsync(release.Id, fresh =>
+            {
+                foreach (var d in fresh.Discs)
                 {
                     d.ContributeSubmitted = false;
                     d.ContributionId = null;
