@@ -177,6 +177,17 @@
                 <code>data/riparr-settings.json</code>.
             </div>
         </div>
+        <div class="mb-3">
+            <label class="form-label">Cookie-sync token (browser extension)</label>
+            <input class="form-control" @bind="_edit.Contribution.CookieSyncToken"
+                   placeholder="A shared secret you also paste into the extension" />
+            <div class="form-text">
+                Optional. Skips the manual copy-paste above: install the companion browser extension, set this
+                same token and your Riparr URL in it, and it pushes a fresh cookie to
+                <code>@_endpointPath</code> whenever TheDiscDB renews your session. Leave blank to keep the
+                endpoint disabled (it returns 403 without a matching token). Pick any hard-to-guess string.
+            </div>
+        </div>
 
         <div class="d-flex gap-2 align-items-center">
             <button class="btn btn-primary" type="submit">Save</button>
@@ -191,6 +202,8 @@
 @code {
     private RiparrOptions? _edit;
     private bool _saved;
+
+    private const string _endpointPath = "/api/contribution/cookie";
 
     private string _theme = "auto";
     private static readonly (string Value, string Label, string Icon)[] _themes =
