@@ -161,7 +161,7 @@ public sealed class RipJobWorker(
 
     private async Task TryDownloadCoverAsync(RipJob job, CancellationToken ct)
     {
-        if (string.IsNullOrEmpty(job.CoverUrl)) return;
+        if (string.IsNullOrEmpty(job.CoverUrl) || options.CurrentValue.Output.SkipCoverImageCopy) return;
         var path = Path.Combine(job.OutputDirectory, "front.jpg");
         if (File.Exists(path)) return;
 
