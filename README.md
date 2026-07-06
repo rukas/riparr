@@ -89,4 +89,8 @@ The UI is served on port `8080`. Configuration is via `Riparr__*` environment va
 
 ## License
 
-Provided as-is for personal use. Ensure you have the legal right to rip any media you own.
+This project is licensed under the GNU General Public License v3.0 (GPLv3). See the [LICENSE](LICENSE) file for details.
+
+### Disclaimer
+
+Riparr is intended to be used only for creating legal backups of optical media you physically own, where permitted by local laws. The developers of Riparr do not condone piracy or copyright infringement. You are solely responsible for ensuring your use of this software complies with the laws in your country.
