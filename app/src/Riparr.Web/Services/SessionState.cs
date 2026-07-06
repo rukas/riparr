@@ -578,6 +578,12 @@ public sealed class SessionState : IDisposable
     /// <summary>Number of discs a "submit the whole release" run would send.</summary>
     public int ContributionReleaseDiscCount => ReleaseDiscsToSubmit.Count;
 
+    /// <summary>Build a contribution plan for every disc in the release (for auto-submit's all-disc view).</summary>
+    public IReadOnlyList<ContributionPlan> ContributionAllDiscPlans =>
+        CurrentRelease is { } rel
+            ? ReleaseDiscsToSubmit.Select(d => ContributionPlanBuilder.BuildFromRelease(rel, d, _options.CurrentValue.Contribution.BaseUrl)).ToList()
+            : [];
+
     /// <summary>
     /// Submit the entire release in one go: create a <em>single</em> contribution and add every disc (each
     /// with its titles + log) to it — TheDiscDB models a release as one contribution with many discs.
