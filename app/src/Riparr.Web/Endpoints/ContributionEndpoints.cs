@@ -53,6 +53,7 @@ public static class ContributionEndpoints
 
         var edited = settings.CurrentCopy();
         edited.Contribution.AuthCookie = payload.Cookie.Trim();
+        edited.Contribution.CookieLastSyncedAt = DateTimeOffset.UtcNow;
         await settings.SaveAsync(edited, ct);
 
         return Results.Ok();

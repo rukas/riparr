@@ -89,6 +89,9 @@ public sealed class ContributionOptions
     /// <summary>The contribution GraphQL endpoint, derived from <see cref="BaseUrl"/>
     /// (e.g. <c>https://thediscdb.com/graphql/contributions</c>).</summary>
     public string GraphQlUrl => $"{BaseUrl.TrimEnd('/')}/graphql/contributions";
+
+    /// <summary>When the browser extension successfully pushed a session cookie last.</summary>
+    public DateTimeOffset? CookieLastSyncedAt { get; set; }
 }
 
 /// <summary>Which subtitle languages are kept by default.</summary>
