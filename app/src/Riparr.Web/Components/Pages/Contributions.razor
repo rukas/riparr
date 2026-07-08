@@ -49,11 +49,66 @@ else if (_releases.Count == 0)
 }
 else
 {
-    @foreach (var release in _releases)
+    var inProgress = _releases.Where(r => !IsCompleted(r)).OrderByDescending(r => r.UpdatedAt).ToList();
+    var completed = _releases.Where(IsCompleted).OrderByDescending(r => r.PromotedAt ?? r.UpdatedAt).ToList();
+
+    <h2 class="h5 mt-4 d-flex align-items-center gap-2">
+        In progress <span class="badge bg-secondary rounded-pill">@inProgress.Count</span>
+    </h2>
+    <p class="text-muted small">Candidates still being named, submitted, or promoted.</p>
+    @if (inProgress.Count == 0)
     {
-        var isOpen = _openId == release.Id;
-        var status = ContribStatus(release);
-        <div class="card mb-3" @key="release.Id">
+        <p class="text-muted small">Nothing in progress — every candidate has been submitted or promoted.</p>
+    }
+    else
+    {
+        @foreach (var release in inProgress)
+        {
+            @ReleaseCard(release)
+        }
+    }
+
+    <h2 class="h5 mt-5 d-flex align-items-center gap-2">
+        Completed <span class="badge bg-secondary rounded-pill">@completed.Count</span>
+    </h2>
+    <p class="text-muted small">Contributions submitted to TheDiscDB or promoted into your library.</p>
+    @if (completed.Count == 0)
+    {
+        <p class="text-muted small">Nothing completed yet.</p>
+    }
+    else
+    {
+        @foreach (var release in completed)
+        {
+            @ReleaseCard(release)
+        }
+    }
+}
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger mt-2">@_error</div>
+}
+}
+
+@code {
+    private List<Release>? _releases;
+    private Guid? _openId;
+    private string? _error;
+
+    // A candidate is "completed" once there's nothing left to do with it here: its ripped files have
+    // been promoted into the library, or every disc has been submitted to TheDiscDB. Everything else
+    // (needs naming, named-but-not-yet-submitted/promoted) is still in progress.
+    private static bool IsCompleted(Release r) => r.PromotedAt is not null || r.AllSubmitted;
+
+    // The release card, shared by the In progress / Completed sections. Defined as a template so both
+    // section headers always render (even when a section is empty) without duplicating the markup.
+    private RenderFragment<Release> ReleaseCard => release =>
+        @<div class="card mb-3" @key="release.Id">
+            @{
+                var isOpen = _openId == release.Id;
+                var status = ContribStatus(release);
+            }
             <div class="card-header d-flex align-items-center gap-2">
                 <span class="fw-semibold">@release.DisplayName</span>
                 <span class="badge bg-@status.Color ms-1">@status.Text</span>
@@ -353,20 +408,7 @@ else
                     }
                 </div>
             }
-        </div>
-    }
-}
-
-@if (_error is not null)
-{
-    <div class="alert alert-danger mt-2">@_error</div>
-}
-}
-
-@code {
-    private List<Release>? _releases;
-    private Guid? _openId;
-    private string? _error;
+        </div>;
 
     protected override async Task OnInitializedAsync()
     {
