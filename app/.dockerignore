@@ -3,7 +3,6 @@
 **/obj/
 **/.vs/
 tests/
-src/Riparr.Cli/
 PLAN.md
 PROGRESS.md
 unraid/
