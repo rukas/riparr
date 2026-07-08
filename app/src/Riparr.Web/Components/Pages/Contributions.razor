@@ -53,7 +53,7 @@ else
     {
         var isOpen = _openId == release.Id;
         var status = ContribStatus(release);
-        <div class="card mb-3">
+        <div class="card mb-3" @key="release.Id">
             <div class="card-header d-flex align-items-center gap-2">
                 <span class="fw-semibold">@release.DisplayName</span>
                 <span class="badge bg-@status.Color ms-1">@status.Text</span>
@@ -161,7 +161,7 @@ else
 
                     @foreach (var disc in release.Discs.OrderBy(d => d.DiscNumber))
                     {
-                        <div class="d-flex align-items-center gap-2 mt-3 mb-1" style="max-width: 48rem;">
+                        <div class="d-flex align-items-center gap-2 mt-3 mb-1" style="max-width: 48rem;" @key="disc.ContentHash">
                             <h6 class="mb-0 text-nowrap">Disc @disc.DiscNumber —</h6>
                             <input class="form-control form-control-sm" style="max-width: 20rem;"
                                    @bind="disc.DiscName" placeholder="Disc name…" />
@@ -205,7 +205,7 @@ else
                             <tbody>
                                 @foreach (var title in disc.Titles.OrderBy(t => t.Index))
                                 {
-                                    <tr class="@(!title.Included ? "text-muted" : string.IsNullOrWhiteSpace(title.DiscDbName) ? "table-warning-subtle" : "")">
+                                    <tr @key="title.Index" class="@(!title.Included ? "text-muted" : string.IsNullOrWhiteSpace(title.DiscDbName) ? "table-warning-subtle" : "")">
                                         <td>@title.Index</td>
                                         <td class="text-muted small">
                                             @if (title.OutputPath is { } path)
