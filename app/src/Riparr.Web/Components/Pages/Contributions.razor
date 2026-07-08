@@ -9,7 +9,9 @@
 @using Riparr.Core.Promotion
 @using Riparr.Core.Releases
 @using Riparr.Infrastructure.Promotion
+@using Riparr.Infrastructure.Services
 @using Riparr.Web.Services
+@inject ContributionImportChecker ImportChecker
 @inject IReleaseStore ReleaseStore
 @inject SessionState Session
 @inject NavigationManager Nav
@@ -237,7 +239,7 @@ else
                             {
                                 <span class="text-warning" title="Unusual slug — convention is format-sXXdYY for TV (bd-s01d01), or bd / 4k / dvd for movies">⚠</span>
                             }
-                            @if (disc.ContributeSubmitted) { <span class="badge bg-success">Submitted</span> }
+                            @if (DiscBadge(disc) is { } b) { <span class="badge bg-@b.Color">@b.Text</span> }
                         </div>
 
                         <table class="table table-sm align-middle mb-2">
@@ -338,7 +340,9 @@ else
                             <button class="btn btn-sm btn-primary" @onclick="() => SaveReleaseAsync(release)">Save</button>
                             @if (disc.ContributeSubmitted)
                             {
-                                <span class="text-success small align-self-center">Submitted to TheDiscDB ✓</span>
+                                <span class="text-success small align-self-center">
+                                    @(disc.ContributionImported ? "Imported into TheDiscDB ✓" : "Submitted to TheDiscDB ✓")
+                                </span>
                             }
                             else if (!DiscTitlesNamed(disc))
                             {
@@ -414,6 +418,22 @@ else
     {
         Session.Changed += OnSessionChanged;
         await ReloadAsync();
+        // Best-effort background poll: if TheDiscDB has imported (or otherwise re-reviewed) any
+        // submitted contribution since the last check, refresh so the badges flip.
+        _ = RefreshImportStatusesAsync();
+    }
+
+    private async Task RefreshImportStatusesAsync()
+    {
+        try
+        {
+            if (await ImportChecker.RefreshAsync())
+                await InvokeAsync(async () => { await ReloadAsync(); StateHasChanged(); });
+        }
+        catch
+        {
+            // Status tracking is cosmetic — never let a failed poll break the page.
+        }
     }
 
     // Contribution candidates are the unidentified (not-in-TheDiscDB) releases. Legacy bare-format
@@ -607,6 +627,7 @@ else
                     d.ContributeSubmitted = false;
                     d.ContributionId = null;
                     d.ContributionDiscId = null;
+                    d.ContributionStatus = null;
                 }
             });
             await ReloadAsync();
@@ -627,6 +648,7 @@ else
                     d.ContributeSubmitted = false;
                     d.ContributionId = null;
                     d.ContributionDiscId = null;
+                    d.ContributionStatus = null;
                 }
             });
             await ReloadAsync();
@@ -653,9 +675,21 @@ else
     });
 
     private static (string Text, string Color) ContribStatus(Release r) =>
-        r.AllSubmitted ? ("Submitted", "success")
+        r.AllImported ? ("Imported", "primary")
+        : r.AllSubmitted ? ("Submitted", "success")
         : r.AllTitlesNamed ? ("Ready to submit", "primary")
         : ("Needs naming", "secondary");
+
+    // Per-disc contribution badge: reflects the last-known TheDiscDB review status once submitted.
+    private static (string Text, string Color)? DiscBadge(ReleaseDisc d) =>
+        !d.ContributeSubmitted ? null
+        : d.ContributionStatus switch
+        {
+            "IMPORTED" => ("Imported", "primary"),
+            "REJECTED" => ("Rejected", "danger"),
+            "CHANGES_REQUESTED" => ("Changes requested", "warning text-dark"),
+            _ => ("Submitted", "success"),
+        };
 
     private static int? ParseNullableInt(string? value) => int.TryParse(value, out var n) ? n : null;
 
