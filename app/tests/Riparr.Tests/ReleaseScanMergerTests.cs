@@ -66,6 +66,27 @@ public class ReleaseScanMergerTests
     }
 
     [Fact]
+    public void IdentifiedReScanKeepsAlreadyRippedTitleIncluded()
+    {
+        // A disc scanned + ripped: the title was included and produced a rip on disk.
+        var release = new Release();
+        ReleaseScanMerger.Merge(release, Scan("H1", identified: true, titles: Title(0, suggestedKeep: true)));
+        var ripped = release.Discs[0].Titles[0];
+        ripped.Included = true;
+        ripped.RipStatus = RipJobStatus.Completed;
+        ripped.OutputPath = @"C:\rips\title00.mkv";
+
+        // A fresh identified re-scan whose DiscDB mapping no longer suggests keeping this title must not
+        // "un-include" it — otherwise a fully-ripped disc reads back as not-ripped (files still on disk).
+        ReleaseScanMerger.Merge(release, Scan("H1", identified: true, titles: Title(0, suggestedKeep: false)));
+
+        var after = release.Discs[0].Titles[0];
+        Assert.True(after.Included);
+        Assert.Equal(RipJobStatus.Completed, after.RipStatus);
+        Assert.Equal(@"C:\rips\title00.mkv", after.OutputPath);
+    }
+
+    [Fact]
     public void IdentifiedScanCarriesTmdbIdOntoRelease()
     {
         var release = new Release();

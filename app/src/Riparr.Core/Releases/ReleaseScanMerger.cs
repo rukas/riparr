@@ -103,7 +103,10 @@ public static class ReleaseScanMerger
     // (Re)build a disc's structure + titles from the scan. Rip-outcome fields (RipStatus/Error/OutputPath)
     // are always preserved. For an unidentified re-scan the user's saved contribution fields (name/type/
     // season/episode/included/output filename) also win over the fresh scan defaults, so a re-scan can't
-    // wipe naming the user did on /contributions. For an identified scan DiscDB is authoritative for those.
+    // wipe naming the user did on /contributions. For an identified scan DiscDB is authoritative for those —
+    // EXCEPT for a title that already produced a rip on disk: its prior inclusion/naming is kept too, so a
+    // re-scan of an already-ripped disc can't "un-include" its titles and make a fully-ripped disc read
+    // back as not-ripped (DeriveDiscState only counts included titles).
     private static void PopulateDisc(ReleaseDisc disc, ScanResult scan, int discNumber, bool existing)
     {
         var info = scan.DiscInfo;
@@ -135,7 +138,9 @@ public static class ReleaseScanMerger
         {
             prior.TryGetValue(st.LocalIndex, out var old);
             local.TryGetValue(st.LocalIndex, out var lt);
-            var keepPrior = old is not null && !scan.Identified;
+            var oldRipped = old is not null
+                && (old.RipStatus == RipJobStatus.Completed || !string.IsNullOrEmpty(old.OutputPath));
+            var keepPrior = old is not null && (!scan.Identified || oldRipped);
             return new ReleaseTitle
             {
                 Index = st.LocalIndex,

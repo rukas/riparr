@@ -29,6 +29,17 @@ public sealed class ScanService(
         // 2. MakeMKV scan -> parsed titles.
         var scan = await makeMkv.ScanDiscAsync(driveIndex, options.CurrentValue.MakeMkv.MinLengthSeconds, ct);
         var discInfo = scan.DiscInfo;
+
+        // No titles means the disc was never really read — e.g. the tray was opened mid-scan, or the disc
+        // is blank/unreadable. Fail loudly so the UI shows a scan error instead of dropping into an empty
+        // Review screen and persisting a phantom release with no details. Surface any MakeMKV messages.
+        if (discInfo.Titles.Count == 0)
+        {
+            var detail = discInfo.Errors is { Count: > 0 } errs ? " " + string.Join(" ", errs) : "";
+            throw new InvalidOperationException(
+                "No titles were found on the disc. Make sure a disc is inserted and the tray is closed, then scan again."
+                + detail);
+        }
         // Fall back to a structure-derived pseudo-hash when the on-disc structure couldn't be read (empty
         // hash) but we still parsed titles — so the disc can be located on the Release for rip write-back
         // and a re-scan doesn't append a duplicate disc.
