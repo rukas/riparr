@@ -109,6 +109,7 @@ public sealed class Release
     public int UnnamedTitleCount => IncludedTitles.Count(t => string.IsNullOrWhiteSpace(t.DiscDbName));
     public bool AllTitlesNamed => IncludedTitleCount > 0 && UnnamedTitleCount == 0;
     public bool AllSubmitted => Discs.Count > 0 && Discs.All(d => d.ContributeSubmitted);
+    public bool AllImported => Discs.Count > 0 && Discs.All(d => d.ContributionImported);
 
     /// <summary>The disc matching a re-scan's content hash, or <c>null</c>.</summary>
     public ReleaseDisc? FindDisc(string? contentHash) =>
@@ -215,6 +216,14 @@ public sealed class ReleaseDisc
     /// <summary>TheDiscDB contribution-disc (encoded) id created by the automated submit, once known.
     /// Paired with <see cref="ContributionId"/> to resume item-adds / log-upload after a failure.</summary>
     public string? ContributionDiscId { get; set; }
+
+    /// <summary>Last-known TheDiscDB review status of the contribution (CONSTANT_CASE, e.g. "PENDING",
+    /// "IMPORTED", "REJECTED"), refreshed by polling <c>myContributions</c>; null until first checked.
+    /// Rides in the discs JSON — no schema change.</summary>
+    public string? ContributionStatus { get; set; }
+
+    /// <summary>True once TheDiscDB has imported the contribution into the public catalogue (terminal).</summary>
+    public bool ContributionImported => string.Equals(ContributionStatus, "IMPORTED", StringComparison.Ordinal);
 }
 
 /// <summary>

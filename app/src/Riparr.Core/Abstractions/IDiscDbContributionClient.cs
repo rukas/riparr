@@ -24,6 +24,13 @@ public interface IDiscDbContributionClient
         string? existingDiscId = null,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// Read the review status of every contribution owned by the session user (paged
+    /// <c>myContributions</c> query), keyed by encoded contribution id. Used to detect when a submitted
+    /// contribution has been imported into the public catalogue. Requires the session cookie.
+    /// </summary>
+    Task<ContributionStatusesResult> GetMyContributionStatusesAsync(CancellationToken ct = default);
+
     /// <summary>POST a raw <c>makemkvcon --robot info</c> log to the target disc (text/plain).</summary>
     Task<LogUploadResult> UploadLogsAsync(ContributionLogTarget target, string rawLog, CancellationToken ct = default);
 
@@ -40,6 +47,14 @@ public sealed record LogUploadResult(bool Success, string? Error);
 /// and resume. <see cref="CookieExpired"/> is set when the server rejected the session cookie (302/401)
 /// so the UI can prompt for a fresh one rather than showing a generic error.
 /// </summary>
+/// <summary>Outcome of a contribution-status poll: encoded contribution id → review status
+/// (CONSTANT_CASE, e.g. "PENDING"/"IMPORTED"). <see cref="Statuses"/> is null on failure.</summary>
+public sealed record ContributionStatusesResult(
+    bool Success,
+    string? Error,
+    IReadOnlyDictionary<string, string>? Statuses,
+    bool CookieExpired = false);
+
 public sealed record ContributionSubmitResult(
     bool Success,
     string? Error,

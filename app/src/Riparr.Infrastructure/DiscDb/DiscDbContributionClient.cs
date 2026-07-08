@@ -115,6 +115,74 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
         }
     }
 
+    /// <summary>
+    /// Read the review status of all of the session user's contributions via the paged
+    /// <c>myContributions</c> query. Live-verified contract: <c>myContributions(first:, after:)
+    /// { nodes { encodedId status } pageInfo { hasNextPage endCursor } }</c>, status values
+    /// CONSTANT_CASE ("PENDING" … "IMPORTED").
+    /// </summary>
+    public async Task<ContributionStatusesResult> GetMyContributionStatusesAsync(CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(Config.AuthCookie))
+            return new(false, "No TheDiscDB session cookie configured — paste it in Settings to track import status.", null);
+
+        var statuses = new Dictionary<string, string>(StringComparer.Ordinal);
+        string? after = null;
+        try
+        {
+            do
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Post, Config.GraphQlUrl)
+                {
+                    Content = JsonContent.Create(new
+                    {
+                        query = "query($after: String){ myContributions(first: 50, after: $after){ nodes{ encodedId status } pageInfo{ hasNextPage endCursor } } }",
+                        variables = new { after },
+                    }),
+                };
+                req.Headers.Add("Cookie", $".AspNetCore.Identity.Application={Config.AuthCookie}");
+
+                using var resp = await http.SendAsync(req, ct);
+                if (resp.StatusCode is HttpStatusCode.Found or HttpStatusCode.Redirect or HttpStatusCode.Unauthorized)
+                    return new(false, "TheDiscDB rejected the session cookie — it's missing or expired. Re-paste it in Settings.", null, CookieExpired: true);
+
+                var body = await resp.Content.ReadAsStringAsync(ct);
+                if (!resp.IsSuccessStatusCode)
+                    return new(false, $"myContributions failed (HTTP {(int)resp.StatusCode}): {Truncate(body)}", null);
+
+                using var doc = JsonDocument.Parse(body);
+                var root = doc.RootElement;
+                if (root.TryGetProperty("errors", out var errs) && errs.ValueKind == JsonValueKind.Array && errs.GetArrayLength() > 0)
+                    return new(false, $"myContributions: {FirstMessage(errs)}", null);
+                if (!root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object
+                    || !data.TryGetProperty("myContributions", out var conn) || conn.ValueKind != JsonValueKind.Object)
+                    return new(false, $"myContributions: unexpected response: {Truncate(body)}", null);
+
+                if (conn.TryGetProperty("nodes", out var nodes) && nodes.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var n in nodes.EnumerateArray())
+                    {
+                        if (n.TryGetProperty("encodedId", out var id) && id.GetString() is { Length: > 0 } eid
+                            && n.TryGetProperty("status", out var st) && st.GetString() is { Length: > 0 } status)
+                            statuses[eid] = status;
+                    }
+                }
+
+                after = null;
+                if (conn.TryGetProperty("pageInfo", out var pi) && pi.ValueKind == JsonValueKind.Object
+                    && pi.TryGetProperty("hasNextPage", out var hn) && hn.ValueKind == JsonValueKind.True
+                    && pi.TryGetProperty("endCursor", out var ec) && ec.GetString() is { Length: > 0 } cursor)
+                    after = cursor;
+            } while (after is not null);
+
+            return new(true, null, statuses);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            return new(false, ex.Message, null);
+        }
+    }
+
     // ---- GraphQL payload builders ------------------------------------------------------------------
 
     private static object BuildContributionInput(ContributionPlan plan) => new
