@@ -12,6 +12,7 @@
 @using Riparr.Infrastructure.Services
 @using Riparr.Web.Services
 @inject ContributionImportChecker ImportChecker
+@inject IDiscDbContributionClient Contrib
 @inject IReleaseStore ReleaseStore
 @inject SessionState Session
 @inject NavigationManager Nav
@@ -171,6 +172,27 @@ else
                             <input class="form-control form-control-sm" @bind="release.TmdbId"
                                    placeholder="e.g. 68734" />
                         </div>
+                        @if (!isSeries)
+                        {
+                            <div class="col-12">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="boxset-@release.Id"
+                                           @bind="release.IsBoxset" />
+                                    <label class="form-check-label small" for="boxset-@release.Id"
+                                           title="Multiple different movies in one release. Promote gives each movie its own library folder, named from its Main Movie row (plus the Movie year field). Extras get a Movie dropdown to pick which movie they belong with.">
+                                        Box set — this release contains multiple different movies
+                                    </label>
+                                </div>
+                                @if (!release.IsBoxset && LooksLikeBoxset(release))
+                                {
+                                    <div class="alert alert-warning py-1 px-2 small mt-1 mb-0">
+                                        This looks like a box set: it has @BoxsetMovies.Movies(release).Count differently-named
+                                        Main Movies, which would otherwise all promote into one shared folder. Check the box above
+                                        to give each movie its own library folder.
+                                    </div>
+                                }
+                            </div>
+                        }
                         <div class="col-4">
                             <label class="form-label form-label-sm text-muted mb-1"
                                    title="TheDiscDB release slug (year-format-country). Leave blank to use the suggested default.">
@@ -256,6 +278,13 @@ else
                                         <th style="width:5rem;">Season</th>
                                         <th style="width:5rem;">Episode</th>
                                     }
+                                    @if (release.IsBoxset && !isSeries)
+                                    {
+                                        <th style="width:11rem;"
+                                            title="Which movie of the set this title belongs to. Main Movies define the movies (their Movie year names the folder); extras pick one from the dropdown.">
+                                            Movie
+                                        </th>
+                                    }
                                     <th style="width:5.5rem;"></th>
                                 </tr>
                             </thead>
@@ -317,6 +346,34 @@ else
                                                 <input class="form-control form-control-sm" type="number" value="@title.Episode"
                                                        @onchange="e => title.Episode = ParseNullableInt(e.Value?.ToString())" placeholder="—"
                                                        disabled="@(!title.Included)" />
+                                            </td>
+                                        }
+                                        @if (release.IsBoxset && !isSeries)
+                                        {
+                                            <td>
+                                                @if (title.Type == "MainMovie")
+                                                {
+                                                    <div class="d-flex flex-column gap-1">
+                                                        <input class="form-control form-control-sm" type="number" value="@title.MovieYear"
+                                                               @onchange="e => title.MovieYear = ParseNullableInt(e.Value?.ToString())"
+                                                               placeholder="Movie year" title="This movie's release year — names its library folder, e.g. Daddy's Home (2015). Auto-filled from the TMDB id when one is set."
+                                                               disabled="@(!title.Included)" />
+                                                        <input class="form-control form-control-sm" value="@title.MovieTmdbId"
+                                                               @onchange="e => OnMovieTmdbChangedAsync(title, e.Value?.ToString())"
+                                                               placeholder="TMDB id" title="This movie's TMDB id (or themoviedb.org URL) — each movie of a box set becomes its own TheDiscDB contribution and needs its own id. Filling it auto-populates the year."
+                                                               disabled="@(!title.Included)" />
+                                                    </div>
+                                                }
+                                                else
+                                                {
+                                                    <select class="form-select form-select-sm" @bind="title.MovieName" disabled="@(!title.Included)">
+                                                        <option value="">(set folder)</option>
+                                                        @foreach (var m in BoxsetMovies.Movies(release))
+                                                        {
+                                                            <option value="@m.Name">@m.Name</option>
+                                                        }
+                                                    </select>
+                                                }
                                             </td>
                                         }
                                         <td>
@@ -480,6 +537,7 @@ else
         fresh.Year = edited.Year;
         fresh.Upc = edited.Upc;
         fresh.MediaType = edited.MediaType;
+        fresh.IsBoxset = edited.IsBoxset;
         // TMDB id: blank clears it; an id or themoviedb.org URL is normalized to the bare id (a URL also
         // sets movie/series). Unparseable junk is ignored so we never store a bad externalId.
         if (string.IsNullOrWhiteSpace(edited.TmdbId))
@@ -508,6 +566,9 @@ else
                 freshTitle.Season = editedTitle.Season;
                 freshTitle.Episode = editedTitle.Episode;
                 freshTitle.Included = editedTitle.Included;
+                freshTitle.MovieYear = editedTitle.MovieYear;
+                freshTitle.MovieName = string.IsNullOrWhiteSpace(editedTitle.MovieName) ? null : editedTitle.MovieName;
+                freshTitle.MovieTmdbId = string.IsNullOrWhiteSpace(editedTitle.MovieTmdbId) ? null : editedTitle.MovieTmdbId;
             }
         }
     }
@@ -590,6 +651,36 @@ else
         catch (Exception ex) { _error = $"Could not open release: {ex.Message}"; }
     }
 
+    // The box-set nudge: 2+ differently-named Main Movies would all promote into one folder unless
+    // the user opts into box-set mode.
+    private static bool LooksLikeBoxset(Release release) => BoxsetMovies.Movies(release).Count > 1;
+
+    // A box-set Main Movie's TMDB id changed: normalize (bare id or themoviedb.org URL), then
+    // auto-fill the movie's year from TheDiscDB's TMDB proxy — the year names the movie's library
+    // folder, so pulling it from TMDB beats retyping it. Best-effort: no cookie / bad id just skips.
+    private async Task OnMovieTmdbChangedAsync(ReleaseTitle title, string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            title.MovieTmdbId = null;
+            return;
+        }
+        title.MovieTmdbId = TmdbReference.TryParse(raw, out var id, out _) ? id : raw.Trim();
+
+        if (title.MovieYear is null && title.MovieTmdbId is { } tmdb)
+        {
+            try
+            {
+                var meta = await Contrib.GetExternalMetadataAsync(tmdb);
+                if (meta.Success && meta.Year is int y) title.MovieYear = y;
+            }
+            catch
+            {
+                // Cosmetic auto-fill — never let a lookup failure break the grid.
+            }
+        }
+    }
+
     // A disc is submit-ready when every included title has a name.
     private static bool DiscTitlesNamed(ReleaseDisc disc) =>
         disc.Titles.Any(t => t.Included)
@@ -643,12 +734,14 @@ else
         {
             await ReleaseStore.UpdateAsync(release.Id, fresh =>
             {
+                fresh.BoxsetContributionId = null;
                 foreach (var d in fresh.Discs)
                 {
                     d.ContributeSubmitted = false;
                     d.ContributionId = null;
                     d.ContributionDiscId = null;
                     d.ContributionStatus = null;
+                    foreach (var t in d.Titles) t.MovieContributionId = null;
                 }
             });
             await ReloadAsync();

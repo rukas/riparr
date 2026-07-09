@@ -24,8 +24,17 @@ public sealed class TitleMappingResult
     /// <summary>The matched DiscDB disc index, or <c>null</c> when there was no release at all.</summary>
     public int? MatchedDiscIndex { get; init; }
 
-    /// <summary>The library folder for the release (e.g. <c>Movie (Year)</c>), under which the title paths sit.</summary>
+    /// <summary>The library folder for the release (e.g. <c>Movie (Year)</c>), under which the title paths sit.
+    /// For a box set this is only a display/grouping key — each title path already starts with its own
+    /// per-movie folder, and the rip lands directly under the library root.</summary>
     public required string MediaFolder { get; init; }
+
+    /// <summary>Box set: title paths carry their own <c>Movie (Year)/</c> folder prefix.</summary>
+    public bool IsBoxset { get; init; }
+
+    /// <summary>Non-fatal mapping problems to surface in the Review UI (e.g. a box-set title that
+    /// couldn't be attributed to one of the set's movies).</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
 }
 
 /// <summary>
@@ -78,8 +87,42 @@ public static class TitleMapper
             };
         }
 
-        // Identify main features for edition logic.
-        var hasMultipleEditions = discDbDisc.Titles.Count(t => t.HasItem && t.ItemType == "MainMovie") > 1;
+        // Box set: attribute each title to one of the set's movies so it can land in that movie's
+        // own library folder. Unattributable titles fall back to the boxset-level folder.
+        var isBoxset = releaseData.IsBoxset;
+        var warnings = new List<string>();
+        var attribution = new Dictionary<DiscDbTitle, DiscDbMediaItem?>();
+        if (isBoxset)
+        {
+            foreach (var t in discDbDisc.Titles.Where(t => t.HasItem))
+                attribution[t] = AttributeMediaItem(t, releaseData.MediaItems);
+
+            // An extra that names no movie belongs to the disc's sole feature (a per-movie bonus
+            // disc); on a shared disc with several features it stays at the boxset level.
+            var discMovies = attribution
+                .Where(kv => kv.Key.ItemType == "MainMovie" && kv.Value is not null)
+                .Select(kv => kv.Value!).Distinct().ToList();
+            foreach (var t in attribution.Where(kv => kv.Value is null).Select(kv => kv.Key).ToList())
+            {
+                if (t.ItemType == "MainMovie")
+                {
+                    warnings.Add(
+                        $"Box set: couldn't tell which movie \"{t.Item?.Title ?? t.Description}\" belongs to — " +
+                        "it will be placed in the box set folder instead of a movie folder.");
+                }
+                else if (discMovies.Count == 1)
+                {
+                    attribution[t] = discMovies[0];
+                }
+            }
+        }
+
+        // Identify main features for edition logic. In a box set, editions are per movie: two cuts of
+        // the *same* movie on one disc get edition tags; two different movies don't.
+        bool HasMultipleEditions(DiscDbTitle title) => isBoxset
+            ? discDbDisc.Titles.Count(t =>
+                t.HasItem && t.ItemType == "MainMovie" && attribution.GetValueOrDefault(t) == attribution.GetValueOrDefault(title)) > 1
+            : discDbDisc.Titles.Count(t => t.HasItem && t.ItemType == "MainMovie") > 1;
 
         // DiscDB titles that have content, ordered by index.
         IEnumerable<DiscDbTitle> targetDbTitles = discDbDisc.Titles.Where(t => t.HasItem).OrderBy(t => t.Index);
@@ -115,7 +158,9 @@ public static class TitleMapper
                 continue;
             }
             claimed.Add(match.Title.Index);
-            mappedTitles.Add(NewMappedTitle(releaseData, dbTitle, match, hasMultipleEditions, resolutionEdition, naming));
+            mappedTitles.Add(NewMappedTitle(
+                releaseData, dbTitle, match, HasMultipleEditions(dbTitle), resolutionEdition, naming,
+                isBoxset, attribution.GetValueOrDefault(dbTitle), mediaFolder));
         }
 
         // Pass 2: relaxed tolerance (5s) for orphaned DiscDB titles. Catches re-presses where the
@@ -125,7 +170,9 @@ public static class TitleMapper
             var match = TitleMatcher.FindMatch(dbTitle, discInfo.Titles, claimed, 5);
             if (match is null) continue;
             claimed.Add(match.Title.Index);
-            mappedTitles.Add(NewMappedTitle(releaseData, dbTitle, match, hasMultipleEditions, resolutionEdition, naming));
+            mappedTitles.Add(NewMappedTitle(
+                releaseData, dbTitle, match, HasMultipleEditions(dbTitle), resolutionEdition, naming,
+                isBoxset, attribution.GetValueOrDefault(dbTitle), mediaFolder));
         }
 
         return new TitleMappingResult
@@ -134,7 +181,26 @@ public static class TitleMapper
             Titles = mappedTitles,
             MatchedDiscIndex = discDbDisc.Index,
             MediaFolder = mediaFolder,
+            IsBoxset = isBoxset,
+            Warnings = warnings,
         };
+    }
+
+    // Match a title's catalogued item name to one of the box set's movies. Longest movie title
+    // first, so "Daddy's Home 2" is never swallowed by its "Daddy's Home" prefix; the prefix pass
+    // survives cut parentheticals like "Movie (Extended)".
+    private static DiscDbMediaItem? AttributeMediaItem(DiscDbTitle dbTitle, IReadOnlyList<DiscDbMediaItem> mediaItems)
+    {
+        var name = (dbTitle.Item?.Title ?? dbTitle.Description)?.Trim();
+        if (string.IsNullOrEmpty(name)) return null;
+
+        var candidates = mediaItems
+            .Where(m => !string.IsNullOrWhiteSpace(m.Title))
+            .OrderByDescending(m => m.Title!.Trim().Length)
+            .ToList();
+
+        return candidates.FirstOrDefault(m => name.Equals(m.Title!.Trim(), StringComparison.OrdinalIgnoreCase))
+            ?? candidates.FirstOrDefault(m => name.StartsWith(m.Title!.Trim(), StringComparison.OrdinalIgnoreCase));
     }
 
     // Build one mapped-title entry: resolve the edition tag then the output filename.
@@ -144,7 +210,10 @@ public static class TitleMapper
         TitleMatch match,
         bool hasMultipleEditions,
         string resolutionEdition,
-        NamingOptions naming)
+        NamingOptions naming,
+        bool isBoxset = false,
+        DiscDbMediaItem? attributedMedia = null,
+        string? boxsetFolder = null)
     {
         var localTitle = match.Title;
         var edition = "";
@@ -155,7 +224,7 @@ public static class TitleMapper
             // ("This Is 40 (2012) {edition-Unrated}.mkv"). A bare-titled cut stays untagged (Plex
             // treats it as the default edition) rather than guessing "Theatrical".
             var cut = EditionExtractor.FromTitleName(
-                releaseData.MediaItem?.Title, dbTitle.Item?.Title ?? dbTitle.Description);
+                (attributedMedia ?? releaseData.MediaItem)?.Title, dbTitle.Item?.Title ?? dbTitle.Description);
             if (cut is not null) edition = FileNameSanitizer.SanitizeEdition(cut);
         }
         if (edition.Length == 0 && !string.IsNullOrEmpty(resolutionEdition) && dbTitle.ItemType == "MainMovie")
@@ -164,7 +233,13 @@ public static class TitleMapper
             edition = resolutionEdition;
         }
 
-        var fileName = MediaNamer.GetTitleRelativePath(releaseData, dbTitle, localTitle.Index, edition, naming);
+        var fileName = MediaNamer.GetTitleRelativePath(
+            releaseData, dbTitle, localTitle.Index, edition, naming, attributedMedia);
+        // Box set: carry each title's per-movie folder (or the boxset-level fallback) separately —
+        // the caller decides whether to split (user checkbox), composing "{MovieFolder}/{FileName}".
+        var movieFolder = !isBoxset ? null
+            : attributedMedia is not null ? MediaNamer.GetMovieFolderName(attributedMedia, naming)
+            : boxsetFolder;
 
         return new MappedTitle
         {
@@ -175,6 +250,7 @@ public static class TitleMapper
             SourceFile = localTitle.SourceFile,
             DiscDbTitle = dbTitle,
             MatchTier = match.Description,
+            MovieFolder = movieFolder,
         };
     }
 

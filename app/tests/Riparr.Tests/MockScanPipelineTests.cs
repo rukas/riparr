@@ -38,6 +38,73 @@ public class MockScanPipelineTests
     }
 
     [Fact]
+    public async Task BoxsetFixtureRoutesEachMovieToItsOwnFolder()
+    {
+        var (provider, options) = MockTestHelpers.ProviderFor(BoxsetFixture());
+        var scan = BuildScanService(provider, options);
+
+        var result = await scan.ScanAsync(driveIndex: 0, upc: null);
+
+        Assert.True(result.IsBoxset);
+        // Headline shows the set, not one movie of it; the TMDB id is ambiguous so it's dropped.
+        Assert.Equal("Two Movie Collection", result.MediaTitle);
+        Assert.Null(result.TmdbId);
+        // Each feature carries its own library folder alongside its bare filename.
+        var first = result.Titles.Single(t => t.LocalIndex == 0);
+        var second = result.Titles.Single(t => t.LocalIndex == 1);
+        Assert.Equal("First Film (2001)", first.MovieFolder);
+        Assert.Equal("First Film (2001)", first.ResolvedName);
+        Assert.Equal("Second Film (2003)", second.MovieFolder);
+        Assert.Equal("Second Film (2003)", second.ResolvedName);
+    }
+
+    // One shared disc carrying two different movies (the "Daddy's Home 1 & 2" shape), with the
+    // multiple media items a box-set release resolves to.
+    private static MockFixture BoxsetFixture()
+    {
+        var baseFixture = MockTestHelpers.SampleFixture(matchEnabled: true);
+        var release = baseFixture.DiscDbMatch!;
+        var movie1 = new DiscDbMediaItem { Title = "First Film", Year = 2001, Type = "Movie", Externalids = new DiscDbExternalIds { Tmdb = "1" } };
+        var movie2 = new DiscDbMediaItem { Title = "Second Film", Year = 2003, Type = "Movie", Externalids = new DiscDbExternalIds { Tmdb = "2" } };
+
+        release = new ReleaseResult
+        {
+            Source = ReleaseSource.DiscDb,
+            MediaItem = movie1,
+            MediaItems = [movie1, movie2],
+            Release = new DiscDbRelease
+            {
+                Title = "Two Movie Collection",
+                FullTitle = "Two Movie Collection (2005)",
+                Upc = release.Release!.Upc,
+                Discs =
+                [
+                    new DiscDbDisc
+                    {
+                        Index = 0,
+                        ContentHash = release.Release.Discs[0].ContentHash,
+                        Titles =
+                        [
+                            new DiscDbTitle
+                            {
+                                Index = 0, Duration = "1:30:00", ItemType = "MainMovie", Description = "First Film",
+                                HasItem = true, Item = new DiscDbItem { Title = "First Film", Type = "MainMovie" },
+                            },
+                            new DiscDbTitle
+                            {
+                                Index = 1, Duration = "0:05:00", ItemType = "MainMovie", Description = "Second Film",
+                                HasItem = true, Item = new DiscDbItem { Title = "Second Film", Type = "MainMovie" },
+                            },
+                        ],
+                    },
+                ],
+            },
+        };
+
+        return baseFixture with { DiscDbMatch = release };
+    }
+
+    [Fact]
     public async Task UnmatchedFixtureFallsBackToLabelWithGenericTitles()
     {
         var (provider, options) = MockTestHelpers.ProviderFor(MockTestHelpers.SampleFixture(matchEnabled: false));

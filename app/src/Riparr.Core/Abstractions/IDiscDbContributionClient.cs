@@ -31,6 +31,20 @@ public interface IDiscDbContributionClient
     /// </summary>
     Task<ContributionStatusesResult> GetMyContributionStatusesAsync(CancellationToken ct = default);
 
+    /// <summary>
+    /// Create a boxset draft via the authenticated GraphQL API (<c>createBoxset</c>). The returned
+    /// id is passed as <see cref="ContributionPlan.BoxsetId"/> on each member movie's contribution
+    /// and should be persisted for resume, like the contribution ids.
+    /// </summary>
+    Task<BoxsetCreateResult> CreateBoxsetAsync(BoxsetPlan plan, CancellationToken ct = default);
+
+    /// <summary>
+    /// Look up a title's metadata by external id via TheDiscDB's <c>externalData</c> mutation (its
+    /// own TMDB proxy — no TMDB API key needed). Used to auto-fill a movie's year from its TMDB id.
+    /// </summary>
+    Task<ExternalMetadataResult> GetExternalMetadataAsync(
+        string externalId, string? mediaType = "movie", CancellationToken ct = default);
+
     /// <summary>POST a raw <c>makemkvcon --robot info</c> log to the target disc (text/plain).</summary>
     Task<LogUploadResult> UploadLogsAsync(ContributionLogTarget target, string rawLog, CancellationToken ct = default);
 
@@ -60,4 +74,20 @@ public sealed record ContributionSubmitResult(
     string? Error,
     string? ContributionId = null,
     string? DiscId = null,
+    bool CookieExpired = false);
+
+/// <summary>Outcome of a <c>createBoxset</c> call; <see cref="BoxsetId"/> is the encoded id.</summary>
+public sealed record BoxsetCreateResult(
+    bool Success,
+    string? Error,
+    string? BoxsetId = null,
+    bool CookieExpired = false);
+
+/// <summary>Outcome of an <c>externalData</c> (TMDB proxy) lookup.</summary>
+public sealed record ExternalMetadataResult(
+    bool Success,
+    string? Error,
+    string? Title = null,
+    int? Year = null,
+    string? ImageUrl = null,
     bool CookieExpired = false);

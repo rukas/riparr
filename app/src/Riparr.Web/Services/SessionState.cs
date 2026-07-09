@@ -97,6 +97,35 @@ public sealed class SessionState : IDisposable
     /// structure-detected value — the physical probe can't tell BD from UHD, so let the user correct it.</summary>
     public string DiscFormat { get; set; } = "";
 
+    /// <summary>Track A box set: whether to give each movie its own library folder. Seeded checked
+    /// when the DiscDB match carries multiple movies; the user can uncheck to keep one shared folder.</summary>
+    public bool TreatAsBoxset { get; private set; }
+
+    /// <summary>Toggle box-set folder splitting and re-seed the per-title destination names
+    /// accordingly (any manual name edits on the Review grid are re-derived).</summary>
+    public void SetBoxsetMode(bool split)
+    {
+        TreatAsBoxset = split;
+        if (Result is { } result)
+        {
+            foreach (var t in result.Titles)
+                NameOverride[t.LocalIndex] = SeedName(result, t);
+        }
+        Notify();
+    }
+
+    // The seeded destination for a title: the template name (per-movie folder prefixed when box-set
+    // splitting is on), else an editable local name for Track B.
+    private string SeedName(ScanResult result, ScanTitle t)
+    {
+        var name = t.ResolvedName
+            ?? (result.DiscInfo.Titles.FirstOrDefault(lt => lt.Index == t.LocalIndex)?.Name is { Length: > 0 } ln
+                ? ln : $"Title_{t.LocalIndex:00}");
+        return result.IsBoxset && TreatAsBoxset && t.MovieFolder is { Length: > 0 } folder
+            ? $"{folder}/{name}"
+            : name;
+    }
+
     public RipJob? CurrentJob { get; private set; }
 
     // Contribute-to-TheDiscDB hand-off state (see ContributionPanel). Sourced from the Release.
@@ -216,8 +245,9 @@ public sealed class SessionState : IDisposable
         PartOfSet = CurrentRelease is { Identified: false } r && r.Discs.Count > 1;
         SetFolderName = CurrentRelease?.MediaFolder ?? result.MediaFolder;
         DiscFormat = CurrentDisc?.Format ?? result.DiscFormat ?? "";
-
-        var localNames = result.DiscInfo.Titles.ToDictionary(lt => lt.Index, lt => lt.Name);
+        // Box set nudge: default to per-movie folders when DiscDB says the release holds several
+        // movies; the Review checkbox lets the user opt out.
+        TreatAsBoxset = result.IsBoxset;
 
         foreach (var t in result.Titles)
         {
@@ -226,8 +256,7 @@ public sealed class SessionState : IDisposable
             Keep[t.LocalIndex] = result.Identified ? t.SuggestedKeep : true;
             // Track A seeds the destination from the naming template; Track B seeds an editable name from
             // the local title so the user can rename before ripping.
-            NameOverride[t.LocalIndex] = t.ResolvedName
-                ?? (localNames.GetValueOrDefault(t.LocalIndex) is { Length: > 0 } ln ? ln : $"Title_{t.LocalIndex:00}");
+            NameOverride[t.LocalIndex] = SeedName(result, t);
         }
     }
 
@@ -307,7 +336,8 @@ public sealed class SessionState : IDisposable
             DiscCount: CurrentRelease.DiscCount,
             Identified: CurrentRelease.Identified,
             MediaFolderOverride: mediaFolderOverride,
-            IdentifyMode: identifyMode);
+            IdentifyMode: identifyMode,
+            SplitBoxset: Result.IsBoxset && TreatAsBoxset);
 
         // Compile each title's chosen languages into a MakeMKV selection string (+ a human-readable
         // summary for the job/rips views). Titles without parsed tracks get no rule (rip as-is).
@@ -594,6 +624,11 @@ public sealed class SessionState : IDisposable
     public async Task SubmitReleaseAutomaticallyAsync()
     {
         if (CurrentRelease is null || ContributionBusy) return;
+        if (CurrentRelease.IsBoxset)
+        {
+            await SubmitBoxsetReleaseAutomaticallyAsync();
+            return;
+        }
         var discs = ReleaseDiscsToSubmit;
         if (discs.Count == 0) return;
 
@@ -638,6 +673,116 @@ public sealed class SessionState : IDisposable
             {
                 allOk = false;
                 ContributionError = $"Disc {disc.DiscNumber}: {result.Error ?? "submit failed."}";
+                break;
+            }
+        }
+
+        ContributionBusy = false;
+        ContributionUploaded = allOk;
+        if (allOk) ContributionError = null;
+        Notify();
+    }
+
+    /// <summary>
+    /// Submit a box-set release: TheDiscDB models it as one boxset draft (<c>createBoxset</c>, no
+    /// TMDB id of its own) plus <em>one contribution per movie</em> — each with that movie's own TMDB
+    /// externalId, linked via <c>boxsetId</c>. Every disc is submitted under the contribution of the
+    /// movie it belongs to (<see cref="BoxsetMovies.OwnerOf"/>; a shared/unowned disc goes under the
+    /// first movie). All ids are persisted as they're created, so a failed run resumes.
+    /// </summary>
+    private async Task SubmitBoxsetReleaseAutomaticallyAsync()
+    {
+        if (CurrentRelease is null) return;
+        var discs = ReleaseDiscsToSubmit;
+        if (discs.Count == 0) return;
+
+        var movies = BoxsetMovies.Movies(CurrentRelease);
+        if (movies.Count == 0)
+        {
+            ContributionError = "No named Main Movie titles — name the set's movies on /contributions first.";
+            Notify();
+            return;
+        }
+        // Each movie's contribution needs its own TMDB id — fail up front with the full list.
+        var missing = movies.Where(m => string.IsNullOrWhiteSpace(m.TmdbId)).Select(m => m.Name).ToList();
+        if (missing.Count > 0)
+        {
+            ContributionError = $"Box set: missing TMDB id for {string.Join(", ", missing)} — " +
+                "set each movie's TMDB id on its Main Movie row on /contributions.";
+            Notify();
+            return;
+        }
+
+        ContributionBusy = true;
+        ContributionError = null;
+        Notify();
+
+        var baseUrl = _options.CurrentValue.Contribution.BaseUrl;
+        var allOk = true;
+
+        // 1. The boxset draft (resume from the persisted id).
+        var boxsetId = CurrentRelease.BoxsetContributionId;
+        if (string.IsNullOrEmpty(boxsetId))
+        {
+            var created = await _contrib.CreateBoxsetAsync(ContributionPlanBuilder.BuildBoxsetPlan(CurrentRelease));
+            if (!created.Success)
+            {
+                ContributionBusy = false;
+                ContributionError = $"createBoxset: {created.Error ?? "failed."}";
+                Notify();
+                return;
+            }
+            boxsetId = created.BoxsetId;
+            var persisted = await _releases.UpdateAsync(CurrentRelease.Id, r => r.BoxsetContributionId = boxsetId);
+            if (persisted is not null) CurrentRelease = persisted;
+        }
+
+        // 2. Per-movie contribution ids, threaded across this run (seeded from persisted resume state).
+        var cidByMovie = movies
+            .Where(m => !string.IsNullOrEmpty(m.ContributionId))
+            .ToDictionary(m => m.Name, m => m.ContributionId!, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var disc in discs)
+        {
+            var owner = BoxsetMovies.OwnerOf(CurrentRelease, disc) ?? movies[0];
+            cidByMovie.TryGetValue(owner.Name, out var cid);
+
+            var plan = ContributionPlanBuilder.BuildFromReleaseForMovie(CurrentRelease, disc, owner, boxsetId, baseUrl);
+            var resumeDiscId = !string.IsNullOrEmpty(cid) && cid == disc.ContributionId ? disc.ContributionDiscId : null;
+            var result = await _contrib.SubmitContributionAsync(plan, disc.RawLog, cid ?? disc.ContributionId, resumeDiscId);
+
+            if (result.ContributionId is not null) cidByMovie[owner.Name] = result.ContributionId;
+
+            var hash = disc.ContentHash;
+            var (rc, rd, ok) = (result.ContributionId, result.DiscId, result.Success);
+            if (rc is not null || rd is not null)
+            {
+                var updated = await _releases.UpdateAsync(CurrentRelease.Id, r =>
+                {
+                    if (r.FindDisc(hash) is { } d)
+                    {
+                        d.ContributionId = rc ?? d.ContributionId;
+                        d.ContributionDiscId = rd ?? d.ContributionDiscId;
+                        if (ok) d.ContributeSubmitted = true;
+                    }
+                    // Stamp the movie's contribution id on its MainMovie rows for resume.
+                    if (rc is not null)
+                    {
+                        foreach (var t in r.Discs.SelectMany(x => x.Titles).Where(t =>
+                            t.Type == "MainMovie" && !string.IsNullOrWhiteSpace(t.DiscDbName)
+                            && BoxsetMovies.BaseName(t.DiscDbName!).Equals(owner.Name, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            t.MovieContributionId = rc;
+                        }
+                    }
+                });
+                if (updated is not null) CurrentRelease = updated;
+            }
+
+            if (!result.Success)
+            {
+                allOk = false;
+                ContributionError = $"Disc {disc.DiscNumber} ({owner.Name}): {result.Error ?? "submit failed."}";
                 break;
             }
         }

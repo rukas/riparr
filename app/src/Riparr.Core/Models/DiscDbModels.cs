@@ -43,7 +43,22 @@ public sealed class DiscDbRelease
     public string? FullTitle { get; set; }
     public string? ImageUrl { get; set; }
     public string? BackImageUrl { get; set; }
+
+    /// <summary>Set when this release is a box set (multiple different movies in one release);
+    /// <c>null</c> for a normal single-movie/series release.</summary>
+    public DiscDbBoxset? Boxset { get; set; }
+
     public List<DiscDbDisc> Discs { get; set; } = [];
+}
+
+/// <summary>DiscDB's box-set marker on a release: a release either has a single
+/// <c>mediaItem</c> or a <c>boxset</c> grouping several media items.</summary>
+public sealed class DiscDbBoxset
+{
+    public long? Id { get; set; }
+    public string? Title { get; set; }
+    public string? Slug { get; set; }
+    public string? Type { get; set; }
 }
 
 /// <summary>One physical disc within a release.</summary>

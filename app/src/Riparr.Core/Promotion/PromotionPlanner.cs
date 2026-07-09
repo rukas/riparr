@@ -29,11 +29,18 @@ public static class PromotionPlanner
         var media = new DiscDbMediaItem { Title = release.MediaTitle, Year = release.Year, Type = release.MediaType };
         var result = new ReleaseResult { Source = release.Source ?? ReleaseSource.Label, MediaItem = media };
         var folder = MediaNamer.GetMediaFolderName(result, release.MediaFolder, naming);
-        var destinationDir = Path.Combine(libraryRootPath, folder);
+
+        // User-asserted box set: each movie (derived from the MainMovie names) gets its own library
+        // folder directly under the root; the set-level folder only catches unassigned extras.
+        var isBoxset = release.IsBoxset && !release.IsSeries;
+        var movies = isBoxset ? BoxsetMovies.Movies(release) : [];
+        var destinationDir = isBoxset ? libraryRootPath : Path.Combine(libraryRootPath, folder);
 
         var problems = new List<string>();
         if (string.IsNullOrWhiteSpace(release.MediaTitle))
             problems.Add("The release needs a title before promoting.");
+        foreach (var m in movies.Where(m => m.Year is null))
+            problems.Add($"Box set movie \"{m.Name}\" needs a year (set it on its Main Movie row) — it names the movie's folder.");
 
         var moves = new List<PromotionMove>();
         var cleanupFiles = new List<string>();
@@ -88,10 +95,27 @@ public static class PromotionPlanner
                     continue;
                 }
 
+                // Box set: which movie does this title belong to? MainMovies define the movies (own
+                // base name); extras follow their assigned movie, defaulting to the sole movie when
+                // there's only one, else the set-level folder.
+                BoxsetMovie? movie = null;
+                if (isBoxset)
+                {
+                    movie = title.Type == "MainMovie"
+                        ? movies.FirstOrDefault(m => m.Name.Equals(BoxsetMovies.BaseName(title.DiscDbName!), StringComparison.OrdinalIgnoreCase))
+                        : title.MovieName is { Length: > 0 } assigned
+                            ? movies.FirstOrDefault(m => m.Name.Equals(assigned, StringComparison.OrdinalIgnoreCase))
+                            : movies.Count == 1 ? movies[0] : null;
+                }
+                var attributed = movie is null
+                    ? null
+                    : new DiscDbMediaItem { Title = movie.Name, Year = movie.Year, Type = "Movie" };
+
                 // The contribution "(Cut)" convention rides in the Plex {edition-…} tag; the library
-                // title stays clean. Only main features carry editions.
+                // title stays clean. Only main features carry editions. In a box set the cut is
+                // relative to the title's own movie, not the set name.
                 var edition = title.Type == "MainMovie"
-                    ? EditionExtractor.FromTitleName(release.MediaTitle, title.DiscDbName) ?? ""
+                    ? EditionExtractor.FromTitleName(attributed?.Title ?? release.MediaTitle, title.DiscDbName) ?? ""
                     : "";
                 var synthetic = new DiscDbTitle
                 {
@@ -108,7 +132,14 @@ public static class PromotionPlanner
                     },
                 };
 
-                var relative = MediaNamer.GetTitleRelativePath(result, synthetic, title.Index, edition, naming) + ".mkv";
+                var relative = MediaNamer.GetTitleRelativePath(result, synthetic, title.Index, edition, naming, attributed) + ".mkv";
+                if (isBoxset)
+                {
+                    // Destination is the library root, so every path leads with its movie's folder
+                    // (or the set-level folder for unassigned extras).
+                    var titleFolder = attributed is not null ? MediaNamer.GetMovieFolderName(attributed, naming) : folder;
+                    relative = $"{titleFolder}/{relative}";
+                }
                 if (seen.TryGetValue(relative, out var count))
                 {
                     seen[relative] = count + 1;
@@ -132,6 +163,7 @@ public static class PromotionPlanner
         {
             MediaFolderName = folder,
             DestinationDirectory = destinationDir,
+            IsBoxset = isBoxset,
             Moves = moves,
             CleanupFiles = cleanupFiles,
             // Deepest-first so "Disc NN" folders empty out before their parent is tried.

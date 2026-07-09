@@ -33,7 +33,23 @@ public sealed record ContributionPlan(
     // then can't run until the user supplies a TMDB id). MediaType is DiscDB's "Movie"/"Series".
     string? ExternalId = null,
     string? ExternalProvider = null,
-    string? MediaType = null);
+    string? MediaType = null,
+    // Box set: the TheDiscDB boxset (encoded) id this contribution belongs to — passed as the
+    // optional boxsetId on createContribution so the per-movie contributions link into one set.
+    string? BoxsetId = null);
+
+/// <summary>The createBoxset payload for a box-set release: set-level identity only — a boxset has
+/// no external (TMDB) id of its own; each member movie's contribution carries one.</summary>
+public sealed record BoxsetPlan(
+    string Title,
+    string Slug,
+    string? Upc,
+    string? Asin,
+    string? ReleaseDate,
+    int? Year,
+    string? Locale,
+    string? RegionCode,
+    string? CoverUrl);
 
 /// <summary>One title to be identified on the contributed disc, with its disc-summary "Type".</summary>
 public sealed record ContributionItem(
@@ -108,6 +124,42 @@ public static partial class ContributionPlanBuilder
             ExternalId: !string.IsNullOrWhiteSpace(release.TmdbId) ? release.TmdbId : null,
             ExternalProvider: !string.IsNullOrWhiteSpace(release.TmdbId) ? "TMDB" : null,
             MediaType: release.MediaType);
+    }
+
+    /// <summary>
+    /// Build the plan for one disc of a box-set release, contributed under a specific movie of the
+    /// set: the contribution identity (title/year/TMDB id) is the <paramref name="movie"/>'s — not
+    /// the set's — and <paramref name="boxsetId"/> links it into the boxset draft.
+    /// </summary>
+    public static ContributionPlan BuildFromReleaseForMovie(
+        Releases.Release release, Releases.ReleaseDisc disc, Releases.BoxsetMovie movie, string? boxsetId, string baseUrl)
+    {
+        var plan = BuildFromRelease(release, disc, baseUrl);
+        return plan with
+        {
+            MediaTitle = movie.Name,
+            Year = movie.Year,
+            ExternalId = !string.IsNullOrWhiteSpace(movie.TmdbId) ? movie.TmdbId : null,
+            ExternalProvider = !string.IsNullOrWhiteSpace(movie.TmdbId) ? "TMDB" : null,
+            MediaType = "Movie",
+            BoxsetId = boxsetId,
+        };
+    }
+
+    /// <summary>The createBoxset payload for a box-set release (set-level identity only).</summary>
+    public static BoxsetPlan BuildBoxsetPlan(Releases.Release release)
+    {
+        var title = release.MediaTitle ?? release.ReleaseTitle ?? "Untitled box set";
+        return new BoxsetPlan(
+            Title: title,
+            Slug: !string.IsNullOrWhiteSpace(release.ReleaseSlug) ? release.ReleaseSlug : Slugify(title),
+            Upc: release.Upc,
+            Asin: Releases.LabelRelease.IsSyntheticAsin(release.Asin) ? null : release.Asin,
+            ReleaseDate: release.ReleaseDate,
+            Year: release.Year,
+            Locale: release.Locale,
+            RegionCode: release.RegionCode,
+            CoverUrl: release.CoverUrl);
     }
 
     /// <summary>Render a <c>discNN-summary.txt</c>-style block the user can paste into the site.</summary>
