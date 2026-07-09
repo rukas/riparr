@@ -84,21 +84,28 @@ public sealed class ScanService(
                 SourceFile: lt.SourceFile,
                 Season: m?.DiscDbTitle?.Season ?? m?.DiscDbTitle?.Item?.Season,
                 Episode: m?.DiscDbTitle?.Episode ?? m?.DiscDbTitle?.Item?.Episode,
-                Tracks: BuildScanTracks(lt, m?.DiscDbTitle));
+                Tracks: BuildScanTracks(lt, m?.DiscDbTitle),
+                MovieFolder: m?.MovieFolder);
         }).ToList();
+
+        // A box set headline shows the set's name/year (the per-movie identities ride in the title
+        // paths); its TMDB id is ambiguous across N movies, so the contribute hand-off gets none.
+        var isBoxset = release?.IsBoxset == true;
 
         return new ScanResult(
             DiscName: discInfo.Name,
             Source: release?.Source,
-            MediaTitle: release?.MediaItem?.Title,
-            Year: release?.MediaItem?.Year,
+            MediaTitle: isBoxset
+                ? release?.Release?.Boxset?.Title ?? release?.Release?.Title
+                : release?.MediaItem?.Title,
+            Year: isBoxset ? release?.Release?.Year : release?.MediaItem?.Year,
             ReleaseFullTitle: release?.Release?.FullTitle,
             CoverUrl: release?.ImageUrl,
             MatchedDiscIndex: mapping.MatchedDiscIndex,
             DiscCount: release?.Release?.Discs.Count ?? 0,
             MediaFolder: mapping.MediaFolder,
             Titles: titles,
-            Messages: discInfo.Errors,
+            Messages: [.. discInfo.Errors, .. mapping.Warnings],
             DiscInfo: discInfo,
             RawMakeMkvOutput: scan.RawOutput,
             // Carry release identifiers for the contribute-to-TheDiscDB hand-off. Prefer the resolved
@@ -112,13 +119,14 @@ public sealed class ScanService(
             DiscSlug: matchedDisc?.Slug,
             ReleaseDate: release?.Release?.ReleaseDate,
             MediaType: release?.MediaItem?.Type,
-            TmdbId: release?.MediaItem?.Externalids?.Tmdb,
+            TmdbId: isBoxset ? null : release?.MediaItem?.Externalids?.Tmdb,
             Identified: identified,
             // Prefer the matched DiscDB disc's format; otherwise the physical structure we just read is
             // authoritative (BDMV → Blu-ray, VIDEO_TS → DVD) — the old source-file heuristic mis-tagged
             // DVDs as Blu-ray when it fell through.
             DiscFormat: matchedDisc?.Format ?? FormatFromStructure(structure),
-            ReleaseDiscs: releaseDiscs);
+            ReleaseDiscs: releaseDiscs,
+            IsBoxset: isBoxset);
     }
 
     private static string? FormatFromStructure(DiscStructure? structure) => structure?.MediaType switch

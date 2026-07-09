@@ -73,6 +73,15 @@ public sealed class Release
     /// <summary>True when matched to a TheDiscDB release (Track A): we know the disc list + per-title names.</summary>
     public bool Identified { get; set; }
 
+    /// <summary>User-asserted on /contributions: this unmatched release is a box set (multiple
+    /// different movies). Promote then gives each movie its own library folder, derived from the
+    /// MainMovie names + per-title <see cref="ReleaseTitle.MovieYear"/> / <see cref="ReleaseTitle.MovieName"/>.</summary>
+    public bool IsBoxset { get; set; }
+
+    /// <summary>The TheDiscDB boxset (encoded) id created by the automated boxset submit — resume
+    /// state so a retry attaches the per-movie contributions to the same boxset draft.</summary>
+    public string? BoxsetContributionId { get; set; }
+
     /// <summary>Library folder and stable grouping key (e.g. <c>Movie (Year)</c>), under which titles sit.</summary>
     public string MediaFolder { get; set; } = "";
 
@@ -254,6 +263,22 @@ public sealed class ReleaseTitle
     public string Type { get; set; } = "Extra";
     public int? Season { get; set; }
     public int? Episode { get; set; }
+
+    /// <summary>Box set (see <see cref="Release.IsBoxset"/>): the release year of the movie this
+    /// MainMovie title is — it names that movie's library folder. Rides in the discs JSON.</summary>
+    public int? MovieYear { get; set; }
+
+    /// <summary>Box set: which movie of the set this extra belongs to (a MainMovie base name), or
+    /// null for the set-level folder. Ignored on MainMovie rows (they define the movies).</summary>
+    public string? MovieName { get; set; }
+
+    /// <summary>Box set: the TMDB id of the movie this MainMovie title is — each movie of a set is
+    /// its own TheDiscDB contribution, which requires its own external id. Rides in the discs JSON.</summary>
+    public string? MovieTmdbId { get; set; }
+
+    /// <summary>Box set: the TheDiscDB contribution (encoded) id created for this MainMovie's movie
+    /// by the automated boxset submit — resume state, like <see cref="ReleaseDisc.ContributionId"/>.</summary>
+    public string? MovieContributionId { get; set; }
 
     public RipJobStatus RipStatus { get; set; } = RipJobStatus.Queued;
     public string? Error { get; set; }
