@@ -28,8 +28,13 @@ public sealed class PromotionPlan
     /// title/year/type — not the stale volume-label guess stored at scan time.</summary>
     public required string MediaFolderName { get; init; }
 
-    /// <summary>Absolute destination folder: <c>{movie-or-TV library root}/{MediaFolderName}</c>.</summary>
+    /// <summary>Absolute destination folder: <c>{movie-or-TV library root}/{MediaFolderName}</c> — or
+    /// the library root itself for a box set, whose per-movie folders ride in the moves' relative paths.</summary>
     public required string DestinationDirectory { get; init; }
+
+    /// <summary>Box set: moves fan out into per-movie folders under the root (so e.g. cover art has
+    /// no single release folder to land in).</summary>
+    public bool IsBoxset { get; init; }
 
     public required IReadOnlyList<PromotionMove> Moves { get; init; }
 

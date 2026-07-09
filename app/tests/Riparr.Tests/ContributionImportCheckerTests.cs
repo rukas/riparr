@@ -45,6 +45,10 @@ public class ContributionImportCheckerTests
         public Task<ContributionSubmitResult> SubmitContributionAsync(ContributionPlan plan, string rawLog,
             string? existingContributionId = null, string? existingDiscId = null, CancellationToken ct = default) =>
             throw new NotSupportedException();
+        public Task<BoxsetCreateResult> CreateBoxsetAsync(BoxsetPlan plan, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task<ExternalMetadataResult> GetExternalMetadataAsync(string externalId, string? mediaType = "movie", CancellationToken ct = default) =>
+            throw new NotSupportedException();
         public Task<LogUploadResult> UploadLogsAsync(ContributionLogTarget target, string rawLog, CancellationToken ct = default) =>
             throw new NotSupportedException();
         public Task<LogUploadResult> ClearLogErrorAsync(ContributionLogTarget target, CancellationToken ct = default) =>

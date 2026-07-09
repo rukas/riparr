@@ -202,7 +202,96 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
         year = plan.Year?.ToString() ?? "",
         storageId = Guid.NewGuid().ToString(),
         status = "PENDING", // HotChocolate enum values are CONSTANT_CASE (UserContributionStatus.Pending)
+        // Optional: links a box-set member movie's contribution into its boxset draft (null otherwise).
+        boxsetId = plan.BoxsetId,
     };
+
+    public async Task<BoxsetCreateResult> CreateBoxsetAsync(BoxsetPlan plan, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(Config.AuthCookie))
+            return new(false, "No TheDiscDB session cookie configured — paste it in Settings to submit automatically.");
+
+        try
+        {
+            var r = await MutateAsync(
+                "mutation($input: CreateBoxsetInput!){ createBoxset(input:$input){ userContributionBoxset{ encodedId } errors{ code:__typename ... on Error{ message } } } }",
+                new
+                {
+                    input = new
+                    {
+                        input = new
+                        {
+                            title = plan.Title,
+                            slug = plan.Slug,
+                            upc = plan.Upc,
+                            asin = plan.Asin,
+                            releaseDate = ReleaseDateIso(plan.ReleaseDate, plan.Year),
+                            locale = plan.Locale,
+                            regionCode = plan.RegionCode,
+                            frontImageUrl = plan.CoverUrl,
+                        },
+                    },
+                },
+                "createBoxset", "userContributionBoxset", ct);
+            return r.Ok
+                ? new(true, null, r.Id)
+                : new(false, r.Error, CookieExpired: r.CookieExpired);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            return new(false, ex.Message);
+        }
+    }
+
+    public async Task<ExternalMetadataResult> GetExternalMetadataAsync(
+        string externalId, string? mediaType = "movie", CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(Config.AuthCookie))
+            return new(false, "No TheDiscDB session cookie configured.");
+
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, Config.GraphQlUrl)
+            {
+                Content = JsonContent.Create(new
+                {
+                    query = "mutation($input: ExternalDataInput!){ externalData(input:$input){ externalMetadata{ title year imageUrl } errors{ code:__typename ... on Error{ message } } } }",
+                    variables = new { input = new { externalId, mediaType = NormalizeMediaType(mediaType), provider = "TMDB" } },
+                }),
+            };
+            req.Headers.Add("Cookie", $".AspNetCore.Identity.Application={Config.AuthCookie}");
+
+            using var resp = await http.SendAsync(req, ct);
+            if (resp.StatusCode is HttpStatusCode.Found or HttpStatusCode.Redirect or HttpStatusCode.Unauthorized)
+                return new(false, "TheDiscDB rejected the session cookie — it's missing or expired.", CookieExpired: true);
+
+            var body = await resp.Content.ReadAsStringAsync(ct);
+            if (!resp.IsSuccessStatusCode)
+                return new(false, $"externalData failed (HTTP {(int)resp.StatusCode}): {Truncate(body)}");
+
+            using var doc = JsonDocument.Parse(body);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("errors", out var errs) && errs.ValueKind == JsonValueKind.Array && errs.GetArrayLength() > 0)
+                return new(false, $"externalData: {FirstMessage(errs)}");
+            if (!root.TryGetProperty("data", out var data)
+                || !data.TryGetProperty("externalData", out var payload) || payload.ValueKind != JsonValueKind.Object)
+                return new(false, $"externalData: unexpected response: {Truncate(body)}");
+            if (payload.TryGetProperty("errors", out var perrs) && perrs.ValueKind == JsonValueKind.Array && perrs.GetArrayLength() > 0)
+                return new(false, $"externalData: {FirstMessage(perrs)}");
+            if (!payload.TryGetProperty("externalMetadata", out var meta) || meta.ValueKind != JsonValueKind.Object)
+                return new(false, "externalData: no metadata returned — check the TMDB id.");
+
+            return new(
+                true, null,
+                Title: meta.TryGetProperty("title", out var t) ? t.GetString() : null,
+                Year: meta.TryGetProperty("year", out var y) && y.TryGetInt32(out var yv) && yv > 0 ? yv : null,
+                ImageUrl: meta.TryGetProperty("imageUrl", out var img) ? img.GetString() : null);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            return new(false, ex.Message);
+        }
+    }
 
     // Build the addItemToDisc payload. The match-key fields (segmentMap, chapterCount, size=displaySize)
     // and the disc-derived fields (source, duration, segmentCount) come from the server's own parse of the

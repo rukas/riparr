@@ -93,6 +93,18 @@ public sealed class SqliteReleaseStore : IReleaseStore
         alterTmdb.CommandText = "ALTER TABLE releases ADD COLUMN TmdbId TEXT;";
         try { alterTmdb.ExecuteNonQuery(); }
         catch (SqliteException) { /* duplicate column name — schema already current */ }
+
+        // Same for IsBoxset (user-asserted box set on unmatched releases; NULL reads as false).
+        using var alterBoxset = conn.CreateCommand();
+        alterBoxset.CommandText = "ALTER TABLE releases ADD COLUMN IsBoxset INTEGER;";
+        try { alterBoxset.ExecuteNonQuery(); }
+        catch (SqliteException) { /* duplicate column name — schema already current */ }
+
+        // Same for BoxsetContributionId (the TheDiscDB boxset draft id — automated submit resume state).
+        using var alterBoxsetId = conn.CreateCommand();
+        alterBoxsetId.CommandText = "ALTER TABLE releases ADD COLUMN BoxsetContributionId TEXT;";
+        try { alterBoxsetId.ExecuteNonQuery(); }
+        catch (SqliteException) { /* duplicate column name — schema already current */ }
     }
 
     public async Task UpsertAsync(Release release, CancellationToken ct = default)
@@ -138,11 +150,11 @@ public sealed class SqliteReleaseStore : IReleaseStore
             INSERT OR REPLACE INTO releases
                 (Id, MediaTitle, Year, Upc, Asin, RegionCode, Locale, ReleaseTitle, ReleaseSlug, ReleaseDate,
                  CoverUrl, Source, MediaType, Identified, MediaFolder, CatalogDiscCount, Status, CreatedAt, UpdatedAt, DiscsJson,
-                 PromotedAt, TmdbId)
+                 PromotedAt, TmdbId, IsBoxset, BoxsetContributionId)
             VALUES
                 ($id, $title, $year, $upc, $asin, $region, $locale, $relTitle, $relSlug, $relDate,
                  $cover, $source, $mediaType, $identified, $folder, $catalogCount, $status, $created, $updated, $discs,
-                 $promotedAt, $tmdbId);
+                 $promotedAt, $tmdbId, $isBoxset, $boxsetContributionId);
             """;
         cmd.Parameters.AddWithValue("$id", release.Id.ToString());
         cmd.Parameters.AddWithValue("$title", (object?)release.MediaTitle ?? DBNull.Value);
@@ -166,6 +178,8 @@ public sealed class SqliteReleaseStore : IReleaseStore
         cmd.Parameters.AddWithValue("$discs", JsonSerializer.Serialize(release.Discs, JsonOptions));
         cmd.Parameters.AddWithValue("$promotedAt", (object?)release.PromotedAt?.ToString("O") ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$tmdbId", (object?)release.TmdbId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$isBoxset", release.IsBoxset ? 1 : 0);
+        cmd.Parameters.AddWithValue("$boxsetContributionId", (object?)release.BoxsetContributionId ?? DBNull.Value);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
@@ -240,11 +254,11 @@ public sealed class SqliteReleaseStore : IReleaseStore
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
-    // Additive columns (MediaType, PromotedAt, TmdbId) stay at the end: Read() is positional.
+    // Additive columns (MediaType, PromotedAt, TmdbId, IsBoxset) stay at the end: Read() is positional.
     private const string Columns =
         "Id, MediaTitle, Year, Upc, Asin, RegionCode, Locale, ReleaseTitle, ReleaseSlug, ReleaseDate, " +
         "CoverUrl, Source, Identified, MediaFolder, CatalogDiscCount, Status, CreatedAt, UpdatedAt, DiscsJson, " +
-        "MediaType, PromotedAt, TmdbId";
+        "MediaType, PromotedAt, TmdbId, IsBoxset, BoxsetContributionId";
 
     private static Release Read(SqliteDataReader r) => new()
     {
@@ -270,6 +284,8 @@ public sealed class SqliteReleaseStore : IReleaseStore
         MediaType = r.IsDBNull(19) ? null : r.GetString(19),
         PromotedAt = r.IsDBNull(20) ? null : DateTimeOffset.Parse(r.GetString(20)),
         TmdbId = r.IsDBNull(21) ? null : r.GetString(21),
+        IsBoxset = !r.IsDBNull(22) && r.GetInt32(22) == 1,
+        BoxsetContributionId = r.IsDBNull(23) ? null : r.GetString(23),
     };
 
     private SqliteConnection Open() => new(_connectionString);

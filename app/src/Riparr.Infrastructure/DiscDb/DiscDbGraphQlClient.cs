@@ -62,8 +62,10 @@ public sealed class DiscDbGraphQlClient(HttpClient http, IOptionsMonitor<RiparrO
             return null;
         }
 
-        var nodes = response?.Data?.MediaItems?.Nodes;
-        var mediaItem = nodes?.FirstOrDefault(n => n is not null);
+        // A box-set release links several media items (one per movie), so keep every node — the
+        // release filter guarantees they all share the matched release.
+        var mediaItems = response?.Data?.MediaItems?.Nodes?.Where(n => n is not null).Cast<DiscDbMediaItem>().ToList() ?? [];
+        var mediaItem = mediaItems.FirstOrDefault();
         if (mediaItem is null) return null;
 
         var release = mediaItem.Releases.FirstOrDefault();
@@ -76,6 +78,7 @@ public sealed class DiscDbGraphQlClient(HttpClient http, IOptionsMonitor<RiparrO
         {
             Source = ReleaseSource.DiscDb,
             MediaItem = mediaItem,
+            MediaItems = mediaItems,
             Release = release,
             ImageUrl = DiscDbImageUrlResolver.Resolve(imageRef),
         };
@@ -101,7 +104,7 @@ public sealed class DiscDbGraphQlClient(HttpClient http, IOptionsMonitor<RiparrO
     // Mirrors DiscDB's own GetDiscDetailByContentHash selection (includes imageUrl for cover art).
     private const string ReleaseQuery = """
         query GetRelease($mediaWhere: MediaItemFilterInput!, $releaseWhere: ReleaseFilterInput!) {
-          mediaItems(first: 1, where: $mediaWhere) {
+          mediaItems(first: 10, where: $mediaWhere) {
             nodes {
               id
               title
@@ -126,6 +129,12 @@ public sealed class DiscDbGraphQlClient(HttpClient http, IOptionsMonitor<RiparrO
                 fullTitle
                 imageUrl
                 backImageUrl
+                boxset {
+                  id
+                  title
+                  slug
+                  type
+                }
                 discs(order: { index: ASC }) {
                   id
                   index
