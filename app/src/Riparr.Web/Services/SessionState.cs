@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
@@ -27,9 +26,9 @@ namespace Riparr.Web.Services;
 /// Every scan persists a <see cref="Release"/> (the single system of record), so the "rip set" is durable
 /// across restart/reconnect and the disc metadata never needs to be written to disk.
 /// </summary>
-public sealed class SessionState : IDisposable
+public sealed class SessionState
 {
-    public enum Phase { Idle, Scanning, Review, Error, Ripping, Contributing }
+    public enum Phase { Idle, Scanning, Review, Error, Contributing }
 
     private readonly ScanService _scanner;
     private readonly IRipJobQueue _queue;
@@ -37,15 +36,11 @@ public sealed class SessionState : IDisposable
     private readonly IReleaseStore _releases;
     private readonly IDiscDbContributionClient _contrib;
     private readonly IOptionsMonitor<RiparrOptions> _options;
-    private readonly ILogger<SessionState> _logger;
-    private Timer? _pollTimer;
     private ReleaseDisc? _submittingDisc;
-    private bool _latestJobAttachAttempted;
 
     public SessionState(
         ScanService scanner, IRipJobQueue queue, IRipJobStore store, IReleaseStore releases,
-        IDiscDbContributionClient contrib, IOptionsMonitor<RiparrOptions> options,
-        ILogger<SessionState> logger)
+        IDiscDbContributionClient contrib, IOptionsMonitor<RiparrOptions> options)
     {
         _scanner = scanner;
         _queue = queue;
@@ -53,7 +48,6 @@ public sealed class SessionState : IDisposable
         _releases = releases;
         _contrib = contrib;
         _options = options;
-        _logger = logger;
     }
 
     // Resolved fresh each enqueue so a Settings change to the output paths applies without a restart.
@@ -126,7 +120,19 @@ public sealed class SessionState : IDisposable
             : name;
     }
 
-    public RipJob? CurrentJob { get; private set; }
+    /// <summary>Banner text shown on the scan form right after a rip is enqueued ("Rip started —
+    /// track it on Rips"). Cleared when dismissed or when the next scan/reset happens.</summary>
+    public string? RipStartedMessage { get; private set; }
+
+    /// <summary>True when the just-started rip was an identify (Track B) rip — the banner adds the
+    /// "name titles later on Contributions" hint.</summary>
+    public bool RipStartedIdentify { get; private set; }
+
+    public void DismissRipStarted()
+    {
+        RipStartedMessage = null;
+        Notify();
+    }
 
     // Contribute-to-TheDiscDB hand-off state (see ContributionPanel). Sourced from the Release.
     public ContributionPlan? Contribution { get; private set; }
@@ -160,6 +166,16 @@ public sealed class SessionState : IDisposable
             Notify();
             return;
         }
+        // A drive can't scan while it's ripping — the form disables busy drives, but guard
+        // server-side too (another circuit may have started a rip since the dropdown rendered).
+        if (IsDriveBusy(DriveIndex))
+        {
+            Error = $"Drive {DriveIndex} is busy ripping — pick another drive.";
+            Current = Phase.Error;
+            Notify();
+            return;
+        }
+        RipStartedMessage = null;
         Current = Phase.Scanning;
         Error = null;
         Result = null;
@@ -267,10 +283,13 @@ public sealed class SessionState : IDisposable
             ? Task.CompletedTask
             : EnqueueAsync(KeptIndices());
 
-    public Task RetryFailedAsync() =>
-        CurrentJob is null
-            ? Task.CompletedTask
-            : EnqueueAsync(CurrentJob.Titles.Where(t => t.Status == RipJobStatus.Failed).Select(t => t.TitleIndex));
+    /// <summary>Drives with an active (queued/running) rip — can't be scanned or re-ripped from.</summary>
+    public HashSet<int> BusyDrives() =>
+        [.. _store.GetAll()
+            .Where(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running)
+            .Select(j => j.DriveIndex)];
+
+    public bool IsDriveBusy(int driveIndex) => BusyDrives().Contains(driveIndex);
 
     private List<int> KeptIndices() =>
         Result is null ? [] : [.. Result.Titles.Where(t => Keep.GetValueOrDefault(t.LocalIndex)).Select(t => t.LocalIndex)];
@@ -352,13 +371,18 @@ public sealed class SessionState : IDisposable
             trackSummaries[lt.Index] = SelectionStringBuilder.Summarize(audioLangs, subLangs);
         }
 
-        CurrentJob = RipJobFactory.Create(
+        var job = RipJobFactory.Create(
             Result, DriveIndex, indices, outputRoot, NameOverride, ctx, selectionRules, trackSummaries);
-        _store.Add(CurrentJob);
-        await _queue.EnqueueAsync(CurrentJob);
+        _store.Add(job);
+        await _queue.EnqueueAsync(job);
 
-        Current = Phase.Ripping;
-        StartPolling();
+        // Straight back to the scan form: the rip runs in the background and is tracked on /jobs.
+        // The release context is kept so the next disc of the set can be scanned right away
+        // (possibly in another drive, in parallel with this rip).
+        RipStartedMessage = $"Rip of “{job.DiscName}” started";
+        RipStartedIdentify = identifyMode;
+        Result = null;
+        Current = Phase.Idle;
         Notify();
     }
 
@@ -374,8 +398,6 @@ public sealed class SessionState : IDisposable
             if (!string.IsNullOrWhiteSpace(name)) rt.OutputFileName = name;
         }
     }
-
-    public void CancelJob() => CurrentJob?.Cancellation.Cancel();
 
     /// <summary>Re-apply the settings defaults to one title's language checkboxes (the "reset" link).</summary>
     public void ResetTracksToDefault(int titleIndex)
@@ -865,8 +887,6 @@ public sealed class SessionState : IDisposable
     /// matched sets, reuses the cached resolved release) and return to the scan form.</summary>
     public void ScanNextDisc()
     {
-        StopPolling();
-        CurrentJob = null;
         Contribution = null;
         Result = null;
         // CurrentRelease intentionally preserved — the next scan appends the next disc.
@@ -887,10 +907,9 @@ public sealed class SessionState : IDisposable
 
     public void Reset()
     {
-        StopPolling();
         Result = null;
         Error = null;
-        CurrentJob = null;
+        RipStartedMessage = null;
         CurrentRelease = null;
         CurrentDisc = null;
         _submittingDisc = null;
@@ -909,82 +928,4 @@ public sealed class SessionState : IDisposable
         Notify();
     }
 
-    private static readonly TimeSpan RecentJobWindow = TimeSpan.FromMinutes(15);
-
-    /// <summary>
-    /// After a reconnect during a long rip the circuit is fresh (Idle) even though the background worker
-    /// kept ripping into the singleton job store. Re-attach to the newest job that's still running — or, for
-    /// a multi-disc set, just finished — and reload its release so progress + the checklist come back.
-    /// </summary>
-    public void TryAttachLatestJob()
-    {
-        // Only attempt once per circuit: this is a reconnect recovery, not something to re-run on every
-        // navigation to the Scan tab. Otherwise finishing a rip and clicking "Scan" would keep snapping
-        // back to the just-completed job (within the recent-job window) instead of a fresh scan form.
-        if (_latestJobAttachAttempted) return;
-        _latestJobAttachAttempted = true;
-
-        if (Current != Phase.Idle || CurrentJob is not null) return;
-
-        var latest = _store.GetAll().FirstOrDefault();
-        if (latest is null) return;
-
-        var active = latest.Status is RipJobStatus.Queued or RipJobStatus.Running;
-        var recentMultiDisc = !active
-            && latest.DiscCount > 1
-            && latest.CompletedAt is { } done
-            && DateTimeOffset.UtcNow - done < RecentJobWindow;
-
-        if (!active && !recentMultiDisc) return;
-
-        CurrentJob = latest;
-        Result = null;
-        if (latest.ReleaseId is Guid rid) _ = ReloadReleaseAsync(rid);
-        Current = Phase.Ripping;
-        if (active) StartPolling();
-        Notify();
-    }
-
-    private async Task ReloadReleaseAsync(Guid id)
-    {
-        // Fire-and-forget from the poll timer / reconnect recovery: guard so a transient store error
-        // (e.g. a SQLite lock) is logged rather than silently swallowed by the unobserved task.
-        try
-        {
-            var release = await _releases.GetAsync(id);
-            if (release is null) return;
-            var hash = CurrentDisc?.ContentHash ?? CurrentJob?.DiscInfo?.ContentHash;
-            CurrentRelease = release;
-            CurrentDisc = hash is not null ? release.FindDisc(hash) ?? CurrentDisc : CurrentDisc;
-            Notify();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to reload release {ReleaseId} for the session view", id);
-        }
-    }
-
-    private void StartPolling()
-    {
-        StopPolling();
-        _pollTimer = new Timer(_ =>
-        {
-            Notify();
-            if (CurrentJob is null || CurrentJob.Status is not (RipJobStatus.Queued or RipJobStatus.Running))
-            {
-                StopPolling();
-                // The worker writes rip results back onto the Release; reload it so the done/checklist view
-                // (and the identify file paths for naming) reflect what was ripped.
-                if (CurrentJob?.ReleaseId is Guid rid) _ = ReloadReleaseAsync(rid);
-            }
-        }, null, 500, 500);
-    }
-
-    private void StopPolling()
-    {
-        _pollTimer?.Dispose();
-        _pollTimer = null;
-    }
-
-    public void Dispose() => StopPolling();
 }

@@ -10,10 +10,11 @@ using Riparr.Infrastructure.Io;
 namespace Riparr.Infrastructure.Jobs;
 
 /// <summary>
-/// Background service that dequeues rip jobs serially (a single optical drive) and, for each job,
-/// writes the metadata files, rips each selected title via <see cref="IMakeMkvClient"/> (renaming
-/// MakeMKV's <c>title*.mkv</c> output to the resolved Plex name with file-unlock polling), then
-/// ejects.
+/// Background service that dispatches rip jobs with per-drive serialization: jobs targeting the
+/// same drive run FIFO (a drive reads one disc at a time) while different drives rip in parallel.
+/// For each job it writes the metadata files, rips each selected title via
+/// <see cref="IMakeMkvClient"/> into a per-job staging folder (moving MakeMKV's
+/// <c>title*.mkv</c> output to the resolved Plex name with file-unlock polling), then ejects.
 /// </summary>
 public sealed class RipJobWorker(
     IRipJobQueue queue,
@@ -25,6 +26,9 @@ public sealed class RipJobWorker(
     IOptionsMonitor<RiparrOptions> options,
     ILogger<RipJobWorker> logger) : BackgroundService
 {
+    // Tail of the processing chain per drive index; touched only from the dispatcher loop.
+    private readonly Dictionary<int, Task> _driveTails = [];
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
@@ -39,15 +43,39 @@ public sealed class RipJobWorker(
                 break;
             }
 
-            // Link app-shutdown with the job's own cancellation (the UI Cancel button).
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, job.Cancellation.Token);
-            await ProcessJobAsync(job, linked.Token);
+            var tail = _driveTails.GetValueOrDefault(job.DriveIndex, Task.CompletedTask);
+            _driveTails[job.DriveIndex] = RunAfterAsync(tail, job, stoppingToken);
         }
+
+        // Drain in-flight rips on shutdown (bounded: stoppingToken flows into every rip).
+        await Task.WhenAll(_driveTails.Values);
+    }
+
+    private async Task RunAfterAsync(Task previous, RipJob job, CancellationToken stoppingToken)
+    {
+        await previous; // never faults: ProcessJobAsync catches everything
+
+        // Link app-shutdown with the job's own cancellation (the UI Cancel button).
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, job.Cancellation.Token);
+        await ProcessJobAsync(job, linked.Token);
     }
 
     private async Task ProcessJobAsync(RipJob job, CancellationToken ct)
     {
         store.Add(job); // ensure it's tracked even if enqueued without storing
+
+        // Canceled while still queued (waiting for its drive): mark it terminal without ever
+        // launching MakeMKV — and don't eject a drive this job never used.
+        if (ct.IsCancellationRequested)
+        {
+            job.Status = RipJobStatus.Canceled;
+            foreach (var t in job.Titles.Where(t => t.Status == RipJobStatus.Queued))
+                t.Status = RipJobStatus.Canceled;
+            job.CompletedAt = DateTimeOffset.UtcNow;
+            await RecordReleaseAsync(job);
+            return;
+        }
+
         job.Status = RipJobStatus.Running;
         var minLength = options.CurrentValue.MakeMkv.MinLengthSeconds;
         var anyFailed = false;
@@ -63,14 +91,14 @@ public sealed class RipJobWorker(
                 try
                 {
                     await foreach (var progress in makeMkv
-                        .RipTitleAsync(job.DriveIndex, title.TitleIndex, job.OutputDirectory, minLength,
+                        .RipTitleAsync(job.DriveIndex, title.TitleIndex, job.StagingDirectory, minLength,
                             title.SelectionRule, ct)
                         .WithCancellation(ct))
                     {
                         job.Progress = progress;
                     }
 
-                    await FinalizeTitleAsync(job.OutputDirectory, title);
+                    await FinalizeTitleAsync(job.StagingDirectory, job.OutputDirectory, title);
                     title.Status = RipJobStatus.Completed;
                 }
                 catch (OperationCanceledException)
@@ -98,9 +126,27 @@ public sealed class RipJobWorker(
             logger.LogInformation("Rip job for disc '{DiscName}' canceled", job.DiscName);
         }
 
+        TryCleanupStaging(job);
         job.CompletedAt = DateTimeOffset.UtcNow;
         await RecordReleaseAsync(job);
-        await TryEjectAsync(job.DriveIndex);
+
+        // Keep the disc in on failure so "Retry failed" from the Rips page can re-rip it.
+        if (job.Status is RipJobStatus.Completed or RipJobStatus.Canceled)
+            await TryEjectAsync(job.DriveIndex);
+    }
+
+    // Best-effort: anything left in staging is a canceled/failed partial — worthless.
+    private void TryCleanupStaging(RipJob job)
+    {
+        try
+        {
+            if (Directory.Exists(job.StagingDirectory))
+                Directory.Delete(job.StagingDirectory, recursive: true);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to remove staging folder {Staging}", job.StagingDirectory);
+        }
     }
 
     // Write the finished rip's per-title outcomes back onto the persistent Release so it survives a restart
@@ -121,21 +167,23 @@ public sealed class RipJobWorker(
         }
     }
 
-    // Rename MakeMKV's freshly-written title*.mkv to the resolved Plex name (collision-safe), after
-    // waiting for the file to be unlocked.
-    private async Task FinalizeTitleAsync(string outDir, RipJobTitle title)
+    // Move MakeMKV's freshly-written title*.mkv from this job's private staging folder to the
+    // resolved Plex name (collision-safe), after waiting for the file to be unlocked. Staging holds
+    // at most one mkv at a time (moved per-title), and only this job writes there — so parallel
+    // jobs sharing a final folder can't grab each other's output.
+    private async Task FinalizeTitleAsync(string stagingDir, string finalDir, RipJobTitle title)
     {
-        var newest = new DirectoryInfo(outDir)
+        var newest = new DirectoryInfo(stagingDir)
             .GetFiles("*.mkv")
             .OrderByDescending(f => f.LastWriteTimeUtc)
             .FirstOrDefault();
 
         if (newest is null)
-            throw new InvalidOperationException($"Rip finished but no .mkv file appeared in {outDir}.");
+            throw new InvalidOperationException($"Rip finished but no .mkv file appeared in {stagingDir}.");
 
         // OutputFileName is a path relative to the media folder (e.g. "Season 01/Show - S01E01 - Title").
         var relative = title.OutputFileName.Replace('/', Path.DirectorySeparatorChar);
-        var target = OutputPathBuilder.NonColliding(Path.Combine(outDir, relative + ".mkv"));
+        var target = OutputPathBuilder.NonColliding(Path.Combine(finalDir, relative + ".mkv"));
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
 
         if (!await FileUnlocker.WaitForUnlockAsync(newest.FullName))
