@@ -18,6 +18,13 @@ public sealed class MakeMkvCliClient(IOptionsMonitor<RiparrOptions> options) : I
 {
     private readonly IOptionsMonitor<RiparrOptions> _options = options;
 
+    // Serializes the launch window of rips that need a track-selection rule: the rule lives in the
+    // GLOBAL MakeMKV settings.conf (read once at makemkvcon startup), so two parallel rips writing
+    // it unguarded would silently keep the wrong tracks. Held from rule-write through process start
+    // until the first stdout line (proof makemkvcon initialized and read its settings — a heuristic,
+    // but the exposure window is tiny); the multi-hour progress stream runs ungated.
+    private static readonly SemaphoreSlim _settingsGate = new(1, 1);
+
     public Task<bool> IsAvailableAsync(CancellationToken ct = default) =>
         Task.FromResult(ExecutableExists(ResolveExecutable()));
 
@@ -48,22 +55,14 @@ public sealed class MakeMkvCliClient(IOptionsMonitor<RiparrOptions> options) : I
         Directory.CreateDirectory(outDir);
 
         // Track selection: makemkvcon reads app_DefaultSelectionString at process start (there's no
-        // per-track CLI flag and --profile is deprecated), so set the exact per-title rule now and
-        // restore the previous value in the finally below — a MakeMKV GUI on the same box keeps its
-        // configured rule. Best-effort: if settings can't be written, the rip proceeds with MakeMKV's
-        // defaults rather than failing.
+        // per-track CLI flag and --profile is deprecated), so set the exact per-title rule under the
+        // settings gate and restore the previous value once the process has started (first stdout
+        // line) — a MakeMKV GUI on the same box keeps its configured rule, and a parallel rip on
+        // another drive can't pick up this title's rule. Best-effort: if settings can't be written,
+        // the rip proceeds with MakeMKV's defaults rather than failing.
         var ruleApplied = false;
         string? previousRule = null;
-        if (!string.IsNullOrEmpty(selectionRule))
-        {
-            try
-            {
-                previousRule = MakeMkvSelectionSettings.ReadRule();
-                MakeMkvSelectionSettings.WriteRule(selectionRule);
-                ruleApplied = true;
-            }
-            catch { /* best effort */ }
-        }
+        var gateHeld = false;
 
         var psi = new ProcessStartInfo
         {
@@ -86,15 +85,53 @@ public sealed class MakeMkvCliClient(IOptionsMonitor<RiparrOptions> options) : I
         }
 
         using var proc = new Process { StartInfo = psi };
-        proc.Start();
-        var stderrTask = proc.StandardError.ReadToEndAsync(ct);
+        Task<string>? stderrTask = null;
         var parser = new MakeMkvProgressParser();
+
+        // Restore the previous selection rule + release the launch gate; idempotent so it can run
+        // both after the first output line (the normal path) and from the finally (early failure).
+        void RestoreRuleAndReleaseGate()
+        {
+            if (ruleApplied)
+            {
+                ruleApplied = false;
+                try { MakeMkvSelectionSettings.WriteRule(previousRule); } catch { /* best effort */ }
+            }
+            if (gateHeld)
+            {
+                gateHeld = false;
+                _settingsGate.Release();
+            }
+        }
+
+        if (!string.IsNullOrEmpty(selectionRule))
+        {
+            await _settingsGate.WaitAsync(ct);
+            gateHeld = true;
+            try
+            {
+                previousRule = MakeMkvSelectionSettings.ReadRule();
+                MakeMkvSelectionSettings.WriteRule(selectionRule);
+                ruleApplied = true;
+            }
+            catch { /* best effort */ }
+        }
 
         try
         {
+            proc.Start();
+            stderrTask = proc.StandardError.ReadToEndAsync(ct);
+
             string? line;
+            var awaitingStartup = true;
             while ((line = await proc.StandardOutput.ReadLineAsync(ct)) is not null)
             {
+                if (awaitingStartup)
+                {
+                    // First output: makemkvcon is up and has read its settings — safe to restore.
+                    awaitingStartup = false;
+                    RestoreRuleAndReleaseGate();
+                }
                 var progress = parser.ProcessLine(line);
                 if (progress is not null) yield return progress;
             }
@@ -103,14 +140,9 @@ public sealed class MakeMkvCliClient(IOptionsMonitor<RiparrOptions> options) : I
         }
         finally
         {
-            if (ruleApplied)
-            {
-                try { MakeMkvSelectionSettings.WriteRule(previousRule); } catch { /* best effort */ }
-            }
-            if (!proc.HasExited)
-            {
-                try { proc.Kill(entireProcessTree: true); } catch { /* best effort */ }
-            }
+            RestoreRuleAndReleaseGate();
+            // HasExited itself throws if Start() never succeeded — keep it inside the guard.
+            try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { /* best effort */ }
         }
 
         if (proc.ExitCode != 0)
