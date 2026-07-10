@@ -103,6 +103,47 @@ public static class RipJobFactory
         };
     }
 
+    /// <summary>
+    /// Build a re-enqueueable job holding only the failed titles of a finished job, for the Rips
+    /// page's "Retry failed": same drive/output/release grouping/mode, fresh id (→ fresh staging
+    /// folder), fresh un-canceled <see cref="RipJob.Cancellation"/> and Queued statuses.
+    /// Returns <c>null</c> when the source has no failed titles.
+    /// </summary>
+    public static RipJob? CreateRetry(RipJob source)
+    {
+        var failed = source.Titles
+            .Where(t => t.Status == RipJobStatus.Failed)
+            .Select(t => new RipJobTitle
+            {
+                TitleIndex = t.TitleIndex,
+                OutputFileName = t.OutputFileName,
+                SourceFile = t.SourceFile,
+                Duration = t.Duration,
+                DisplaySize = t.DisplaySize,
+                SelectionRule = t.SelectionRule,
+                TrackSummary = t.TrackSummary,
+            })
+            .ToList();
+        if (failed.Count == 0) return null;
+
+        return new RipJob
+        {
+            DriveIndex = source.DriveIndex,
+            DiscName = source.DiscName,
+            OutputDirectory = source.OutputDirectory,
+            Titles = failed,
+            ReleaseId = source.ReleaseId,
+            ReleaseKey = source.ReleaseKey,
+            ReleaseTitle = source.ReleaseTitle,
+            DiscNumber = source.DiscNumber,
+            DiscCount = source.DiscCount,
+            Identified = source.Identified,
+            IdentifyMode = source.IdentifyMode,
+            CoverUrl = source.CoverUrl,
+            DiscInfo = source.DiscInfo,
+        };
+    }
+
     // Prefer a user-supplied override (sanitized per path segment); otherwise the template name,
     // falling back to a generic Title_NN so the output filename is never empty. Box-set splitting
     // leads the fallback with the title's own movie folder (overrides already carry theirs).

@@ -44,6 +44,11 @@ public sealed class RipJob
     public required string OutputDirectory { get; init; }
     public required IReadOnlyList<RipJobTitle> Titles { get; init; }
 
+    /// <summary>Per-job staging folder MakeMKV rips into, so parallel jobs sharing one
+    /// <see cref="OutputDirectory"/> (two discs of a release) can't grab each other's output.
+    /// Dot-prefixed so Plex/Jellyfin ignore in-progress files.</summary>
+    public string StagingDirectory => Path.Combine(OutputDirectory, $".riparr-{Id:N}");
+
     /// <summary>The persistent <c>Release</c> this rip belongs to, so the worker can write results back.</summary>
     public Guid? ReleaseId { get; init; }
 
