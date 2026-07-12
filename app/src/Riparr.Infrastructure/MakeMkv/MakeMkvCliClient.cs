@@ -58,11 +58,14 @@ public sealed class MakeMkvCliClient(IOptionsMonitor<RiparrOptions> options) : I
         // per-track CLI flag and --profile is deprecated), so set the exact per-title rule under the
         // settings gate and restore the previous value once the process has started (first stdout
         // line) — a MakeMKV GUI on the same box keeps its configured rule, and a parallel rip on
-        // another drive can't pick up this title's rule. Best-effort: if settings can't be written,
-        // the rip proceeds with MakeMKV's defaults rather than failing.
+        // another drive can't pick up this title's rule. A sidecar backup file is written alongside
+        // so that if the process is hard-killed mid-launch (the finally never runs), startup
+        // reconciliation restores the previous value instead of leaving our rule stranded in the
+        // user's MakeMKV config. The gate keeps the single sidecar exclusive too. Best-effort: if
+        // settings can't be written, the rip proceeds with MakeMKV's defaults rather than failing.
         var ruleApplied = false;
-        string? previousRule = null;
         var gateHeld = false;
+        var backupPath = MakeMkvSelectionSettings.BackupPath(_options.CurrentValue.DataPath);
 
         var psi = new ProcessStartInfo
         {
@@ -88,14 +91,15 @@ public sealed class MakeMkvCliClient(IOptionsMonitor<RiparrOptions> options) : I
         Task<string>? stderrTask = null;
         var parser = new MakeMkvProgressParser();
 
-        // Restore the previous selection rule + release the launch gate; idempotent so it can run
-        // both after the first output line (the normal path) and from the finally (early failure).
+        // Restore the snapshotted selection rule (clearing the crash sidecar) + release the launch
+        // gate; idempotent so it can run both after the first output line (the normal path) and
+        // from the finally (early failure).
         void RestoreRuleAndReleaseGate()
         {
             if (ruleApplied)
             {
                 ruleApplied = false;
-                try { MakeMkvSelectionSettings.WriteRule(previousRule); } catch { /* best effort */ }
+                try { MakeMkvSelectionSettings.RestoreAndClearBackup(backupPath); } catch { /* best effort */ }
             }
             if (gateHeld)
             {
@@ -110,8 +114,7 @@ public sealed class MakeMkvCliClient(IOptionsMonitor<RiparrOptions> options) : I
             gateHeld = true;
             try
             {
-                previousRule = MakeMkvSelectionSettings.ReadRule();
-                MakeMkvSelectionSettings.WriteRule(selectionRule);
+                MakeMkvSelectionSettings.BackupAndWrite(selectionRule, backupPath);
                 ruleApplied = true;
             }
             catch { /* best effort */ }
