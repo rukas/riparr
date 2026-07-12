@@ -124,7 +124,10 @@ public sealed class ReleaseResolver(
             MediaItem = new DiscDbMediaItem
             {
                 Title = discInfo.Name,
-                Year = DateTime.Now.Year,
+                // A disc volume label carries no reliable release year, so leave it blank rather than
+                // guessing the current year (which surfaced as a confidently-wrong year in the contribute
+                // grid). The user fills it in on the Contributions page.
+                Year = null,
                 Type = MediaTypeDetector.GuessFromTitle(discInfo.Name),
             },
             Release = new DiscDbRelease

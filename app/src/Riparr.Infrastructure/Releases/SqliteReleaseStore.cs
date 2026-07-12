@@ -70,7 +70,8 @@ public sealed class SqliteReleaseStore : IReleaseStore
                 CreatedAt        TEXT NOT NULL,
                 UpdatedAt        TEXT NOT NULL,
                 DiscsJson        TEXT NOT NULL,
-                PromotedAt       TEXT
+                PromotedAt       TEXT,
+                TmdbId           TEXT
             );
             """;
         cmd.ExecuteNonQuery();
@@ -85,6 +86,24 @@ public sealed class SqliteReleaseStore : IReleaseStore
         using var alterPromoted = conn.CreateCommand();
         alterPromoted.CommandText = "ALTER TABLE releases ADD COLUMN PromotedAt TEXT;";
         try { alterPromoted.ExecuteNonQuery(); }
+        catch (SqliteException) { /* duplicate column name — schema already current */ }
+
+        // Same for TmdbId (added with automated GraphQL contribution — the contribution's externalId).
+        using var alterTmdb = conn.CreateCommand();
+        alterTmdb.CommandText = "ALTER TABLE releases ADD COLUMN TmdbId TEXT;";
+        try { alterTmdb.ExecuteNonQuery(); }
+        catch (SqliteException) { /* duplicate column name — schema already current */ }
+
+        // Same for IsBoxset (user-asserted box set on unmatched releases; NULL reads as false).
+        using var alterBoxset = conn.CreateCommand();
+        alterBoxset.CommandText = "ALTER TABLE releases ADD COLUMN IsBoxset INTEGER;";
+        try { alterBoxset.ExecuteNonQuery(); }
+        catch (SqliteException) { /* duplicate column name — schema already current */ }
+
+        // Same for BoxsetContributionId (the TheDiscDB boxset draft id — automated submit resume state).
+        using var alterBoxsetId = conn.CreateCommand();
+        alterBoxsetId.CommandText = "ALTER TABLE releases ADD COLUMN BoxsetContributionId TEXT;";
+        try { alterBoxsetId.ExecuteNonQuery(); }
         catch (SqliteException) { /* duplicate column name — schema already current */ }
     }
 
@@ -131,11 +150,11 @@ public sealed class SqliteReleaseStore : IReleaseStore
             INSERT OR REPLACE INTO releases
                 (Id, MediaTitle, Year, Upc, Asin, RegionCode, Locale, ReleaseTitle, ReleaseSlug, ReleaseDate,
                  CoverUrl, Source, MediaType, Identified, MediaFolder, CatalogDiscCount, Status, CreatedAt, UpdatedAt, DiscsJson,
-                 PromotedAt)
+                 PromotedAt, TmdbId, IsBoxset, BoxsetContributionId)
             VALUES
                 ($id, $title, $year, $upc, $asin, $region, $locale, $relTitle, $relSlug, $relDate,
                  $cover, $source, $mediaType, $identified, $folder, $catalogCount, $status, $created, $updated, $discs,
-                 $promotedAt);
+                 $promotedAt, $tmdbId, $isBoxset, $boxsetContributionId);
             """;
         cmd.Parameters.AddWithValue("$id", release.Id.ToString());
         cmd.Parameters.AddWithValue("$title", (object?)release.MediaTitle ?? DBNull.Value);
@@ -158,6 +177,9 @@ public sealed class SqliteReleaseStore : IReleaseStore
         cmd.Parameters.AddWithValue("$updated", release.UpdatedAt.ToString("O"));
         cmd.Parameters.AddWithValue("$discs", JsonSerializer.Serialize(release.Discs, JsonOptions));
         cmd.Parameters.AddWithValue("$promotedAt", (object?)release.PromotedAt?.ToString("O") ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$tmdbId", (object?)release.TmdbId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$isBoxset", release.IsBoxset ? 1 : 0);
+        cmd.Parameters.AddWithValue("$boxsetContributionId", (object?)release.BoxsetContributionId ?? DBNull.Value);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
@@ -237,7 +259,7 @@ public sealed class SqliteReleaseStore : IReleaseStore
     private const string Columns =
         "Id, MediaTitle, Year, Upc, Asin, RegionCode, Locale, ReleaseTitle, ReleaseSlug, ReleaseDate, " +
         "CoverUrl, Source, Identified, MediaFolder, CatalogDiscCount, Status, CreatedAt, UpdatedAt, DiscsJson, " +
-        "MediaType, PromotedAt";
+        "MediaType, PromotedAt, TmdbId, IsBoxset, BoxsetContributionId";
 
     // Read by column name (not ordinal): adding a column or reordering the SELECT list can no longer
     // silently shift every field and corrupt the mapping — a wrong/missing name throws instead.
@@ -272,6 +294,9 @@ public sealed class SqliteReleaseStore : IReleaseStore
             Discs = JsonSerializer.Deserialize<List<ReleaseDisc>>(Str("DiscsJson")!, JsonOptions) ?? [],
             MediaType = Str("MediaType"),
             PromotedAt = Date("PromotedAt"),
+            TmdbId = Str("TmdbId"),
+            IsBoxset = Int("IsBoxset") == 1,
+            BoxsetContributionId = Str("BoxsetContributionId"),
         };
     }
 

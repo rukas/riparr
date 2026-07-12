@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Riparr — TheDiscDB cookie sync",
+  "version": "1.0.0",
+  "description": "Reads your TheDiscDB session cookie and pushes it to your Riparr instance so automated contributions keep working.",
+  "permissions": ["cookies", "storage"],
+  "host_permissions": ["https://thediscdb.com/*"],
+  "optional_host_permissions": ["*://*/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Riparr cookie sync"
+  }
+}

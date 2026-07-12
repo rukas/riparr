@@ -41,6 +41,28 @@ else
                 <td>Optical drive access</td>
                 <td>@Badge(_status.DriveAccess)</td>
             </tr>
+            <tr>
+                <td>Browser extension</td>
+                <td>
+                    @if (!_status.ExtensionSyncEnabled)
+                    {
+                        <span class="badge bg-secondary">disabled</span>
+                    }
+                    else if (_status.ExtensionLastSyncedAt.HasValue)
+                    {
+                        var span = DateTimeOffset.UtcNow - _status.ExtensionLastSyncedAt.Value;
+                        var text = span.TotalMinutes < 1 ? "just now" :
+                                   span.TotalHours < 1 ? $"{(int)span.TotalMinutes} mins ago" :
+                                   span.TotalDays < 1 ? $"{(int)span.TotalHours} hrs ago" :
+                                   $"{(int)span.TotalDays} days ago";
+                        <span>Synced @text</span>
+                    }
+                    else
+                    {
+                        <span class="text-muted">Waiting for sync...</span>
+                    }
+                </td>
+            </tr>
         </tbody>
     </table>
 }

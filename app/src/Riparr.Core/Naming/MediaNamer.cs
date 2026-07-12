@@ -28,6 +28,14 @@ public static class MediaNamer
     /// <summary>The library folder for the release (e.g. <c>Blade Runner (1982)</c>), already sanitized.</summary>
     public static string GetMediaFolderName(ReleaseResult? release, string fallbackName, NamingOptions options)
     {
+        // A box set has no single movie folder — its name is only a display/grouping key; each
+        // title's per-movie folder rides in the title's relative path instead.
+        if (release?.IsBoxset == true)
+        {
+            var boxsetName = release.Release?.Boxset?.Title ?? release.Release?.Title ?? fallbackName;
+            return Segment(string.IsNullOrWhiteSpace(boxsetName) ? "Unknown" : boxsetName);
+        }
+
         var media = release?.MediaItem;
         if (media is null)
             return Segment(string.IsNullOrWhiteSpace(fallbackName) ? "Unknown" : fallbackName);
@@ -36,21 +44,37 @@ public static class MediaNamer
         return Segment(NamingTemplateEngine.Render(format, BuildContext(release!, null, "").ToTokens()));
     }
 
+    /// <summary>The library folder for one movie of a box set (e.g. <c>Daddy's Home (2015)</c>),
+    /// rendered from the same movie-folder template as a standalone release.</summary>
+    public static string GetMovieFolderName(DiscDbMediaItem media, NamingOptions options)
+    {
+        var ctx = new NamingContext
+        {
+            MovieTitle = FileNameSanitizer.SanitizeName(media.Title),
+            ReleaseYear = media.Year,
+            SeriesTitle = FileNameSanitizer.SanitizeName(media.Title),
+            SeriesYear = media.Year,
+            Edition = "",
+        };
+        return Segment(NamingTemplateEngine.Render(options.MovieFolderFormat, ctx.ToTokens()));
+    }
+
     /// <summary>
     /// Path for a title relative to the media folder: <c>Movie (Year)</c> for a feature,
     /// <c>Name-trailer</c> for an extra, or <c>Season 01/Show - S01E01 - Title</c> for an episode.
     /// Forward-slash separated (the worker normalises before writing).
     /// </summary>
     public static string GetTitleRelativePath(
-        ReleaseResult release, DiscDbTitle title, int titleIndex, string edition, NamingOptions options)
+        ReleaseResult release, DiscDbTitle title, int titleIndex, string edition, NamingOptions options,
+        DiscDbMediaItem? attributedMedia = null)
     {
-        var media = release.MediaItem;
+        var media = attributedMedia ?? release.MediaItem;
         var isTv = IsTv(media);
 
         if (title.HasItem && title.Item is not null)
         {
             var item = title.Item;
-            var ctx = BuildContext(release, title, edition);
+            var ctx = BuildContext(release, title, edition, attributedMedia);
 
             if (isTv && item.Season.HasValue && item.Episode.HasValue)
             {
@@ -87,9 +111,10 @@ public static class MediaNamer
         return $"{GetMediaFolderName(r, "", o)}/{GetTitleRelativePath(r, r.Release!.Discs[0].Titles[0], 0, "", o)}.mkv";
     }
 
-    private static NamingContext BuildContext(ReleaseResult release, DiscDbTitle? title, string edition)
+    private static NamingContext BuildContext(
+        ReleaseResult release, DiscDbTitle? title, string edition, DiscDbMediaItem? attributedMedia = null)
     {
-        var media = release.MediaItem;
+        var media = attributedMedia ?? release.MediaItem;
         var item = title?.Item;
         return new NamingContext
         {

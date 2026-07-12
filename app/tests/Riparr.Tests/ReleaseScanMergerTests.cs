@@ -17,6 +17,7 @@ public class ReleaseScanMergerTests
         string contentHash, bool identified = false, string? upc = null, string? asin = null,
         string? mediaTitle = null, int discCount = 0, int? matchedDiscIndex = null,
         string? discFormat = null, string? discSlug = null, string? mediaType = null,
+        string? tmdbId = null,
         params ScanTitle[] titles)
     {
         var info = new DiscInfo
@@ -33,7 +34,7 @@ public class ReleaseScanMergerTests
             MediaTitle: mediaTitle, Year: null, ReleaseFullTitle: null, CoverUrl: null,
             MatchedDiscIndex: matchedDiscIndex, DiscCount: discCount, MediaFolder: "Folder",
             Titles: titles, Messages: [], DiscInfo: info, RawMakeMkvOutput: "raw",
-            Upc: upc, Asin: asin, DiscSlug: discSlug, MediaType: mediaType,
+            Upc: upc, Asin: asin, DiscSlug: discSlug, MediaType: mediaType, TmdbId: tmdbId,
             Identified: identified, DiscFormat: discFormat);
     }
 
@@ -62,6 +63,39 @@ public class ReleaseScanMergerTests
         Assert.Equal(3, after.Episode);
         Assert.False(after.Included);
         Assert.Equal("Custom Name", after.OutputFileName);
+    }
+
+    [Fact]
+    public void IdentifiedReScanKeepsAlreadyRippedTitleIncluded()
+    {
+        // A disc scanned + ripped: the title was included and produced a rip on disk.
+        var release = new Release();
+        ReleaseScanMerger.Merge(release, Scan("H1", identified: true, titles: Title(0, suggestedKeep: true)));
+        var ripped = release.Discs[0].Titles[0];
+        ripped.Included = true;
+        ripped.RipStatus = RipJobStatus.Completed;
+        ripped.OutputPath = @"C:\rips\title00.mkv";
+
+        // A fresh identified re-scan whose DiscDB mapping no longer suggests keeping this title must not
+        // "un-include" it — otherwise a fully-ripped disc reads back as not-ripped (files still on disk).
+        ReleaseScanMerger.Merge(release, Scan("H1", identified: true, titles: Title(0, suggestedKeep: false)));
+
+        var after = release.Discs[0].Titles[0];
+        Assert.True(after.Included);
+        Assert.Equal(RipJobStatus.Completed, after.RipStatus);
+        Assert.Equal(@"C:\rips\title00.mkv", after.OutputPath);
+    }
+
+    [Fact]
+    public void IdentifiedScanCarriesTmdbIdOntoRelease()
+    {
+        var release = new Release();
+        ReleaseScanMerger.Merge(release, Scan("H1", identified: true, tmdbId: "68734", titles: Title(0)));
+        Assert.Equal("68734", release.TmdbId);
+
+        // A later identified scan can correct it; an unidentified one never wipes a known id.
+        ReleaseScanMerger.Merge(release, Scan("H1", identified: false, tmdbId: null, titles: Title(0)));
+        Assert.Equal("68734", release.TmdbId);
     }
 
     [Fact]

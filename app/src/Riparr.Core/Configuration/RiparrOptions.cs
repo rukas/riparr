@@ -50,6 +50,9 @@ public sealed class OutputOptions
     /// <summary>Staging root for identify-mode rips (unmatched discs, title-number filenames). Temp
     /// space — auto-created; files leave it via "Promote to library". Docker maps <c>/identify</c>.</summary>
     public string IdentifyPath { get; set; } = "Output/_identify";
+
+    /// <summary>Whether to skip downloading the cover image (front.jpg) into the rip folder.</summary>
+    public bool SkipCoverImageCopy { get; set; }
 }
 
 public sealed class DiscDbOptions
@@ -59,15 +62,39 @@ public sealed class DiscDbOptions
 }
 
 /// <summary>
-/// Settings for contributing disc data back to TheDiscDB. The app can't mint API keys (admin-only) and
-/// the contribution mutations require an authenticated session, so the UI hands those steps to the
-/// user's logged-in browser and only automates the one anonymous step: uploading the raw MakeMKV log.
-/// <see cref="BaseUrl"/> is the site host used for the deep link and to reconstruct the log-upload
-/// URL when the user pastes only the contribution/disc ids.
+/// Settings for contributing disc data back to TheDiscDB. The contribution mutations are bound to the
+/// logged-in Identity user (an admin-minted API key carries no user identity, so it can't own a
+/// contribution), which is why automated submission replays the browser session cookie
+/// (<see cref="AuthCookie"/>). Without a cookie the UI falls back to the guided hand-off and only
+/// automates the one anonymous step: uploading the raw MakeMKV log.
+/// <see cref="BaseUrl"/> is the site host used for the deep link, the contribution GraphQL endpoint
+/// (<see cref="GraphQlUrl"/>), and to reconstruct the log-upload URL from the contribution/disc ids.
 /// </summary>
 public sealed class ContributionOptions
 {
     public string BaseUrl { get; set; } = "https://thediscdb.com";
+
+    /// <summary>
+    /// The raw <c>.AspNetCore.Identity.Application</c> cookie value, captured from a logged-in
+    /// thediscdb.com browser session and replayed on the authenticated contribution mutations. Empty
+    /// when the user hasn't configured it (automated submit is then unavailable). Expires periodically
+    /// — a 302/401 from the server means it needs re-pasting.
+    /// </summary>
+    public string AuthCookie { get; set; } = "";
+
+    /// <summary>
+    /// Shared secret the browser-extension cookie-sync endpoint (<c>POST /api/contribution/cookie</c>)
+    /// requires in the <c>X-Riparr-Token</c> header. Empty disables the endpoint (returns 403), so the
+    /// cookie-push path is opt-in — upgrading Riparr never silently opens a write surface.
+    /// </summary>
+    public string CookieSyncToken { get; set; } = "";
+
+    /// <summary>The contribution GraphQL endpoint, derived from <see cref="BaseUrl"/>
+    /// (e.g. <c>https://thediscdb.com/graphql/contributions</c>).</summary>
+    public string GraphQlUrl => $"{BaseUrl.TrimEnd('/')}/graphql/contributions";
+
+    /// <summary>When the browser extension successfully pushed a session cookie last.</summary>
+    public DateTimeOffset? CookieLastSyncedAt { get; set; }
 }
 
 /// <summary>Which subtitle languages are kept by default.</summary>

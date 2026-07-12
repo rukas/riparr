@@ -88,6 +88,8 @@ else
                     <td>
                         @r.DisplayName
                         @if (!r.Identified) { <span class="badge bg-warning text-dark ms-1">unmatched</span> }
+                        @if (r.AllImported) { <span class="badge bg-primary ms-1">imported</span> }
+                        else if (r.AllSubmitted) { <span class="badge bg-success ms-1">contributed</span> }
                         @if (_expanded == r.Id)
                         {
                             @foreach (var disc in r.Discs.OrderBy(d => d.DiscNumber))
