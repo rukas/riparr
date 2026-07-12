@@ -16,6 +16,57 @@ public static class MakeMkvSelectionSettings
     public const string Key = "app_DefaultSelectionString";
     private const string WindowsSubKey = @"Software\MakeMKV";
 
+    // Sidecar file written while a rip owns the selection string. Its existence is the signal that a rip
+    // was in flight; its contents are the value to restore. This is what lets startup reconciliation tell
+    // a rule stranded by a mid-rip kill apart from one the user deliberately set in the MakeMKV GUI.
+    private const string BackupFileName = ".makemkv-selection.bak";
+    private const string UnsetMarker = "UNSET";       // previous value was "not configured"
+    private const string SetMarkerPrefix = "SET\n";   // previous value follows
+
+    /// <summary>The path of the crash-recovery sidecar under the app's data dir.</summary>
+    public static string BackupPath(string dataPath) =>
+        Path.Combine(Path.GetFullPath(dataPath), BackupFileName);
+
+    /// <summary>
+    /// Snapshot the current rule to <paramref name="backupPath"/>, then write <paramref name="rule"/>.
+    /// Pair every call with <see cref="RestoreAndClearBackup"/> (in a <c>finally</c>); if the process is
+    /// killed in between, the sidecar survives and startup reconciliation restores the snapshot.
+    /// </summary>
+    public static void BackupAndWrite(string rule, string backupPath)
+    {
+        var previous = ReadRule();
+        Directory.CreateDirectory(Path.GetDirectoryName(backupPath)!);
+        File.WriteAllText(backupPath, EncodeBackup(previous));
+        WriteRule(rule);
+    }
+
+    /// <summary>
+    /// If <paramref name="backupPath"/> exists, restore the snapshotted rule (or clear it, if none was
+    /// set) and delete the sidecar. No-op when there's no sidecar. Safe to call at startup and in a rip's
+    /// <c>finally</c> alike — it's how a stranded rule from an interrupted rip is undone.
+    /// </summary>
+    public static void RestoreAndClearBackup(string backupPath)
+    {
+        if (!File.Exists(backupPath)) return;
+
+        WriteRule(DecodeBackup(File.ReadAllText(backupPath)));
+        File.Delete(backupPath);
+    }
+
+    /// <summary>Serialize a snapshotted previous rule to the sidecar's contents (pure).</summary>
+    public static string EncodeBackup(string? previous) =>
+        previous is null ? UnsetMarker : SetMarkerPrefix + previous;
+
+    /// <summary>
+    /// The rule to restore from sidecar <paramref name="content"/>: the saved value for a <c>SET</c>
+    /// snapshot, or <c>null</c> (clear) for <c>UNSET</c> — and for anything unrecognized, where clearing
+    /// is the safe default (pure).
+    /// </summary>
+    public static string? DecodeBackup(string content) =>
+        content.StartsWith(SetMarkerPrefix, StringComparison.Ordinal)
+            ? content[SetMarkerPrefix.Length..]
+            : null;
+
     /// <summary>The current rule, or <c>null</c> when unset (MakeMKV then uses its built-in default).</summary>
     public static string? ReadRule()
     {
