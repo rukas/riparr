@@ -111,8 +111,46 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
                 {
                     <span class="badge bg-secondary ms-1">Disc @dn of @result.DiscCount</span>
                 }
+                @if (result.IsBoxset)
+                {
+                    <span class="badge bg-warning text-dark ms-1">Box set</span>
+                }
             </div>
-            <div class="text-muted small mt-1">Library folder: <code>@result.MediaFolder</code></div>
+            @if (result.IsBoxset)
+            {
+                var movieFolders = result.Titles
+                    .Where(t => t.IsMapped && !string.IsNullOrEmpty(t.MovieFolder))
+                    .Select(t => t.MovieFolder!)
+                    .Distinct()
+                    .ToList();
+                <div class="form-check mt-1">
+                    <input class="form-check-input" type="checkbox" id="boxsetSplit"
+                           checked="@Session.TreatAsBoxset"
+                           @onchange="e => Session.SetBoxsetMode(e.Value is true)" />
+                    <label class="form-check-label small" for="boxsetSplit"
+                           title="This release contains multiple movies. Checked: each movie gets its own library folder (what Plex/Jellyfin expect). Unchecked: everything goes into one shared folder.">
+                        Box set — one library folder per movie
+                    </label>
+                </div>
+                @if (Session.TreatAsBoxset)
+                {
+                    <div class="text-muted small mt-1">
+                        Movie folders:
+                        @foreach (var f in movieFolders)
+                        {
+                            <code class="ms-1">@f</code>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="text-muted small mt-1">Library folder: <code>@result.MediaFolder</code></div>
+                }
+            }
+            else
+            {
+                <div class="text-muted small mt-1">Library folder: <code>@result.MediaFolder</code></div>
+            }
         </div>
     </div>
 

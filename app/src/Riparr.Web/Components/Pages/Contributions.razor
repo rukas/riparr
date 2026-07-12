@@ -9,7 +9,10 @@
 @using Riparr.Core.Promotion
 @using Riparr.Core.Releases
 @using Riparr.Infrastructure.Promotion
+@using Riparr.Infrastructure.Services
 @using Riparr.Web.Services
+@inject ContributionImportChecker ImportChecker
+@inject IDiscDbContributionClient Contrib
 @inject IReleaseStore ReleaseStore
 @inject SessionState Session
 @inject NavigationManager Nav
@@ -49,11 +52,66 @@ else if (_releases.Count == 0)
 }
 else
 {
-    @foreach (var release in _releases)
+    var inProgress = _releases.Where(r => !IsCompleted(r)).OrderByDescending(r => r.UpdatedAt).ToList();
+    var completed = _releases.Where(IsCompleted).OrderByDescending(r => r.PromotedAt ?? r.UpdatedAt).ToList();
+
+    <h2 class="h5 mt-4 d-flex align-items-center gap-2">
+        In progress <span class="badge bg-secondary rounded-pill">@inProgress.Count</span>
+    </h2>
+    <p class="text-muted small">Candidates still being named, submitted, or promoted.</p>
+    @if (inProgress.Count == 0)
     {
-        var isOpen = _openId == release.Id;
-        var status = ContribStatus(release);
-        <div class="card mb-3">
+        <p class="text-muted small">Nothing in progress — every candidate has been submitted or promoted.</p>
+    }
+    else
+    {
+        @foreach (var release in inProgress)
+        {
+            @ReleaseCard(release)
+        }
+    }
+
+    <h2 class="h5 mt-5 d-flex align-items-center gap-2">
+        Completed <span class="badge bg-secondary rounded-pill">@completed.Count</span>
+    </h2>
+    <p class="text-muted small">Contributions submitted to TheDiscDB or promoted into your library.</p>
+    @if (completed.Count == 0)
+    {
+        <p class="text-muted small">Nothing completed yet.</p>
+    }
+    else
+    {
+        @foreach (var release in completed)
+        {
+            @ReleaseCard(release)
+        }
+    }
+}
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger mt-2">@_error</div>
+}
+}
+
+@code {
+    private List<Release>? _releases;
+    private Guid? _openId;
+    private string? _error;
+
+    // A candidate is "completed" once there's nothing left to do with it here: its ripped files have
+    // been promoted into the library, or every disc has been submitted to TheDiscDB. Everything else
+    // (needs naming, named-but-not-yet-submitted/promoted) is still in progress.
+    private static bool IsCompleted(Release r) => r.PromotedAt is not null || r.AllSubmitted;
+
+    // The release card, shared by the In progress / Completed sections. Defined as a template so both
+    // section headers always render (even when a section is empty) without duplicating the markup.
+    private RenderFragment<Release> ReleaseCard => release =>
+        @<div class="card mb-3" @key="release.Id">
+            @{
+                var isOpen = _openId == release.Id;
+                var status = ContribStatus(release);
+            }
             <div class="card-header d-flex align-items-center gap-2">
                 <span class="fw-semibold">@release.DisplayName</span>
                 <span class="badge bg-@status.Color ms-1">@status.Text</span>
@@ -106,6 +164,35 @@ else
                             <label class="form-label form-label-sm text-muted mb-1">UPC</label>
                             <input class="form-control form-control-sm" @bind="release.Upc" />
                         </div>
+                        <div class="col-2">
+                            <label class="form-label form-label-sm text-muted mb-1"
+                                   title="TheDiscDB links a contribution to a TMDB title. Auto-filled when the disc matched DiscDB; set it here (id or themoviedb.org URL) so automated submit can run.">
+                                TMDB id
+                            </label>
+                            <input class="form-control form-control-sm" @bind="release.TmdbId"
+                                   placeholder="e.g. 68734" />
+                        </div>
+                        @if (!isSeries)
+                        {
+                            <div class="col-12">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="boxset-@release.Id"
+                                           @bind="release.IsBoxset" />
+                                    <label class="form-check-label small" for="boxset-@release.Id"
+                                           title="Multiple different movies in one release. Promote gives each movie its own library folder, named from its Main Movie row (plus the Movie year field). Extras get a Movie dropdown to pick which movie they belong with.">
+                                        Box set — this release contains multiple different movies
+                                    </label>
+                                </div>
+                                @if (!release.IsBoxset && LooksLikeBoxset(release))
+                                {
+                                    <div class="alert alert-warning py-1 px-2 small mt-1 mb-0">
+                                        This looks like a box set: it has @BoxsetMovies.Movies(release).Count differently-named
+                                        Main Movies, which would otherwise all promote into one shared folder. Check the box above
+                                        to give each movie its own library folder.
+                                    </div>
+                                }
+                            </div>
+                        }
                         <div class="col-4">
                             <label class="form-label form-label-sm text-muted mb-1"
                                    title="TheDiscDB release slug (year-format-country). Leave blank to use the suggested default.">
@@ -153,7 +240,7 @@ else
 
                     @foreach (var disc in release.Discs.OrderBy(d => d.DiscNumber))
                     {
-                        <div class="d-flex align-items-center gap-2 mt-3 mb-1" style="max-width: 48rem;">
+                        <div class="d-flex align-items-center gap-2 mt-3 mb-1" style="max-width: 48rem;" @key="disc.ContentHash">
                             <h6 class="mb-0 text-nowrap">Disc @disc.DiscNumber —</h6>
                             <input class="form-control form-control-sm" style="max-width: 20rem;"
                                    @bind="disc.DiscName" placeholder="Disc name…" />
@@ -174,7 +261,7 @@ else
                             {
                                 <span class="text-warning" title="Unusual slug — convention is format-sXXdYY for TV (bd-s01d01), or bd / 4k / dvd for movies">⚠</span>
                             }
-                            @if (disc.ContributeSubmitted) { <span class="badge bg-success">Submitted</span> }
+                            @if (DiscBadge(disc) is { } b) { <span class="badge bg-@b.Color">@b.Text</span> }
                         </div>
 
                         <table class="table table-sm align-middle mb-2">
@@ -191,13 +278,20 @@ else
                                         <th style="width:5rem;">Season</th>
                                         <th style="width:5rem;">Episode</th>
                                     }
+                                    @if (release.IsBoxset && !isSeries)
+                                    {
+                                        <th style="width:11rem;"
+                                            title="Which movie of the set this title belongs to. Main Movies define the movies (their Movie year names the folder); extras pick one from the dropdown.">
+                                            Movie
+                                        </th>
+                                    }
                                     <th style="width:5.5rem;"></th>
                                 </tr>
                             </thead>
                             <tbody>
                                 @foreach (var title in disc.Titles.OrderBy(t => t.Index))
                                 {
-                                    <tr class="@(!title.Included ? "text-muted" : string.IsNullOrWhiteSpace(title.DiscDbName) ? "table-warning-subtle" : "")">
+                                    <tr @key="title.Index" class="@(!title.Included ? "text-muted" : string.IsNullOrWhiteSpace(title.DiscDbName) ? "table-warning-subtle" : "")">
                                         <td>@title.Index</td>
                                         <td class="text-muted small">
                                             @if (title.OutputPath is { } path)
@@ -254,6 +348,34 @@ else
                                                        disabled="@(!title.Included)" />
                                             </td>
                                         }
+                                        @if (release.IsBoxset && !isSeries)
+                                        {
+                                            <td>
+                                                @if (title.Type == "MainMovie")
+                                                {
+                                                    <div class="d-flex flex-column gap-1">
+                                                        <input class="form-control form-control-sm" type="number" value="@title.MovieYear"
+                                                               @onchange="e => title.MovieYear = ParseNullableInt(e.Value?.ToString())"
+                                                               placeholder="Movie year" title="This movie's release year — names its library folder, e.g. Daddy's Home (2015). Auto-filled from the TMDB id when one is set."
+                                                               disabled="@(!title.Included)" />
+                                                        <input class="form-control form-control-sm" value="@title.MovieTmdbId"
+                                                               @onchange="e => OnMovieTmdbChangedAsync(title, e.Value?.ToString())"
+                                                               placeholder="TMDB id" title="This movie's TMDB id (or themoviedb.org URL) — each movie of a box set becomes its own TheDiscDB contribution and needs its own id. Filling it auto-populates the year."
+                                                               disabled="@(!title.Included)" />
+                                                    </div>
+                                                }
+                                                else
+                                                {
+                                                    <select class="form-select form-select-sm" @bind="title.MovieName" disabled="@(!title.Included)">
+                                                        <option value="">(set folder)</option>
+                                                        @foreach (var m in BoxsetMovies.Movies(release))
+                                                        {
+                                                            <option value="@m.Name">@m.Name</option>
+                                                        }
+                                                    </select>
+                                                }
+                                            </td>
+                                        }
                                         <td>
                                             @if (title.Included)
                                             {
@@ -273,16 +395,46 @@ else
 
                         <div class="d-flex gap-2 mb-2">
                             <button class="btn btn-sm btn-primary" @onclick="() => SaveReleaseAsync(release)">Save</button>
-                            @if (!disc.ContributeSubmitted && disc.Titles.Any(t => t.Included)
-                                 && disc.Titles.Where(t => t.Included).All(t => !string.IsNullOrWhiteSpace(t.DiscDbName)))
+                            @if (disc.ContributeSubmitted)
                             {
+                                <span class="text-success small align-self-center">
+                                    @(disc.ContributionImported ? "Imported into TheDiscDB ✓" : "Submitted to TheDiscDB ✓")
+                                </span>
+                            }
+                            else if (!DiscTitlesNamed(disc))
+                            {
+                                <span class="text-muted small align-self-center">Name all titles to enable submit.</span>
+                            }
+                            else if (!Session.CanSubmitAutomatically)
+                            {
+                                @* Guided per-disc hand-off (no session cookie); auto mode uses the one
+                                   release-level submit button below instead. *@
                                 <button class="btn btn-sm btn-success" @onclick="() => SubmitDiscAsync(release, disc.ContentHash)">
                                     Submit disc @disc.DiscNumber to TheDiscDB
                                 </button>
                             }
-                            else if (!disc.ContributeSubmitted)
+                        </div>
+                    }
+
+                    @* Auto mode: one button submits the whole release (one contribution, all discs). *@
+                    @if (Session.CanSubmitAutomatically && ReleaseReadyDiscs(release) is { Count: > 0 } readyDiscs)
+                    {
+                        var unsubmitted = readyDiscs.Count(d => !d.ContributeSubmitted);
+                        <div class="d-flex gap-2 align-items-center mb-2">
+                            <button class="btn btn-sm btn-success" @onclick="() => SubmitReleaseAsync(release)">
+                                Submit release to TheDiscDB (@readyDiscs.Count disc@(readyDiscs.Count == 1 ? "" : "s"))
+                            </button>
+                            @if (unsubmitted == 0)
                             {
-                                <span class="text-muted small align-self-center">Name all titles to enable submit.</span>
+                                <span class="text-success small align-self-center">All discs submitted ✓</span>
+                            }
+                            @if (release.Discs.Any(d => d.ContributeSubmitted))
+                            {
+                                <button class="btn btn-sm btn-outline-danger"
+                                        @onclick="() => ResetReleaseSubmissionAsync(release)"
+                                        title="Clear the submitted flag and stored TheDiscDB contribution ids on all discs so the release can be submitted again.">
+                                    Reset submission
+                                </button>
                             }
                         </div>
                     }
@@ -317,25 +469,28 @@ else
                     }
                 </div>
             }
-        </div>
-    }
-}
-
-@if (_error is not null)
-{
-    <div class="alert alert-danger mt-2">@_error</div>
-}
-}
-
-@code {
-    private List<Release>? _releases;
-    private Guid? _openId;
-    private string? _error;
+        </div>;
 
     protected override async Task OnInitializedAsync()
     {
         Session.Changed += OnSessionChanged;
         await ReloadAsync();
+        // Best-effort background poll: if TheDiscDB has imported (or otherwise re-reviewed) any
+        // submitted contribution since the last check, refresh so the badges flip.
+        _ = RefreshImportStatusesAsync();
+    }
+
+    private async Task RefreshImportStatusesAsync()
+    {
+        try
+        {
+            if (await ImportChecker.RefreshAsync())
+                await InvokeAsync(async () => { await ReloadAsync(); StateHasChanged(); });
+        }
+        catch
+        {
+            // Status tracking is cosmetic — never let a failed poll break the page.
+        }
     }
 
     // Contribution candidates are the unidentified (not-in-TheDiscDB) releases. Legacy bare-format
@@ -382,6 +537,16 @@ else
         fresh.Year = edited.Year;
         fresh.Upc = edited.Upc;
         fresh.MediaType = edited.MediaType;
+        fresh.IsBoxset = edited.IsBoxset;
+        // TMDB id: blank clears it; an id or themoviedb.org URL is normalized to the bare id (a URL also
+        // sets movie/series). Unparseable junk is ignored so we never store a bad externalId.
+        if (string.IsNullOrWhiteSpace(edited.TmdbId))
+            fresh.TmdbId = null;
+        else if (TmdbReference.TryParse(edited.TmdbId, out var tmdbId, out var tmdbKind))
+        {
+            fresh.TmdbId = tmdbId;
+            if (tmdbKind is not null) fresh.MediaType = tmdbKind;
+        }
         fresh.ReleaseSlug = string.IsNullOrWhiteSpace(edited.ReleaseSlug)
             ? null
             : ContributionPlanBuilder.Slugify(edited.ReleaseSlug);
@@ -401,6 +566,9 @@ else
                 freshTitle.Season = editedTitle.Season;
                 freshTitle.Episode = editedTitle.Episode;
                 freshTitle.Included = editedTitle.Included;
+                freshTitle.MovieYear = editedTitle.MovieYear;
+                freshTitle.MovieName = string.IsNullOrWhiteSpace(editedTitle.MovieName) ? null : editedTitle.MovieName;
+                freshTitle.MovieTmdbId = string.IsNullOrWhiteSpace(editedTitle.MovieTmdbId) ? null : editedTitle.MovieTmdbId;
             }
         }
     }
@@ -483,6 +651,104 @@ else
         catch (Exception ex) { _error = $"Could not open release: {ex.Message}"; }
     }
 
+    // The box-set nudge: 2+ differently-named Main Movies would all promote into one folder unless
+    // the user opts into box-set mode.
+    private static bool LooksLikeBoxset(Release release) => BoxsetMovies.Movies(release).Count > 1;
+
+    // A box-set Main Movie's TMDB id changed: normalize (bare id or themoviedb.org URL), then
+    // auto-fill the movie's year from TheDiscDB's TMDB proxy — the year names the movie's library
+    // folder, so pulling it from TMDB beats retyping it. Best-effort: no cookie / bad id just skips.
+    private async Task OnMovieTmdbChangedAsync(ReleaseTitle title, string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            title.MovieTmdbId = null;
+            return;
+        }
+        title.MovieTmdbId = TmdbReference.TryParse(raw, out var id, out _) ? id : raw.Trim();
+
+        if (title.MovieYear is null && title.MovieTmdbId is { } tmdb)
+        {
+            try
+            {
+                var meta = await Contrib.GetExternalMetadataAsync(tmdb);
+                if (meta.Success && meta.Year is int y) title.MovieYear = y;
+            }
+            catch
+            {
+                // Cosmetic auto-fill — never let a lookup failure break the grid.
+            }
+        }
+    }
+
+    // A disc is submit-ready when every included title has a name.
+    private static bool DiscTitlesNamed(ReleaseDisc disc) =>
+        disc.Titles.Any(t => t.Included)
+        && disc.Titles.Where(t => t.Included).All(t => !string.IsNullOrWhiteSpace(t.DiscDbName));
+
+    // The release's discs that are ready to contribute (have named, included titles); null-safe empty list.
+    private static List<ReleaseDisc> ReleaseReadyDiscs(Release release) =>
+        release.Discs.Where(DiscTitlesNamed).OrderBy(d => d.DiscNumber).ToList();
+
+    // Open the hand-off panel for the release; its auto-submit button sends all discs in one contribution.
+    private async Task SubmitReleaseAsync(Release release)
+    {
+        _error = null;
+        try
+        {
+            await SaveReleaseAsync(release);
+            var first = ReleaseReadyDiscs(release).FirstOrDefault();
+            if (first is null) return;
+            await Session.OpenContributionAsync(release.Id, first.ContentHash);
+        }
+        catch (Exception ex) { _error = $"Could not open release: {ex.Message}"; }
+    }
+
+    // Clear a disc's submission state (submitted flag + stored TheDiscDB contribution/disc ids) so it can
+    // be submitted again — the next submit starts a fresh contribution rather than resuming.
+    private async Task ResetDiscSubmissionAsync(Release release, string discContentHash)
+    {
+        _error = null;
+        try
+        {
+            await ReleaseStore.UpdateAsync(release.Id, fresh =>
+            {
+                if (fresh.FindDisc(discContentHash) is { } d)
+                {
+                    d.ContributeSubmitted = false;
+                    d.ContributionId = null;
+                    d.ContributionDiscId = null;
+                    d.ContributionStatus = null;
+                }
+            });
+            await ReloadAsync();
+        }
+        catch (Exception ex) { _error = $"Reset failed: {ex.Message}"; }
+    }
+
+    // Clear submission state for all discs in a release at once — one reset per release.
+    private async Task ResetReleaseSubmissionAsync(Release release)
+    {
+        _error = null;
+        try
+        {
+            await ReleaseStore.UpdateAsync(release.Id, fresh =>
+            {
+                fresh.BoxsetContributionId = null;
+                foreach (var d in fresh.Discs)
+                {
+                    d.ContributeSubmitted = false;
+                    d.ContributionId = null;
+                    d.ContributionDiscId = null;
+                    d.ContributionStatus = null;
+                    foreach (var t in d.Titles) t.MovieContributionId = null;
+                }
+            });
+            await ReloadAsync();
+        }
+        catch (Exception ex) { _error = $"Reset failed: {ex.Message}"; }
+    }
+
     private void AddDisc(Release release)
     {
         // Scanning happens on the Scan page, so this one does navigate there.
@@ -502,9 +768,21 @@ else
     });
 
     private static (string Text, string Color) ContribStatus(Release r) =>
-        r.AllSubmitted ? ("Submitted", "success")
+        r.AllImported ? ("Imported", "primary")
+        : r.AllSubmitted ? ("Submitted", "success")
         : r.AllTitlesNamed ? ("Ready to submit", "primary")
         : ("Needs naming", "secondary");
+
+    // Per-disc contribution badge: reflects the last-known TheDiscDB review status once submitted.
+    private static (string Text, string Color)? DiscBadge(ReleaseDisc d) =>
+        !d.ContributeSubmitted ? null
+        : d.ContributionStatus switch
+        {
+            "IMPORTED" => ("Imported", "primary"),
+            "REJECTED" => ("Rejected", "danger"),
+            "CHANGES_REQUESTED" => ("Changes requested", "warning text-dark"),
+            _ => ("Submitted", "success"),
+        };
 
     private static int? ParseNullableInt(string? value) => int.TryParse(value, out var n) ? n : null;
 

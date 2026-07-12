@@ -17,7 +17,10 @@ public sealed record RipJobContext(
     int DiscCount = 1,
     bool Identified = false,
     string? MediaFolderOverride = null,
-    bool IdentifyMode = false);
+    bool IdentifyMode = false,
+    // Box-set folder splitting: null follows the scan's detection; the Review checkbox passes an
+    // explicit user choice (unchecked = keep everything in one folder like a normal release).
+    bool? SplitBoxset = null);
 
 /// <summary>
 /// Builds a <see cref="RipJob"/> from a completed scan + the user's title selection + a
@@ -42,6 +45,14 @@ public static class RipJobFactory
         // identify staging root for identify rips — title-number filenames there, so a wrong-name guess
         // never pollutes the media library).
         var baseFolder = ctx.MediaFolderOverride is { Length: > 0 } mf ? mf : scan.MediaFolder;
+        // Identified box set with folder splitting on: each title path leads with its own
+        // "Movie (Year)" folder, so the job writes straight under the library root — nesting them
+        // in a set-level folder would hide the movies from Plex/Jellyfin.
+        var splitBoxset = (ctx.SplitBoxset ?? scan.IsBoxset) && scan.IsBoxset && ctx.Identified && !identifyMode;
+        if (splitBoxset)
+        {
+            baseFolder = "";
+        }
         // Discs of an unmatched/identify multi-disc set each get their own "Disc NN" subfolder — the
         // generic title-number filenames repeat per disc, so a shared flat folder would collide (the old
         // "Title_00 (2).mkv" bug). Matched (Track A) rips keep the flat Plex/Jellyfin library layout:
@@ -64,7 +75,7 @@ public static class RipJobFactory
                 TitleIndex = t.LocalIndex,
                 OutputFileName = identifyMode
                     ? IdentifyOutputName(t.LocalIndex, t.Duration, segByIndex.GetValueOrDefault(t.LocalIndex, ""))
-                    : ResolveOutputName(t, nameOverrides),
+                    : ResolveOutputName(t, nameOverrides, splitBoxset),
                 SourceFile = t.SourceFile,
                 Duration = t.Duration,
                 DisplaySize = t.DisplaySize,
@@ -93,10 +104,13 @@ public static class RipJobFactory
     }
 
     // Prefer a user-supplied override (sanitized per path segment); otherwise the template name,
-    // falling back to a generic Title_NN so the output filename is never empty.
-    private static string ResolveOutputName(ScanTitle title, IReadOnlyDictionary<int, string>? overrides)
+    // falling back to a generic Title_NN so the output filename is never empty. Box-set splitting
+    // leads the fallback with the title's own movie folder (overrides already carry theirs).
+    private static string ResolveOutputName(ScanTitle title, IReadOnlyDictionary<int, string>? overrides, bool splitBoxset = false)
     {
         var fallback = title.ResolvedName ?? $"Title_{title.LocalIndex:00}";
+        if (splitBoxset && title.MovieFolder is { Length: > 0 } movieFolder)
+            fallback = $"{movieFolder}/{fallback}";
 
         if (overrides is not null
             && overrides.TryGetValue(title.LocalIndex, out var raw)

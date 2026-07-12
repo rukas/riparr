@@ -136,7 +136,18 @@ public sealed class PromotionService(
         foreach (var file in plan.CleanupFiles)
             TryDelete(() => File.Delete(file), file);
 
-        PromoteCoverArt(plan);
+        // A box set has no single release folder for the poster — dropping front.jpg at the library
+        // root would be wrong, so the staged covers are deleted (they'd otherwise keep the staging
+        // dirs non-empty and undeletable).
+        if (plan.IsBoxset)
+        {
+            foreach (var cover in plan.StagingDirectories.Select(d => Path.Combine(d, "front.jpg")).Where(File.Exists))
+                TryDelete(() => File.Delete(cover), cover);
+        }
+        else
+        {
+            PromoteCoverArt(plan);
+        }
 
         foreach (var dir in plan.StagingDirectories) // deepest-first
         {

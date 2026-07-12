@@ -29,11 +29,16 @@ public sealed record ScanResult(
     string? DiscSlug = null,
     string? ReleaseDate = null,
     string? MediaType = null,
+    // TMDB id of the matched media item, carried for the contribute hand-off (the contribution's externalId).
+    string? TmdbId = null,
     // Track fork: Identified == matched to a TheDiscDB release (Track A) vs unmatched (Track B). DiscFormat
     // + ReleaseDiscs drive the matched header and the multi-disc checklist.
     bool Identified = false,
     string? DiscFormat = null,
     IReadOnlyList<ReleaseDiscSummary>? ReleaseDiscs = null,
+    // Box set: multiple different movies in one release. Title paths carry their own
+    // "Movie (Year)/" folder, and the rip's base directory is the library root.
+    bool IsBoxset = false,
     // Set when the release's destination library folder (Movies/&lt;Media (Year)&gt; or TV/…) already exists
     // on disk, so the Review screen can warn that this title may already be in the library before ripping.
     // Only meaningful for identified (Track A) scans; unmatched discs have no library folder yet.
@@ -58,7 +63,10 @@ public sealed record ScanTitle(
     string SourceFile,
     int? Season = null,
     int? Episode = null,
-    IReadOnlyList<ScanTrack>? Tracks = null);
+    IReadOnlyList<ScanTrack>? Tracks = null,
+    // Box set only: the movie's own library folder this title belongs to (or the boxset-level
+    // fallback). Composed as "{MovieFolder}/{ResolvedName}" when the user keeps folder splitting on.
+    string? MovieFolder = null);
 
 /// <summary>
 /// One stream of a title for the Review grid's track checkboxes: the parsed MakeMKV attributes
