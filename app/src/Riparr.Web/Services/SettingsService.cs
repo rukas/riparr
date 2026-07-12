@@ -40,6 +40,8 @@ public sealed class SettingsService(IOptionsMonitor<RiparrOptions> options, IHos
                 MoviesPath = c.Output.MoviesPath,
                 SeriesPath = c.Output.SeriesPath,
                 IdentifyPath = c.Output.IdentifyPath,
+                SkipCoverImageCopy = c.Output.SkipCoverImageCopy,
+                MinFreeSpaceGb = c.Output.MinFreeSpaceGb,
             },
             DiscDb = new DiscDbOptions { ApiUrl = c.DiscDb.ApiUrl, ImageBaseUrl = c.DiscDb.ImageBaseUrl },
             Contribution = new ContributionOptions

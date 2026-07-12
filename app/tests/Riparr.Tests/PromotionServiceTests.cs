@@ -226,4 +226,127 @@ public class PromotionServiceTests : IDisposable
         Assert.False(result.Success);
         Assert.Contains(result.Errors, e => e.Contains("already promoted"));
     }
+
+    private string StageFileIn(string dir, string name)
+    {
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, name);
+        File.WriteAllText(path, "mkv-bytes");
+        return path;
+    }
+
+    // A two-disc release with each disc's files in its own staging folder.
+    private Release TwoDiscStagedRelease()
+    {
+        var disc1Dir = Path.Combine(IdentifyRoot, "DISC_ONE");
+        var disc2Dir = Path.Combine(IdentifyRoot, "DISC_TWO");
+        return new Release
+        {
+            MediaTitle = "Some Set", Year = 2001, MediaType = "Movie", Identified = false,
+            Discs =
+            [
+                new ReleaseDisc
+                {
+                    DiscNumber = 1, ContentHash = "HASH1", OutputDirectory = disc1Dir,
+                    Titles = [ new ReleaseTitle { Index = 0, Included = true, RipStatus = RipJobStatus.Completed, OutputPath = StageFileIn(disc1Dir, "d1t0.mkv") } ],
+                },
+                new ReleaseDisc
+                {
+                    DiscNumber = 2, ContentHash = "HASH2", OutputDirectory = disc2Dir,
+                    Titles =
+                    [
+                        new ReleaseTitle { Index = 0, Included = true, RipStatus = RipJobStatus.Completed, OutputPath = StageFileIn(disc2Dir, "d2t0.mkv") },
+                        new ReleaseTitle { Index = 1, Included = true, RipStatus = RipJobStatus.Completed, OutputPath = StageFileIn(disc2Dir, "d2t1.mkv") },
+                    ],
+                },
+            ],
+        };
+    }
+
+    [Fact]
+    public async Task RemoveDiscDeletesItsFilesAndDropsItKeepingOtherDiscs()
+    {
+        var (service, store) = NewService();
+        var release = TwoDiscStagedRelease();
+        var disc2Dir = release.Discs[1].OutputDirectory!;
+        var disc1File = release.Discs[0].Titles[0].OutputPath!;
+        await store.UpsertAsync(release);
+
+        var result = await service.RemoveDiscAsync(release.Id, "HASH2");
+
+        Assert.True(result.Success);
+        Assert.Equal(2, result.DeletedFiles);
+        Assert.False(result.ReleaseDeleted);
+        Assert.False(Directory.Exists(disc2Dir)); // emptied then removed
+        Assert.True(File.Exists(disc1File));       // the other disc's files are untouched
+
+        var loaded = await store.GetAsync(release.Id);
+        Assert.NotNull(loaded);
+        Assert.Single(loaded.Discs);
+        Assert.Equal("HASH1", loaded.Discs[0].ContentHash);
+    }
+
+    [Fact]
+    public async Task RemovingTheLastDiscDeletesTheReleaseAndItsFiles()
+    {
+        var (service, store) = NewService();
+        var release = StagedRelease();
+        var file0 = release.Discs[0].Titles[0].OutputPath!;
+        await store.UpsertAsync(release);
+
+        var result = await service.RemoveDiscAsync(release.Id, "HASH1");
+
+        Assert.True(result.Success);
+        Assert.True(result.ReleaseDeleted);
+        Assert.Equal(2, result.DeletedFiles);
+        Assert.False(File.Exists(file0));
+        Assert.False(Directory.Exists(StagingDir));
+        Assert.Null(await store.GetAsync(release.Id));
+    }
+
+    [Fact]
+    public async Task RemoveDiscLeavesASharedDirectoryThatStillHasOtherFiles()
+    {
+        var (service, store) = NewService();
+        var shared = Path.Combine(MoviesRoot, "Shared (2001)");
+        var keep = StageFileIn(shared, "other-disc.mkv");
+        var release = new Release
+        {
+            MediaTitle = "Shared", Year = 2001, MediaType = "Movie", Identified = false,
+            Discs =
+            [
+                new ReleaseDisc
+                {
+                    DiscNumber = 1, ContentHash = "H1", OutputDirectory = shared,
+                    Titles = [ new ReleaseTitle { Index = 0, Included = true, RipStatus = RipJobStatus.Completed, OutputPath = StageFileIn(shared, "remove-me.mkv") } ],
+                },
+                new ReleaseDisc { DiscNumber = 2, ContentHash = "H2", Titles = [] },
+            ],
+        };
+        await store.UpsertAsync(release);
+
+        var result = await service.RemoveDiscAsync(release.Id, "H1");
+
+        Assert.True(result.Success);
+        Assert.Equal(1, result.DeletedFiles);
+        Assert.True(Directory.Exists(shared)); // still holds the other disc's file → kept
+        Assert.True(File.Exists(keep));
+        Assert.False(File.Exists(Path.Combine(shared, "remove-me.mkv")));
+    }
+
+    [Fact]
+    public async Task RemoveDiscOnMissingReleaseOrDiscReportsFailure()
+    {
+        var (service, store) = NewService();
+        var release = StagedRelease();
+        await store.UpsertAsync(release);
+
+        var missingRelease = await service.RemoveDiscAsync(Guid.NewGuid(), "HASH1");
+        Assert.False(missingRelease.Success);
+        Assert.Contains(missingRelease.Errors, e => e.Contains("Release not found"));
+
+        var missingDisc = await service.RemoveDiscAsync(release.Id, "NOPE");
+        Assert.False(missingDisc.Success);
+        Assert.Contains(missingDisc.Errors, e => e.Contains("Disc not found"));
+    }
 }

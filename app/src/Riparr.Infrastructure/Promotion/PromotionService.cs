@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
 using Riparr.Core.Promotion;
+using Riparr.Core.Releases;
 using Riparr.Infrastructure.Io;
 
 namespace Riparr.Infrastructure.Promotion;
@@ -17,18 +18,32 @@ public sealed record PromotionResult(
     IReadOnlyList<string> SkippedMissing,
     IReadOnlyList<string> Errors);
 
+/// <summary>Progress tick for a promote run: the file currently being moved and its position in the plan
+/// (<see cref="Current"/> of <see cref="Total"/>).</summary>
+public sealed record PromotionProgress(int Current, int Total, string FileName);
+
+/// <summary>Outcome of removing a single disc from a release. <see cref="ReleaseDeleted"/> is true when the
+/// disc was the release's last one (the whole release is dropped rather than left empty).</summary>
+public sealed record DiscRemovalResult(
+    bool Success,
+    int DeletedFiles,
+    bool ReleaseDeleted,
+    IReadOnlyList<string> Errors);
+
 /// <summary>
 /// Executes "Promote to library": moves a release's named identify rips from the staging folder into the
 /// movie/TV library layout (per <see cref="PromotionPlanner"/>), records the new paths on the release, and
 /// cleans up the staging leftovers. Per-move failures are recorded and skipped — partial progress is kept
-/// and persisted, and a re-run only plans the titles still in staging.
+/// and persisted, and a re-run only plans the titles still in staging. Also owns the inverse operation,
+/// <see cref="RemoveDiscAsync"/>: dropping a disc from a release and deleting its ripped files from disk.
 /// </summary>
 public sealed class PromotionService(
     IReleaseStore releases,
     IOptionsMonitor<RiparrOptions> options,
     ILogger<PromotionService> logger)
 {
-    public async Task<PromotionResult> PromoteAsync(Guid releaseId, CancellationToken ct = default)
+    public async Task<PromotionResult> PromoteAsync(
+        Guid releaseId, IProgress<PromotionProgress>? progress = null, CancellationToken ct = default)
     {
         // Plan from the freshest stored copy — never a UI-passed one (same re-apply-your-own-intent
         // discipline as every other Release writer).
@@ -57,7 +72,7 @@ public sealed class PromotionService(
 
         // The moves are sync file I/O (potentially slow across volumes) — keep them off the caller's
         // (Blazor circuit) thread, same pattern as the MediaLinks File.Exists checks.
-        var (moved, skippedMissing, errors) = await Task.Run(() => ExecuteMoves(plan), ct);
+        var (moved, skippedMissing, errors) = await Task.Run(() => ExecuteMoves(plan, progress), ct);
 
         var fullSuccess = errors.Count == 0;
 
@@ -93,15 +108,114 @@ public sealed class PromotionService(
         return new PromotionResult(errors.Count == 0, plan.DestinationDirectory, moved.Count, skippedMissing, errors);
     }
 
+    /// <summary>
+    /// Remove one disc from a release: delete its ripped files from disk (each title's output file, plus
+    /// orphaned cover art / now-empty folders), then drop the disc from the aggregate — or delete the whole
+    /// release if it was the last disc. File deletes are best-effort and reported; the store is only updated
+    /// after the deletes run.
+    /// </summary>
+    public async Task<DiscRemovalResult> RemoveDiscAsync(Guid releaseId, string contentHash, CancellationToken ct = default)
+    {
+        var release = await releases.GetAsync(releaseId, ct);
+        if (release is null)
+            return new DiscRemovalResult(false, 0, false, ["Release not found."]);
+
+        var disc = release.FindDisc(contentHash);
+        if (disc is null)
+            return new DiscRemovalResult(false, 0, false, ["Disc not found in this release."]);
+
+        // File I/O off the caller's (Blazor circuit) thread, same as the promote moves.
+        var (deleted, errors) = await Task.Run(() => DeleteDiscFiles(disc), ct);
+
+        var wasLastDisc = release.Discs.Count <= 1;
+        if (wasLastDisc)
+        {
+            // Nothing left to keep the release around for — drop it rather than leave a disc-less shell.
+            await releases.DeleteAsync(releaseId, ct);
+        }
+        else
+        {
+            await releases.UpdateAsync(releaseId, fresh =>
+            {
+                if (fresh.FindDisc(contentHash) is { } target)
+                {
+                    fresh.Discs.Remove(target);
+                    fresh.RecomputeStatus();
+                }
+            }, ct);
+        }
+
+        logger.LogInformation(
+            "Removed disc {Hash} from release {ReleaseId}: {Deleted} file(s) deleted, {Errors} error(s){ReleaseDeleted}",
+            contentHash, releaseId, deleted, errors.Count, wasLastDisc ? " (release deleted)" : "");
+
+        return new DiscRemovalResult(errors.Count == 0, deleted, wasLastDisc, errors);
+    }
+
+    // Delete a disc's ripped files (each included/ripped title's OutputPath), then tidy the directories
+    // they lived in: an orphaned front.jpg (the only survivor) and the folder itself when it's now empty.
+    // Empty-only guards mean a shared library folder that still holds other discs' files is left intact.
+    private (int Deleted, List<string> Errors) DeleteDiscFiles(ReleaseDisc disc)
+    {
+        var deleted = 0;
+        var errors = new List<string>();
+        var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(disc.OutputDirectory)) dirs.Add(disc.OutputDirectory);
+
+        var files = disc.Titles
+            .Select(t => t.OutputPath)
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => p!)
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var file in files)
+        {
+            try
+            {
+                if (!File.Exists(file)) continue;
+                if (Path.GetDirectoryName(file) is { } dir) dirs.Add(dir);
+                File.Delete(file);
+                deleted++;
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"{Path.GetFileName(file)}: {ex.Message}");
+                logger.LogError(ex, "Remove-disc: failed to delete {File}", file);
+            }
+        }
+
+        foreach (var dir in dirs)
+        {
+            TryDelete(() =>
+            {
+                if (!Directory.Exists(dir)) return;
+                var remaining = Directory.EnumerateFileSystemEntries(dir).ToList();
+                // Orphaned cover art: if the disc's files are gone and only front.jpg is left, clear it too.
+                if (remaining is [var only] && string.Equals(Path.GetFileName(only), "front.jpg", StringComparison.OrdinalIgnoreCase))
+                {
+                    File.Delete(only);
+                    remaining = [];
+                }
+                if (remaining.Count == 0) Directory.Delete(dir);
+            }, dir);
+        }
+
+        return (deleted, errors);
+    }
+
     private (List<(int DiscNumber, int TitleIndex, string NewPath)> Moved, List<string> SkippedMissing, List<string> Errors)
-        ExecuteMoves(PromotionPlan plan)
+        ExecuteMoves(PromotionPlan plan, IProgress<PromotionProgress>? progress)
     {
         var moved = new List<(int, int, string)>();
         var skippedMissing = new List<string>();
         var errors = new List<string>();
 
+        var total = plan.Moves.Count;
+        var current = 0;
         foreach (var move in plan.Moves)
         {
+            current++;
+            progress?.Report(new PromotionProgress(current, total, Path.GetFileName(move.SourcePath)));
             // Re-check at execution time — the plan's probe result may be stale.
             if (!File.Exists(move.SourcePath))
             {
