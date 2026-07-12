@@ -338,7 +338,8 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
         <button class="btn btn-success" @onclick="RipSelectedGuarded" disabled="@(KeptCount == 0)">
             Rip selected (@KeptCount)
         </button>
-        <button class="btn btn-secondary" @onclick="Session.ScanAnother">Scan another</button>
+        <button class="btn btn-outline-secondary" @onclick="Session.CancelScan"
+                title="Discard this scan without ripping and go back to the scan form">Cancel</button>
     </div>
 }
 else if (Session.Current == SessionState.Phase.Review && Session.Result is not null)
@@ -469,7 +470,8 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
         <button class="btn btn-success" @onclick="Session.RipSelectedAsync" disabled="@(KeptCount == 0)">
             Rip (@KeptCount)
         </button>
-        <button class="btn btn-secondary" @onclick="Session.ScanAnother">Scan another</button>
+        <button class="btn btn-outline-secondary" @onclick="Session.CancelScan"
+                title="Discard this scan without ripping and go back to the scan form">Cancel</button>
     </div>
 }
 else if (Session.Current == SessionState.Phase.Contributing && Session.Contribution is not null)

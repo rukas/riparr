@@ -926,6 +926,16 @@ public sealed class SessionState
         Reset();
     }
 
+    /// <summary>Discard the just-scanned disc without ripping and return to the scan form. Mid-set (the
+    /// release already has another disc or a ripped one), the release context is kept so the next disc can
+    /// be scanned right away; for a one-off scan it's a full reset back to an empty form.</summary>
+    public void CancelScan()
+    {
+        var midSet = CurrentRelease is { } r && (r.Discs.Count > 1 || r.RippedDiscCount > 0);
+        if (midSet) ScanNextDisc();
+        else ScanAnother();
+    }
+
     /// <summary>Finish scanning/ripping this release. The release is already persisted, so this just clears
     /// the session — naming + contributing happen later from the Contributions tab.</summary>
     public void FinishScanning() => Reset();
