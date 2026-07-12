@@ -466,6 +466,11 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
         and (optionally) submit the release to TheDiscDB.
     </p>
 
+    @if (Session.Error is { } ripError)
+    {
+        <div class="alert alert-danger">@ripError</div>
+    }
+
     <div class="d-flex gap-2 flex-wrap">
         <button class="btn btn-success" @onclick="Session.RipSelectedAsync" disabled="@(KeptCount == 0)">
             Rip (@KeptCount)
