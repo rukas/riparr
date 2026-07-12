@@ -79,6 +79,7 @@ public static class RipJobFactory
                 SourceFile = t.SourceFile,
                 Duration = t.Duration,
                 DisplaySize = t.DisplaySize,
+                Size = t.Size,
                 SelectionRule = selectionRules?.GetValueOrDefault(t.LocalIndex),
                 TrackSummary = trackSummaries?.GetValueOrDefault(t.LocalIndex) ?? "",
             })
@@ -120,6 +121,7 @@ public static class RipJobFactory
                 SourceFile = t.SourceFile,
                 Duration = t.Duration,
                 DisplaySize = t.DisplaySize,
+                Size = t.Size,
                 SelectionRule = t.SelectionRule,
                 TrackSummary = t.TrackSummary,
             })

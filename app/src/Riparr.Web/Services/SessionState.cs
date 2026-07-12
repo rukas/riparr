@@ -7,6 +7,7 @@ using Riparr.Core.Naming;
 using Riparr.Core.Releases;
 using Riparr.Core.Tracks;
 using Riparr.Core.Util;
+using Riparr.Infrastructure.Io;
 using Riparr.Infrastructure.Jobs;
 using Riparr.Infrastructure.Services;
 
@@ -316,6 +317,40 @@ public sealed class SessionState
     private List<int> KeptIndices() =>
         Result is null ? [] : [.. Result.Titles.Where(t => Keep.GetValueOrDefault(t.LocalIndex)).Select(t => t.LocalIndex)];
 
+    private const long BytesPerGb = 1024L * 1024 * 1024;
+
+    /// <summary>
+    /// Error message when starting this rip would leave the target volume below the free-space floor, else
+    /// <c>null</c>. Sums the selected titles' sizes with the sizes of every queued/running rip writing to
+    /// the <em>same volume</em> (those will keep consuming space) plus the configured minimum-free floor,
+    /// and compares against the volume's current free bytes. Returns <c>null</c> (doesn't block) when the
+    /// free space can't be determined. Deliberately conservative — it counts each in-flight rip's full
+    /// size rather than only its unwritten remainder, since exact progress bytes aren't tracked.
+    /// </summary>
+    private string? DiskSpaceError(string outputRoot, IReadOnlyCollection<int> selectedIndices)
+    {
+        if (Result is null) return null;
+        if (DiskSpace.FreeBytes(outputRoot) is not { } freeBytes) return null; // undeterminable → don't block
+
+        var newBytes = Result.Titles.Where(t => selectedIndices.Contains(t.LocalIndex)).Sum(t => t.Size);
+        var inFlightBytes = _store.GetAll()
+            .Where(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running)
+            .Where(j => DiskSpace.SameVolume(j.OutputDirectory, outputRoot))
+            .Sum(j => j.Titles.Sum(t => t.Size));
+        var minFree = Math.Max(0, (long)(_options.CurrentValue.Output.MinFreeSpaceGb * BytesPerGb));
+
+        if (freeBytes >= newBytes + inFlightBytes + minFree) return null;
+
+        static string Gb(long b) => (b / (double)BytesPerGb).ToString("0.0");
+        var volume = DiskSpace.VolumeFor(outputRoot)?.Name ?? outputRoot;
+        var msg = $"Not enough free space on {volume}: this disc needs {Gb(newBytes)} GB";
+        if (inFlightBytes > 0) msg += $", another {Gb(inFlightBytes)} GB is still ripping to this volume";
+        if (minFree > 0) msg += $", and a {Gb(minFree)} GB minimum-free floor is set";
+        msg += $" — but only {Gb(freeBytes)} GB is free. Free up space"
+             + (minFree > 0 ? " or lower the minimum free space in Settings." : ".");
+        return msg;
+    }
+
     private async Task EnqueueAsync(IEnumerable<int> titleIndices)
     {
         if (Result is null || CurrentRelease is null || CurrentDisc is null) return;
@@ -334,6 +369,15 @@ public sealed class SessionState
         {
             Error = $"{(CurrentRelease.IsSeries ? "TV" : "Movie")} library folder not found: {outputRoot} — " +
                     "create it or fix the path in Settings.";
+            Notify();
+            return;
+        }
+
+        // Pre-rip disk-space guard: the target volume must have room for this disc's selected titles plus
+        // whatever in-progress rips on the same volume will still write, and keep the configured free floor.
+        if (DiskSpaceError(outputRoot, indices) is { } spaceError)
+        {
+            Error = spaceError;
             Notify();
             return;
         }
