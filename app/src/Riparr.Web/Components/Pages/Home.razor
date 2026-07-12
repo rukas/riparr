@@ -25,12 +25,55 @@
     }
     else
     {
+        @if (Session.RipStartedMessage is { } started)
+        {
+            <div class="alert alert-success alert-dismissible">
+                @started — track it on the <a href="jobs">Rips</a> page.
+                @if (Session.RipStartedIdentify)
+                {
+                    <div class="small mt-1">
+                        This disc wasn't in TheDiscDB, so it's ripping to staging — name the titles on the
+                        <a href="contributions">Contributions</a> page afterwards, then promote them into
+                        your library.
+                    </div>
+                }
+                <button type="button" class="btn-close" aria-label="Close" @onclick="Session.DismissRipStarted"></button>
+            </div>
+        }
         @if (Session.ContinuingSet && Session.CurrentRelease is { } cont)
         {
-            <div class="alert alert-info">
-                Continuing <strong>@cont.DisplayName</strong> —
-                @cont.RippedDiscCount of @cont.DiscCount disc(s) ripped. Insert the next disc and scan it;
-                the resolved release is kept.
+            var ripping = Session.CurrentReleaseHasActiveRip;
+            <div class="card border-info mb-1" style="max-width: 40rem;">
+                <div class="card-body py-2">
+                    <div class="fw-semibold mb-2">
+                        @(ripping ? "A disc of this set is still ripping. What's this next disc?"
+                                  : "You're mid-set. What's this next disc?")
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="ripTarget" id="ripTargetContinue"
+                               checked="@_ripTargetContinue" @onchange="ChooseContinue" />
+                        <label class="form-check-label" for="ripTargetContinue">
+                            Continue <strong>@cont.DisplayName</strong> —
+                            @cont.RippedDiscCount of @cont.DiscCount disc(s) ripped.
+                            @if (ripping)
+                            {
+                                <span class="text-muted">Same folder (locked while it rips).</span>
+                            }
+                            else
+                            {
+                                <span class="text-muted">The resolved release is kept.</span>
+                            }
+                        </label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="ripTarget" id="ripTargetDifferent"
+                               checked="@(!_ripTargetContinue)" @onchange="ChooseDifferent" />
+                        <label class="form-check-label" for="ripTargetDifferent">
+                            Rip a <strong>different</strong> release @(ripping ? "in parallel" : "instead") —
+                            <span class="text-muted">starts fresh; enter a new UPC.</span>
+                        </label>
+                    </div>
+                </div>
             </div>
         }
         <div class="row g-3" style="max-width: 40rem;">
@@ -39,7 +82,14 @@
                 <select class="form-select" @bind="Session.DriveIndex">
                     @foreach (var d in _drives)
                     {
-                        <option value="@d.Index">[@d.Index] @d.Name @d.Description</option>
+                        @if (_busyDrives.Contains(d.Index))
+                        {
+                            <option value="@d.Index" disabled>[@d.Index] @d.Name @d.Description (ripping)</option>
+                        }
+                        else
+                        {
+                            <option value="@d.Index">[@d.Index] @d.Name @d.Description</option>
+                        }
                     }
                 </select>
             </div>
@@ -65,7 +115,12 @@
                 }
             </div>
             <div class="col-12">
-                <button class="btn btn-primary" @onclick="() => Session.BeginScan()" disabled="@(!UpcValid)">Scan disc</button>
+                <button class="btn btn-primary" @onclick="() => Session.BeginScan()"
+                        disabled="@(!UpcValid || _busyDrives.Contains(Session.DriveIndex))">Scan disc</button>
+                @if (_busyDrives.Contains(Session.DriveIndex))
+                {
+                    <div class="form-text text-warning">The selected drive is busy ripping — pick another drive.</div>
+                }
             </div>
             <div class="col-12 form-text">
                 Riparr is built around TheDiscDB, so a UPC is required to scan. If the release isn't in
@@ -283,7 +338,8 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
         <button class="btn btn-success" @onclick="RipSelectedGuarded" disabled="@(KeptCount == 0)">
             Rip selected (@KeptCount)
         </button>
-        <button class="btn btn-secondary" @onclick="Session.ScanAnother">Scan another</button>
+        <button class="btn btn-outline-secondary" @onclick="Session.CancelScan"
+                title="Discard this scan without ripping and go back to the scan form">Cancel</button>
     </div>
 }
 else if (Session.Current == SessionState.Phase.Review && Session.Result is not null)
@@ -317,7 +373,14 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
         {
             <div class="mt-2">
                 <label class="form-label form-label-sm">Set folder name — every disc of the set is ripped here</label>
-                <input class="form-control form-control-sm" @bind="Session.SetFolderName" />
+                <input class="form-control form-control-sm" @bind="Session.SetFolderName"
+                       disabled="@Session.CurrentReleaseHasActiveRip" />
+                @if (Session.CurrentReleaseHasActiveRip)
+                {
+                    <div class="form-text text-muted">
+                        Locked — a disc of this set is currently ripping to this folder. This disc joins it.
+                    </div>
+                }
             </div>
         }
     </div>
@@ -403,131 +466,23 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
         and (optionally) submit the release to TheDiscDB.
     </p>
 
+    @if (Session.Error is { } ripError)
+    {
+        <div class="alert alert-danger">@ripError</div>
+    }
+
     <div class="d-flex gap-2 flex-wrap">
         <button class="btn btn-success" @onclick="Session.RipSelectedAsync" disabled="@(KeptCount == 0)">
             Rip (@KeptCount)
         </button>
-        <button class="btn btn-secondary" @onclick="Session.ScanAnother">Scan another</button>
+        <button class="btn btn-outline-secondary" @onclick="Session.CancelScan"
+                title="Discard this scan without ripping and go back to the scan form">Cancel</button>
     </div>
 }
 else if (Session.Current == SessionState.Phase.Contributing && Session.Contribution is not null)
 {
     <ContributionPanel />
 }
-else if (Session.Current == SessionState.Phase.Ripping && Session.CurrentJob is not null)
-{
-    var job = Session.CurrentJob;
-    var rel = Session.CurrentRelease;
-    var terminal = job.Status is RipJobStatus.Completed or RipJobStatus.Failed or RipJobStatus.Canceled;
-    var setComplete = rel is not null && job.Identified && job.DiscCount > 1 && rel.RippedDiscCount >= rel.DiscCount;
-
-    <h3>@job.DiscName <span class="badge bg-@StatusColor(job.Status)">@job.Status</span></h3>
-    @if (job.DiscCount > 1)
-    {
-        <p class="text-muted mb-3">
-            Disc @(job.DiscNumber?.ToString() ?? "?") of @job.DiscCount@(job.ReleaseTitle is { Length: > 0 } rt ? $" — {rt}" : "")
-        </p>
-    }
-
-    @if (!terminal)
-    {
-        <div class="mb-3" style="max-width: 40rem;">
-            <label class="form-label mb-1">Overall (@CompletedCount(job)/@job.Titles.Count titles)</label>
-            <div class="progress mb-2"><div class="progress-bar" style="width:@(JobOverall(job))%">@(JobOverall(job))%</div></div>
-
-            <label class="form-label mb-1">@(job.Progress?.CurrentOp ?? "Starting…")</label>
-            <div class="progress"><div class="progress-bar bg-info" style="width:@(job.Progress?.CurrentTitlePercent ?? 0)%">
-                @(job.Progress?.CurrentTitlePercent ?? 0)%</div></div>
-        </div>
-
-        <button class="btn btn-danger" @onclick="Session.CancelJob">Cancel</button>
-    }
-
-    <table class="table table-sm mt-3" style="max-width: 40rem;">
-        <thead>
-            <tr>
-                <th style="width:3rem;">#</th>
-                <th>Output file</th>
-                <th>Length</th>
-                <th>Size</th>
-                <th>Status</th>
-                <th></th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var t in job.Titles)
-            {
-                <tr>
-                    <td>@t.TitleIndex</td>
-                    <td>@(t.OutputFileName).mkv</td>
-                    <td class="text-nowrap">@t.Duration</td>
-                    <td class="text-nowrap">@t.DisplaySize</td>
-                    <td><span class="badge bg-@StatusColor(t.Status)">@t.Status</span></td>
-                    <td class="text-danger small">
-                        @if (t.Status == RipJobStatus.Failed)
-                        {
-                            <div>@t.Error</div>
-                            @if (ErrorHintProvider.GetHint(t.Error) is { } hint) { <div><em>@hint</em></div> }
-                        }
-                    </td>
-                </tr>
-            }
-        </tbody>
-        <caption class="small">
-            <strong>Output:</strong> <code>@job.OutputDirectory</code>
-        </caption>
-    </table>
-
-    @if (terminal)
-    {
-        @if (job.Identified && job.DiscCount > 1)
-        {
-            @if (setComplete)
-            {
-                <div class="alert alert-success mt-2 mb-2">Release complete — all @job.DiscCount discs ripped.</div>
-            }
-            else
-            {
-                <div class="alert alert-info mt-2 mb-2">
-                    @(rel?.RippedDiscCount ?? 1) of @job.DiscCount discs ripped. Insert the next disc and
-                    <strong>Scan next disc</strong> — the resolved release is reused (no re-lookup).
-                </div>
-            }
-        }
-
-        <div class="d-flex gap-2 flex-wrap">
-            @if (job.Status == RipJobStatus.Failed)
-            {
-                <button class="btn btn-warning" @onclick="Session.RetryFailedAsync">Retry failed</button>
-            }
-
-            @if (job.Identified)
-            {
-                @if (job.DiscCount > 1 && !setComplete)
-                {
-                    <button class="btn btn-primary" @onclick="Session.ScanNextDisc">Scan next disc</button>
-                }
-            }
-            else
-            {
-                <button class="btn btn-outline-primary" @onclick="Session.ScanNextDisc">Add another disc to this release</button>
-                <button class="btn btn-primary" @onclick="() => _showDoneModal = true">Done scanning</button>
-            }
-
-            <button class="btn btn-secondary" @onclick="Session.ScanAnother">Scan another</button>
-            <a class="btn btn-outline-secondary" href="jobs">All rips</a>
-        </div>
-
-        @if (!job.Identified)
-        {
-            <p class="text-muted small mt-2 mb-0">
-                Name the titles and submit to TheDiscDB any time from the
-                <a href="contributions">Contributions</a> tab — no disc re-insertion needed.
-            </p>
-        }
-    }
-}
-
 @if (_showLibraryConfirm && Session.Result is { ExistsInLibrary: true } confirmResult)
 {
     <div class="modal fade show d-block" tabindex="-1" role="dialog" style="background: rgba(0,0,0,.5);">
@@ -553,36 +508,23 @@ else if (Session.Current == SessionState.Phase.Ripping && Session.CurrentJob is 
     </div>
 }
 
-@if (_showDoneModal)
-{
-    <div class="modal fade show d-block" tabindex="-1" role="dialog" style="background: rgba(0,0,0,.5);">
-        <div class="modal-dialog modal-dialog-centered" role="document">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title">Rip complete</h5>
-                    <button type="button" class="btn-close" aria-label="Close" @onclick="DismissDoneModal"></button>
-                </div>
-                <div class="modal-body">
-                    <p>This disc wasn't found in TheDiscDB, so nothing was submitted automatically.</p>
-                    <p class="mb-0">
-                        To contribute this release to TheDiscDB, open the <strong>Contributions</strong> tab,
-                        select the contribution, update the names of the ripped titles and submit the release
-                        to TheDiscDB.
-                    </p>
-                </div>
-                <div class="modal-footer">
-                    <button class="btn btn-secondary" @onclick="DismissDoneModal">Not now</button>
-                    <button class="btn btn-primary" @onclick="GoToContributions">Go to Contributions</button>
-                </div>
-            </div>
-        </div>
-    </div>
-}
-
 @code {
     private IReadOnlyList<OpticalDrive> _drives = [];
-    private bool _showDoneModal;
+    private HashSet<int> _busyDrives = [];
+    private System.Threading.Timer? _busyTimer;
     private bool _showLibraryConfirm;
+
+    // Continuing-set target choice: default to continuing the carried release. Picking "different" drops
+    // the carried release so the next scan resolves a fresh, independent release (rippable in parallel).
+    private bool _ripTargetContinue = true;
+
+    private void ChooseContinue() => _ripTargetContinue = true;
+
+    private void ChooseDifferent()
+    {
+        _ripTargetContinue = true; // reset for the next continuing set; the choice takes effect immediately below
+        Session.StartDifferentRelease();
+    }
 
     // Gate the identified-flow rip: if the resolved release's library folder already exists on disk,
     // confirm before ripping (a re-rip merges in rather than overwriting). Otherwise rip straight away.
@@ -650,43 +592,31 @@ else if (Session.Current == SessionState.Phase.Ripping && Session.CurrentJob is 
     protected override async Task OnInitializedAsync()
     {
         Session.Changed += OnSessionChanged;
-        Session.TryAttachLatestJob();
         _drives = await Drives.ListDrivesAsync();
+        RefreshBusyDrives();
+        // Light refresh so the drive dropdown un-disables as background rips finish.
+        _busyTimer = new System.Threading.Timer(_ => InvokeAsync(BusyTick), null, 2000, 2000);
     }
 
-    private void OnSessionChanged() => InvokeAsync(StateHasChanged);
-
-    private void DismissDoneModal()
+    private void BusyTick()
     {
-        _showDoneModal = false;
-        Session.FinishScanning();
+        var before = _busyDrives;
+        RefreshBusyDrives();
+        if (!_busyDrives.SetEquals(before)) StateHasChanged();
     }
 
-    private void GoToContributions()
+    private void RefreshBusyDrives()
     {
-        _showDoneModal = false;
-        Session.FinishScanning();
-        Nav.NavigateTo("contributions");
+        _busyDrives = Session.BusyDrives();
+        // Never leave the form pointed at a busy drive — hop to the first free one.
+        if (_busyDrives.Contains(Session.DriveIndex)
+            && _drives.FirstOrDefault(d => !_busyDrives.Contains(d.Index)) is { } free)
+        {
+            Session.DriveIndex = free.Index;
+        }
     }
 
-    private static int CompletedCount(RipJob job) => job.Titles.Count(t => t.Status == RipJobStatus.Completed);
-
-    private static int JobOverall(RipJob job)
-    {
-        if (job.Titles.Count == 0) return 0;
-        var current = (job.Progress?.CurrentTitlePercent ?? 0) / 100.0;
-        var running = job.Titles.Any(t => t.Status == RipJobStatus.Running) ? current : 0;
-        return (int)Math.Round((CompletedCount(job) + running) / job.Titles.Count * 100);
-    }
-
-    private static string StatusColor(RipJobStatus s) => s switch
-    {
-        RipJobStatus.Completed => "success",
-        RipJobStatus.Failed => "danger",
-        RipJobStatus.Running => "info",
-        RipJobStatus.Canceled => "secondary",
-        _ => "secondary",
-    };
+    private void OnSessionChanged() => InvokeAsync(() => { RefreshBusyDrives(); StateHasChanged(); });
 
     private void Toggle(int index, ChangeEventArgs e) => Session.Keep[index] = (bool)(e.Value ?? false);
 
@@ -744,6 +674,7 @@ else if (Session.Current == SessionState.Phase.Ripping && Session.CurrentJob is 
     public void Dispose()
     {
         Session.Changed -= OnSessionChanged;
+        _busyTimer?.Dispose();
         _upcCts?.Cancel();
         _upcCts?.Dispose();
     }
