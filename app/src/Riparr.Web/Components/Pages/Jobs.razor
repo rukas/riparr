@@ -45,7 +45,7 @@ else
         }
         @foreach (var j in g.Items)
         {
-            @JobCard((j, g.Grouped))
+            @JobCard((j, g.Grouped, g.DiscCount))
         }
     }
 }
@@ -61,7 +61,7 @@ else
     <h2 class="h4 mt-4">Recent</h2>
     @foreach (var j in recent)
     {
-        @JobCard((j, false))
+        @JobCard((j, false, j.DiscCount))
     }
 }
 
@@ -125,7 +125,18 @@ else
                         }
                     </td>
                     <td>@r.RippedDiscCount/@r.DiscCount</td>
-                    <td><span class="badge bg-@ReleaseColor(r.Status)">@r.Status</span></td>
+                    <td>
+                        @* The persisted status only updates when a rip finishes — while a job for this
+                           release is in flight, show the live state instead of a stale "Scanned". *@
+                        @if (ActiveReleaseIds().Contains(r.Id))
+                        {
+                            <span class="badge bg-info">Ripping</span>
+                        }
+                        else
+                        {
+                            <span class="badge bg-@ReleaseColor(r.Status)">@r.Status</span>
+                        }
+                    </td>
                     <td class="text-nowrap">
                         @if (_confirmDelete == r.Id)
                         {
@@ -186,6 +197,12 @@ else
     private HashSet<int> RunningDrives() =>
         [.. JobStore.GetAll().Where(j => j.Status == RipJobStatus.Running).Select(j => j.DriveIndex)];
 
+    // Releases with an in-flight (queued/running) rip job.
+    private HashSet<Guid> ActiveReleaseIds() =>
+        [.. JobStore.GetAll()
+            .Where(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running && j.ReleaseId is not null)
+            .Select(j => j.ReleaseId!.Value)];
+
     private void Cancel(RipJob job) => job.Cancellation.Cancel();
 
     // Re-enqueue only the failed titles of a finished job (same drive/folder/mode, fresh job id).
@@ -207,15 +224,17 @@ else
     }
 
     // One rip job rendered in full: header, progress (while running), per-title table, actions.
-    private RenderFragment JobCard((RipJob Job, bool Grouped) ctx) => __builder =>
+    private RenderFragment JobCard((RipJob Job, bool Grouped, int DiscCount) ctx) => __builder =>
     {
         var j = ctx.Job;
+        // The group knows the freshest disc count — a first-disc job's own snapshot may say 1.
+        var discCount = Math.Max(ctx.DiscCount, j.DiscCount);
         var terminal = j.Status is RipJobStatus.Completed or RipJobStatus.Failed or RipJobStatus.Canceled;
         <div class="card mb-3" style="max-width: 44rem;">
             <div class="card-body">
                 <div class="d-flex align-items-center gap-2 flex-wrap">
                     <strong>@j.DiscName</strong>
-                    @DiscBadge(ctx.Grouped || j.DiscCount > 1, j.DiscNumber, j.DiscCount)
+                    @DiscBadge(ctx.Grouped || discCount > 1, j.DiscNumber, discCount)
                     <span class="badge bg-@StatusColor(j.Status)">@j.Status</span>
                     <span class="text-muted small">drive @j.DriveIndex · @j.CreatedAt.LocalDateTime.ToString("HH:mm:ss")</span>
                     @if (!terminal)
@@ -298,24 +317,41 @@ else
 
     private static List<ReleaseGroup> GroupByRelease(IEnumerable<RipJob> items)
     {
+        // Group by ReleaseKey first, then decide per group: each job carries a snapshot of the
+        // release's disc count from enqueue time, so the first disc of a set often says DiscCount=1
+        // (the set grew when disc 2 was scanned). Any groupmate's larger count — or simply having
+        // 2+ jobs — makes the whole group render as a multi-disc set with a consistent "of N".
         var groups = new List<ReleaseGroup>();
-        var byKey = new Dictionary<string, ReleaseGroup>();
+        var byKey = new Dictionary<string, List<RipJob>>();
         foreach (var item in items)
         {
-            if (item.DiscCount > 1 && !string.IsNullOrEmpty(item.ReleaseKey))
+            if (!string.IsNullOrEmpty(item.ReleaseKey))
             {
-                if (!byKey.TryGetValue(item.ReleaseKey, out var g))
+                if (!byKey.TryGetValue(item.ReleaseKey, out var list))
                 {
-                    g = new ReleaseGroup(item.ReleaseTitle, item.DiscCount, true, []);
-                    byKey[item.ReleaseKey] = g;
-                    groups.Add(g);
+                    list = [];
+                    byKey[item.ReleaseKey] = list;
+                    groups.Add(new ReleaseGroup(null, 0, false, list)); // placeholder, finalized below
                 }
-                g.Items.Add(item);
+                list.Add(item);
             }
             else
             {
-                groups.Add(new ReleaseGroup(item.ReleaseTitle, 1, false, [item]));
+                groups.Add(new ReleaseGroup(item.ReleaseTitle, item.DiscCount, item.DiscCount > 1, [item]));
             }
+        }
+
+        for (var i = 0; i < groups.Count; i++)
+        {
+            var g = groups[i];
+            if (g.DiscCount != 0) continue; // not a placeholder
+            var discCount = Math.Max(g.Items.Max(j => j.DiscCount), g.Items.Count);
+            groups[i] = g with
+            {
+                Title = g.Items.Select(j => j.ReleaseTitle).FirstOrDefault(t => !string.IsNullOrEmpty(t)),
+                DiscCount = discCount,
+                Grouped = discCount > 1,
+            };
         }
         return groups;
     }
