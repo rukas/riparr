@@ -15,12 +15,13 @@ public class PromotionPlannerTests
 
     private static ReleaseTitle StagedTitle(
         int index, string? name, string type = "MainMovie", bool included = true,
-        int? season = null, int? episode = null, string? outputPath = null) => new()
+        int? season = null, int? episode = null, string? outputPath = null, bool promote = true) => new()
     {
         Index = index,
         DiscDbName = name,
         Type = type,
         Included = included,
+        PromoteToLibrary = promote,
         Season = season,
         Episode = episode,
         RipStatus = RipJobStatus.Completed,
@@ -171,6 +172,23 @@ public class PromotionPlannerTests
         Assert.True(plan.CanPromote);
         Assert.Single(plan.Moves);
         Assert.Contains(excludedPath, plan.CleanupFiles);
+    }
+
+    [Fact]
+    public void IncludedButNotPromotedTitleBecomesCleanup_AndNeedsNoName()
+    {
+        // Identify/contribute everything, but only copy the feature to the library. The trailer is
+        // included (so it's contributed) yet not promoted: its staged file is cleaned up, not moved,
+        // and its missing name must not block the promote (naming gates the move it doesn't get).
+        var trailerPath = Staged("My Disc", "title01.mkv");
+        var plan = Build(MovieRelease(
+            StagedTitle(0, "This Is 40"),
+            StagedTitle(1, name: null, type: "Trailer", promote: false, outputPath: trailerPath)));
+
+        Assert.True(plan.CanPromote);
+        Assert.Single(plan.Moves);
+        Assert.Equal(0, plan.Moves[0].TitleIndex);
+        Assert.Contains(trailerPath, plan.CleanupFiles);
     }
 
     [Fact]
