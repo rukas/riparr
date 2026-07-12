@@ -291,6 +291,10 @@ else
                                             Movie
                                         </th>
                                     }
+                                    <th style="width:5rem;" class="text-center"
+                                        title="Copy this title's ripped file into your media library when you promote. Uncheck to identify/contribute the title without copying it (its staged file is cleaned up on promote).">
+                                        Library
+                                    </th>
                                     <th style="width:5.5rem;"></th>
                                 </tr>
                             </thead>
@@ -382,6 +386,11 @@ else
                                                 }
                                             </td>
                                         }
+                                        <td class="text-center">
+                                            <input class="form-check-input" type="checkbox" @bind="title.PromoteToLibrary"
+                                                   disabled="@(!title.Included)"
+                                                   title="@(title.Included ? "Copy this title into the media library on promote" : "Excluded titles aren't promoted")" />
+                                        </td>
                                         <td>
                                             @if (title.Included)
                                             {
@@ -474,7 +483,9 @@ else
                             }
                             else
                             {
-                                <span class="text-muted small">→ <code>@plan.DestinationDirectory</code></span>
+                                <span class="text-muted small">
+                                    @plan.Moves.Count file(s) → <code>@plan.DestinationDirectory</code>
+                                </span>
                             }
                         </div>
                         @if (!plan.CanPromote)
@@ -547,7 +558,7 @@ else
     }
 
     // Apply the grid's editable fields (release title/year/upc/slug; per-disc name/format/slug; per-title
-    // DiscDbName/Type/Season/Episode/Included, matched by disc content hash + title index) onto the
+    // DiscDbName/Type/Season/Episode/Included/PromoteToLibrary, matched by disc content hash + title index) onto the
     // persisted aggregate. Slugs persist only what the user typed (normalized); blank means "derive the
     // convention default at contribution time".
     private static void MergeUserEdits(Release fresh, Release edited)
@@ -585,6 +596,7 @@ else
                 freshTitle.Season = editedTitle.Season;
                 freshTitle.Episode = editedTitle.Episode;
                 freshTitle.Included = editedTitle.Included;
+                freshTitle.PromoteToLibrary = editedTitle.PromoteToLibrary;
                 freshTitle.MovieYear = editedTitle.MovieYear;
                 freshTitle.MovieName = string.IsNullOrWhiteSpace(editedTitle.MovieName) ? null : editedTitle.MovieName;
                 freshTitle.MovieTmdbId = string.IsNullOrWhiteSpace(editedTitle.MovieTmdbId) ? null : editedTitle.MovieTmdbId;
