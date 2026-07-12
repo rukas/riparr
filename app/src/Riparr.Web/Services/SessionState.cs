@@ -291,6 +291,28 @@ public sealed class SessionState
 
     public bool IsDriveBusy(int driveIndex) => BusyDrives().Contains(driveIndex);
 
+    /// <summary>True when the carried release already has a queued/running rip — i.e. we're scanning the
+    /// next disc of a set while one of its discs is still ripping. The shared set folder is then locked:
+    /// a folder change would repoint <see cref="Release.MediaFolder"/> out from under the in-flight rip.</summary>
+    public bool CurrentReleaseHasActiveRip =>
+        CurrentRelease is { } rel && _store.GetAll()
+            .Any(j => j.ReleaseId == rel.Id && j.Status is RipJobStatus.Queued or RipJobStatus.Running);
+
+    /// <summary>Break out of a continuing set to rip an unrelated release while the current rip runs: drop
+    /// the carried release + set context (and its UPC) so the next scan resolves a fresh release instead of
+    /// being merged into the one being ripped. Stays on the scan form; the running rip is untouched.</summary>
+    public void StartDifferentRelease()
+    {
+        Upc = "";
+        CurrentRelease = null;
+        CurrentDisc = null;
+        PartOfSet = false;
+        SetFolderName = "";
+        DiscFormat = "";
+        RipStartedMessage = null;
+        Notify();
+    }
+
     private List<int> KeptIndices() =>
         Result is null ? [] : [.. Result.Titles.Where(t => Keep.GetValueOrDefault(t.LocalIndex)).Select(t => t.LocalIndex)];
 
@@ -319,8 +341,11 @@ public sealed class SessionState
 
         // Track B "part of a set": share one sanitized, user-named folder across every disc of the set.
         // Sanitize as a single path segment (no separators, no '..') before it reaches Directory.CreateDirectory.
+        // Never repoint the folder while a disc of this release is already ripping — the in-flight rip's
+        // output paths were built from the current MediaFolder, so moving it would split the set.
         string? mediaFolderOverride = null;
-        if (!CurrentRelease.Identified && PartOfSet && !string.IsNullOrWhiteSpace(SetFolderName))
+        if (!CurrentRelease.Identified && PartOfSet && !CurrentReleaseHasActiveRip
+            && !string.IsNullOrWhiteSpace(SetFolderName))
         {
             var folder = FileNameSanitizer.SanitizePathSegment(SetFolderName.Trim());
             if (!string.IsNullOrWhiteSpace(folder)) mediaFolderOverride = folder;
