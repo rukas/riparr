@@ -221,6 +221,46 @@ public class RipJobFactoryTests : IDisposable
     }
 
     [Fact]
+    public void IdentifiedBoxsetRipsToLibraryRoot()
+    {
+        // Box-set titles carry their own "Movie (Year)" folder, so the job's output directory must
+        // be the library root — no set-level folder in between — and the filename leads with it.
+        var scan = ScanWith(Title(0, "Daddy's Home (2015)") with { MovieFolder = "Daddy's Home (2015)" })
+            with { IsBoxset = true };
+        var ctx = new RipJobContext(DiscNumber: 1, DiscCount: 2, Identified: true);
+
+        var job = RipJobFactory.Create(scan, 0, [0], _base, context: ctx);
+
+        Assert.Equal(_base, job.OutputDirectory);
+        Assert.Equal("Daddy's Home (2015)/Daddy's Home (2015)", job.Titles[0].OutputFileName);
+    }
+
+    [Fact]
+    public void BoxsetSplitOptOutKeepsSharedFolder()
+    {
+        // The Review checkbox unchecked → one shared folder, bare filenames (normal release shape).
+        var scan = ScanWith(Title(0, "Daddy's Home (2015)") with { MovieFolder = "Daddy's Home (2015)" })
+            with { IsBoxset = true };
+        var ctx = new RipJobContext(DiscNumber: 1, DiscCount: 2, Identified: true, SplitBoxset: false);
+
+        var job = RipJobFactory.Create(scan, 0, [0], _base, context: ctx);
+
+        Assert.Equal(Path.Combine(_base, "Movie (2020)"), job.OutputDirectory);
+        Assert.Equal("Daddy's Home (2015)", job.Titles[0].OutputFileName);
+    }
+
+    [Fact]
+    public void UnidentifiedBoxsetScanStillUsesMediaFolder()
+    {
+        // IsBoxset only reroutes identified (Track A) rips; identify-mode staging keeps its folder.
+        var scan = ScanWith(Title(0, null)) with { IsBoxset = true };
+
+        var job = RipJobFactory.Create(scan, 0, [0], _base, context: new RipJobContext(IdentifyMode: true));
+
+        Assert.Equal(Path.Combine(_base, "Movie (2020)"), job.OutputDirectory);
+    }
+
+    [Fact]
     public void IdentifyModeIgnoresNameOverrides()
     {
         var scan = ScanWith(Title(0, "Movie (2020)"));

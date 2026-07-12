@@ -101,6 +101,9 @@ public static class DependencyInjection
         // Moves named identify rips from staging into the library ("Promote to library" on /contributions).
         // Plain file+store I/O, so it works in mock mode too.
         services.AddSingleton<PromotionService>();
+        // Polls TheDiscDB for submitted contributions being imported (Submitted → Imported on
+        // /contributions). Singleton so its throttle window spans circuits.
+        services.AddSingleton<ContributionImportChecker>();
         return services;
     }
 }

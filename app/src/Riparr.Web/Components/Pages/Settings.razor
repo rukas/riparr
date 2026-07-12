@@ -73,6 +73,10 @@
             <input class="form-control" @bind="_edit.Output.IdentifyPath" placeholder="Output/_identify" />
             <div class="form-text">Temp space where unidentified discs are ripped for watching/naming. Created automatically; files move to the library via <em>Promote to library</em> on the Contributions page.</div>
         </div>
+        <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="outSkipCover" @bind="_edit.Output.SkipCoverImageCopy" />
+            <label class="form-check-label" for="outSkipCover">Skip copying cover image to rip folder</label>
+        </div>
 
         <h5 class="mt-3">Track selection</h5>
         <p class="form-text mt-0">
@@ -160,6 +164,34 @@
             <label class="form-label">Image base URL</label>
             <input class="form-control" @bind="_edit.DiscDb.ImageBaseUrl" />
         </div>
+        <div class="mb-3">
+            <label class="form-label">Contribution site URL</label>
+            <input class="form-control" @bind="_edit.Contribution.BaseUrl" placeholder="https://thediscdb.com" />
+            <div class="form-text">Host used for the contribute hand-off and the contribution GraphQL endpoint.</div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Session cookie (for automated submit)</label>
+            <textarea class="form-control" rows="2" @bind="_edit.Contribution.AuthCookie"
+                      placeholder="Paste the .AspNetCore.Identity.Application cookie value"></textarea>
+            <div class="form-text">
+                Lets Riparr create contributions for you instead of the guided hand-off. Log in to TheDiscDB in
+                your browser, open DevTools → Application → Cookies → copy the value of
+                <code>.AspNetCore.Identity.Application</code>, and paste it here. It expires periodically — if a
+                submit reports the cookie was rejected, paste a fresh one. Stored in
+                <code>data/riparr-settings.json</code>.
+            </div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Cookie-sync token (browser extension)</label>
+            <input class="form-control" @bind="_edit.Contribution.CookieSyncToken"
+                   placeholder="A shared secret you also paste into the extension" />
+            <div class="form-text">
+                Optional. Skips the manual copy-paste above: install the companion browser extension, set this
+                same token and your Riparr URL in it, and it pushes a fresh cookie to
+                <code>@_endpointPath</code> whenever TheDiscDB renews your session. Leave blank to keep the
+                endpoint disabled (it returns 403 without a matching token). Pick any hard-to-guess string.
+            </div>
+        </div>
 
         <div class="d-flex gap-2 align-items-center">
             <button class="btn btn-primary" type="submit">Save</button>
@@ -174,6 +206,8 @@
 @code {
     private RiparrOptions? _edit;
     private bool _saved;
+
+    private const string _endpointPath = "/api/contribution/cookie";
 
     private string _theme = "auto";
     private static readonly (string Value, string Label, string Icon)[] _themes =

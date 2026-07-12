@@ -287,6 +287,41 @@ public class ContributionPlanBuilderTests
     }
 
     [Fact]
+    public void BuildFromReleaseMapsTmdbIdToExternalIdentity()
+    {
+        var disc = new ReleaseDisc
+        {
+            DiscNumber = 1, ContentHash = "X", Format = "Blu-ray", Slug = "bd",
+            Titles = [new ReleaseTitle { Index = 0, DiscDbName = "Feature", Included = true }],
+        };
+        var release = SampleReleaseWith(disc);
+        release.MediaType = "Movie";
+        release.TmdbId = "68734";
+
+        var plan = ContributionPlanBuilder.BuildFromRelease(release, disc, BaseUrl);
+
+        Assert.Equal("68734", plan.ExternalId);
+        Assert.Equal("TMDB", plan.ExternalProvider);
+        Assert.Equal("Movie", plan.MediaType);
+    }
+
+    [Fact]
+    public void BuildFromReleaseLeavesExternalIdentityNullWithoutTmdbId()
+    {
+        var disc = new ReleaseDisc
+        {
+            DiscNumber = 1, ContentHash = "X", Format = "Blu-ray", Slug = "bd",
+            Titles = [new ReleaseTitle { Index = 0, DiscDbName = "Feature", Included = true }],
+        };
+        var release = SampleReleaseWith(disc); // no TmdbId set
+
+        var plan = ContributionPlanBuilder.BuildFromRelease(release, disc, BaseUrl);
+
+        Assert.Null(plan.ExternalId);
+        Assert.Null(plan.ExternalProvider);
+    }
+
+    [Fact]
     public void BuildFromReleaseTreatsLegacyAutoSlugAsBlank()
     {
         // Older builds stored Slugify(format) ("blu-ray") on every disc; that's not user input, so the

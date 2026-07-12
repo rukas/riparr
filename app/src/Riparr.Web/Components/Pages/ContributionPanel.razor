@@ -13,17 +13,86 @@
         }
     </h3>
     <p class="text-muted">
-        TheDiscDB needs you signed in to create a contribution, so this is a guided hand-off:
-        do the create/identify steps in your browser, and Riparr uploads the disc log for you.
+        With your TheDiscDB session cookie saved, Riparr can submit this disc for you — otherwise follow
+        the guided hand-off (do the create/identify steps in your browser, and Riparr uploads the log).
         <a href="@plan.ContributeUrl" target="_blank" rel="noopener">Open TheDiscDB contribute ↗</a>
     </p>
 
-    @if (DiscCount > 1 && DiscNumber == 1)
+    @* Automated path — create the contribution + disc + titles and upload the log via the GraphQL API. *@
+    @if (Session.CanSubmitAutomatically)
+    {
+        <div class="card mb-3 border-primary">
+            <div class="card-header bg-primary text-white"><strong>Submit automatically</strong></div>
+            <div class="card-body">
+                @{ var releaseDiscs = Session.ContributionReleaseDiscCount; }
+                <p class="text-muted small mb-2">
+                    Riparr creates <strong>one</strong> contribution and adds
+                    @(releaseDiscs > 1 ? $"all {releaseDiscs} discs" : "this disc") (each with its titles) plus
+                    the MakeMKV log — no browser steps. It ends as a <em>Pending</em> contribution you can review
+                    and edit on TheDiscDB.
+                </p>
+                @if (string.IsNullOrEmpty(plan.ExternalId))
+                {
+                    <div class="alert alert-warning py-2 mb-2">
+                        This release wasn't matched in DiscDB, so it has no TMDB id — which TheDiscDB requires to
+                        create a contribution. Paste its TMDB id or themoviedb.org link:
+                    </div>
+                    <div class="input-group mb-2" style="max-width: 34rem;">
+                        <input class="form-control" placeholder="e.g. 68734 or https://www.themoviedb.org/movie/68734"
+                               @bind="Session.TmdbIdInput" @bind:event="oninput" disabled="@Session.ContributionBusy" />
+                        <button class="btn btn-outline-primary" @onclick="Session.SetContributionTmdbIdAsync"
+                                disabled="@(Session.ContributionBusy || string.IsNullOrWhiteSpace(Session.TmdbIdInput))">
+                            Use this id
+                        </button>
+                    </div>
+                }
+                else
+                {
+                    <p class="text-muted small mb-2">Linked to TMDB <code>@plan.ExternalId</code> (@plan.MediaType).</p>
+                }
+                <button class="btn btn-primary" @onclick="Session.SubmitReleaseAutomaticallyAsync"
+                        disabled="@(Session.ContributionBusy || string.IsNullOrEmpty(plan.ExternalId))">
+                    @if (Session.ContributionBusy)
+                    {
+                        <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                        <span>Submitting…</span>
+                    }
+                    else
+                    {
+                        <span>@(releaseDiscs > 1 ? $"Submit all {releaseDiscs} discs to TheDiscDB" : "Submit this disc to TheDiscDB")</span>
+                    }
+                </button>
+                @if (Session.ContributionUploaded)
+                {
+                    <div class="alert alert-success py-2 mb-0 mt-2">
+                        Submitted as a Pending contribution — review it under
+                        <a href="@($"{plan.ContributeUrl}/my")" target="_blank" rel="noopener">My Contributions ↗</a>.
+                    </div>
+                }
+                else if (Session.ContributionError is { } err)
+                {
+                    <div class="alert alert-danger py-2 mb-0 mt-2">@err</div>
+                }
+            </div>
+        </div>
+        <p class="text-muted small mb-3">Or do it manually:</p>
+    }
+    else
+    {
+        <div class="alert alert-secondary py-2">
+            Want one-click submit? Paste your TheDiscDB session cookie in
+            <a href="settings">Settings</a> and Riparr can create the whole contribution for you. Otherwise,
+            follow the guided steps below.
+        </div>
+    }
+
+    @if (DiscCount > 1 && DiscNumber == 1 && !Session.CanSubmitAutomatically)
     {
         <div class="alert alert-info py-2">
-            This release has <strong>@DiscCount discs</strong>. Contribute them one at a time: finish this
-            disc, then submit the next disc from the <a href="contributions">Contributions</a> tab (add discs
-            to the release from the scan page or the Contributions "+ Add disc" button).
+            This release has <strong>@DiscCount discs</strong>. With the guided hand-off you contribute them
+            one at a time: create the contribution here, then add each further disc from
+            <a href="contributions">Contributions</a>. (Save a session cookie in Settings to submit all discs
+            at once.)
         </div>
     }
 
@@ -57,105 +126,161 @@
     {
         <div class="alert alert-secondary">
             You're adding <strong>disc @DiscNumber</strong> to the contribution you already created — open it
-            from <a href="@plan.ContributeUrl" target="_blank" rel="noopener">My Contributions</a> and
+            from <a href="@($"{plan.ContributeUrl}/my")" target="_blank" rel="noopener">My Contributions</a> and
             <strong>add a disc</strong> (don't start a new contribution).
         </div>
     }
 
-    @* Step 2 — add the disc; the content hash is the value the site can't compute without the disc. *@
-    <div class="card mb-3">
-        <div class="card-header"><strong>2.</strong> Add a disc to the contribution</div>
-        <div class="card-body">
-            @CopyField("Disc name", plan.DiscName)
-            @CopyField("Format", plan.DiscFormat)
-            @CopyField("Slug", plan.DiscSlug)
-            @CopyField("Content hash", plan.ContentHash)
-        </div>
-    </div>
-
-    @* Step 3 — automated: POST the raw MakeMKV log to the anonymous logs endpoint. *@
-    <div class="card mb-3">
-        <div class="card-header"><strong>3.</strong> Upload the disc log (Riparr does this for you)</div>
-        <div class="card-body">
-            <p class="text-muted small mb-2">
-                After you add the disc, TheDiscDB shows an upload page. Copy that page's URL (or the one
-                ending in <code>/logs</code>) and paste it here — Riparr will POST this scan's MakeMKV log,
-                so you don't need to re-run makemkvcon.
-            </p>
-            <div class="input-group mb-2" style="max-width: 48rem;">
-                <input class="form-control" placeholder="https://thediscdb.com/contribution/…/discs/…  (or  contributionId discId)"
-                       @bind="Session.LogsUrlInput" @bind:event="oninput" disabled="@Session.ContributionBusy" />
-                <button class="btn btn-primary" @onclick="Session.UploadContributionLogsAsync"
-                        disabled="@(Session.ContributionBusy || string.IsNullOrWhiteSpace(Session.LogsUrlInput))">
-                    @if (Session.ContributionBusy)
-                    {
-                        <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
-                        <span>Uploading…</span>
-                    }
-                    else
-                    {
-                        <span>Upload log</span>
-                    }
-                </button>
-            </div>
-
-            @if (Session.ContributionUploaded)
-            {
-                <div class="alert alert-success py-2 mb-0">
-                    Log uploaded. Identify the titles on TheDiscDB (step 4)@(DiscCount > 1 || DiscNumber > 1
-                        ? ", then use \"Add another disc\" below for the next disc." : ".")
+    @if (Session.CanSubmitAutomatically)
+    {
+        @* Auto mode: show every disc's details so the user can see what will be submitted. *@
+        var allPlans = Session.ContributionAllDiscPlans;
+        @foreach (var (dp, idx) in allPlans.Select((p, i) => (p, i)))
+        {
+            <div class="card mb-3">
+                <div class="card-header"><strong>Disc @(idx + 1)</strong> — @dp.DiscName (@dp.DiscFormat, <code>@dp.DiscSlug</code>)</div>
+                <div class="card-body">
+                    @CopyField("Content hash", dp.ContentHash)
+                    <div class="d-flex align-items-center mb-2">
+                        <span class="text-muted small">@dp.Items.Count title(s):</span>
+                        <button class="btn btn-sm btn-outline-secondary ms-auto" @onclick="() => Copy(dp.SummaryText)">
+                            Copy summary
+                        </button>
+                    </div>
+                    <table class="table table-sm align-middle">
+                        <thead>
+                            <tr>
+                                <th style="width:3rem;">#</th>
+                                <th>Type</th>
+                                <th>Name</th>
+                                <th>Source</th>
+                                <th>Duration</th>
+                                <th>Size</th>
+                                <th>Chapters</th>
+                                <th>Segments</th>
+                                <th>S/E</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var it in dp.Items)
+                            {
+                                <tr>
+                                    <td>@it.Index</td>
+                                    <td>@it.Type</td>
+                                    <td>@it.Name</td>
+                                    <td>@it.SourceFile</td>
+                                    <td>@it.Duration</td>
+                                    <td>@it.DisplaySize</td>
+                                    <td>@it.Chapters</td>
+                                    <td>@it.SegmentMap</td>
+                                    <td>@(it.Season is int s && it.Episode is int e ? $"S{s:00}E{e:00}" : "")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
                 </div>
-            }
-            else if (Session.ContributionError is { } err)
-            {
-                <div class="alert alert-danger py-2 mb-0">@err</div>
-            }
-        </div>
-    </div>
-
-    @* Step 4 — identify titles on the site, using the suggested mapping below. *@
-    <div class="card mb-3">
-        <div class="card-header"><strong>4.</strong> Identify the titles on TheDiscDB</div>
-        <div class="card-body">
-            <div class="d-flex align-items-center mb-2">
-                <span class="text-muted small">Suggested mapping for the @plan.Items.Count selected title(s):</span>
-                <button class="btn btn-sm btn-outline-secondary ms-auto" @onclick="() => Copy(plan.SummaryText)">
-                    Copy summary
-                </button>
             </div>
-            <table class="table table-sm align-middle">
-                <thead>
-                    <tr>
-                        <th style="width:3rem;">#</th>
-                        <th>Type</th>
-                        <th>Name</th>
-                        <th>Source</th>
-                        <th>Duration</th>
-                        <th>Size</th>
-                        <th>Chapters</th>
-                        <th>Segments</th>
-                        <th>S/E</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var it in plan.Items)
-                    {
-                        <tr>
-                            <td>@it.Index</td>
-                            <td>@it.Type</td>
-                            <td>@it.Name</td>
-                            <td>@it.SourceFile</td>
-                            <td>@it.Duration</td>
-                            <td>@it.DisplaySize</td>
-                            <td>@it.Chapters</td>
-                            <td>@it.SegmentMap</td>
-                            <td>@(it.Season is int s && it.Episode is int e ? $"S{s:00}E{e:00}" : "")</td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
+        }
+    }
+    else
+    {
+        @* Manual mode: single-disc steps 2–4. *@
+
+        @* Step 2 — add the disc; the content hash is the value the site can't compute without the disc. *@
+        <div class="card mb-3">
+            <div class="card-header"><strong>2.</strong> Add a disc to the contribution</div>
+            <div class="card-body">
+                @CopyField("Disc name", plan.DiscName)
+                @CopyField("Format", plan.DiscFormat)
+                @CopyField("Slug", plan.DiscSlug)
+                @CopyField("Content hash", plan.ContentHash)
+            </div>
         </div>
-    </div>
+
+        @* Step 3 — automated: POST the raw MakeMKV log to the anonymous logs endpoint. *@
+        <div class="card mb-3">
+            <div class="card-header"><strong>3.</strong> Upload the disc log (Riparr does this for you)</div>
+            <div class="card-body">
+                <p class="text-muted small mb-2">
+                    After you add the disc, TheDiscDB shows an upload page. Copy that page's URL (or the one
+                    ending in <code>/logs</code>) and paste it here — Riparr will POST this scan's MakeMKV log,
+                    so you don't need to re-run makemkvcon.
+                </p>
+                <div class="input-group mb-2" style="max-width: 48rem;">
+                    <input class="form-control" placeholder="https://thediscdb.com/contribution/…/discs/…  (or  contributionId discId)"
+                           @bind="Session.LogsUrlInput" @bind:event="oninput" disabled="@Session.ContributionBusy" />
+                    <button class="btn btn-primary" @onclick="Session.UploadContributionLogsAsync"
+                            disabled="@(Session.ContributionBusy || string.IsNullOrWhiteSpace(Session.LogsUrlInput))">
+                        @if (Session.ContributionBusy)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                            <span>Uploading…</span>
+                        }
+                        else
+                        {
+                            <span>Upload log</span>
+                        }
+                    </button>
+                </div>
+
+                @if (Session.ContributionUploaded)
+                {
+                    <div class="alert alert-success py-2 mb-0">
+                        Log uploaded. Identify the titles on TheDiscDB (step 4)@(DiscCount > 1 || DiscNumber > 1
+                            ? ", then use \"Add another disc\" below for the next disc." : ".")
+                    </div>
+                }
+                else if (Session.ContributionError is { } err)
+                {
+                    <div class="alert alert-danger py-2 mb-0">@err</div>
+                }
+            </div>
+        </div>
+
+        @* Step 4 — identify titles on the site, using the suggested mapping below. *@
+        <div class="card mb-3">
+            <div class="card-header"><strong>4.</strong> Identify the titles on TheDiscDB</div>
+            <div class="card-body">
+                <div class="d-flex align-items-center mb-2">
+                    <span class="text-muted small">Suggested mapping for the @plan.Items.Count selected title(s):</span>
+                    <button class="btn btn-sm btn-outline-secondary ms-auto" @onclick="() => Copy(plan.SummaryText)">
+                        Copy summary
+                    </button>
+                </div>
+                <table class="table table-sm align-middle">
+                    <thead>
+                        <tr>
+                            <th style="width:3rem;">#</th>
+                            <th>Type</th>
+                            <th>Name</th>
+                            <th>Source</th>
+                            <th>Duration</th>
+                            <th>Size</th>
+                            <th>Chapters</th>
+                            <th>Segments</th>
+                            <th>S/E</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var it in plan.Items)
+                        {
+                            <tr>
+                                <td>@it.Index</td>
+                                <td>@it.Type</td>
+                                <td>@it.Name</td>
+                                <td>@it.SourceFile</td>
+                                <td>@it.Duration</td>
+                                <td>@it.DisplaySize</td>
+                                <td>@it.Chapters</td>
+                                <td>@it.SegmentMap</td>
+                                <td>@(it.Season is int s && it.Episode is int e ? $"S{s:00}E{e:00}" : "")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
 
     <div class="d-flex gap-2">
         @if (Session.ContributionUploaded)
@@ -164,6 +289,13 @@
         }
         <button class="btn btn-secondary" @onclick="Session.BackToReview">Back to titles</button>
         <button class="btn btn-outline-secondary" @onclick="Session.Reset">Done</button>
+        @if (Session.HasContributionStatus)
+        {
+            <button class="btn btn-outline-danger ms-auto" @onclick="Session.ResetContributionStatusAsync"
+                    title="Clear the submitted flag and stored TheDiscDB contribution ids so the next submit starts fresh.">
+                Reset submission status
+            </button>
+        }
     </div>
 }
 

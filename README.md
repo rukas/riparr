@@ -29,7 +29,6 @@ app/                     # the entire application (.NET 10 solution: Riparr.slnx
   src/Riparr.Core/         # domain: models, matching, naming, hashing, releases
   src/Riparr.Infrastructure/  # MakeMKV, DiscDB/Amazon clients, drives, jobs, storage
   src/Riparr.Web/          # Blazor Server UI (the deployable app)
-  src/Riparr.Cli/          # dev harness (scan/resolve/rip verbs) for local testing
   tests/Riparr.Tests/      # xUnit test suite
   Dockerfile               # 3-stage build; MakeMKV compiled headless into the image
   unraid/riparr.xml        # Unraid Community-Apps template
