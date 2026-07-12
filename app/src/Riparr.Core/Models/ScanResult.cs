@@ -38,7 +38,12 @@ public sealed record ScanResult(
     IReadOnlyList<ReleaseDiscSummary>? ReleaseDiscs = null,
     // Box set: multiple different movies in one release. Title paths carry their own
     // "Movie (Year)/" folder, and the rip's base directory is the library root.
-    bool IsBoxset = false);
+    bool IsBoxset = false,
+    // Set when the release's destination library folder (Movies/&lt;Media (Year)&gt; or TV/…) already exists
+    // on disk, so the Review screen can warn that this title may already be in the library before ripping.
+    // Only meaningful for identified (Track A) scans; unmatched discs have no library folder yet.
+    bool ExistsInLibrary = false,
+    string? LibraryFolderPath = null);
 
 /// <summary>A catalogued disc of a matched release, for the multi-disc checklist (which disc is which).</summary>
 public sealed record ReleaseDiscSummary(int Index, string? Name, string? Format);
