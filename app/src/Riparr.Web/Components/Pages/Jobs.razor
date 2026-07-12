@@ -4,8 +4,11 @@
 @using Riparr.Core.Abstractions
 @using Riparr.Core.Models
 @using Riparr.Core.Releases
+@using Riparr.Core.Util
+@using Riparr.Infrastructure.Jobs
 @using Riparr.Web.Services
 @inject IRipJobStore JobStore
+@inject IRipJobQueue Queue
 @inject IReleaseStore ReleaseStore
 @inject SessionState Session
 @inject NavigationManager Nav
@@ -34,35 +37,32 @@
 }
 else
 {
-    <table class="table table-sm align-middle">
-        <thead>
-            <tr><th>Created</th><th>Disc</th><th>Titles</th><th>Status</th><th>Current</th></tr>
-        </thead>
-        <tbody>
-            @foreach (var g in GroupByRelease(active))
-            {
-                @if (g.Grouped)
-                {
-                    <tr class="table-light"><td colspan="5"><strong>@g.Title</strong> — @g.DiscCount discs</td></tr>
-                }
-                @foreach (var j in g.Items)
-                {
-                    <tr>
-                        <td>@j.CreatedAt.LocalDateTime.ToString("HH:mm:ss")</td>
-                        <td>@j.DiscName @DiscBadge(g.Grouped, j.DiscNumber, j.DiscCount)</td>
-                        <td>@j.Titles.Count(t => t.Status == RipJobStatus.Completed)/@j.Titles.Count</td>
-                        <td><span class="badge bg-@StatusColor(j.Status)">@j.Status</span></td>
-                        <td class="small text-muted">
-                            @if (j.Status == RipJobStatus.Running && j.Progress is { } p)
-                            {
-                                <span>@p.CurrentOp — @p.CurrentTitlePercent%</span>
-                            }
-                        </td>
-                    </tr>
-                }
-            }
-        </tbody>
-    </table>
+    @foreach (var g in GroupByRelease(active))
+    {
+        @if (g.Grouped)
+        {
+            <div class="fw-semibold mb-1"><strong>@g.Title</strong> — @g.DiscCount discs</div>
+        }
+        @foreach (var j in g.Items)
+        {
+            @JobCard((j, g.Grouped, g.DiscCount))
+        }
+    }
+}
+
+@{
+    var recent = JobStore.GetAll()
+        .Where(j => j.Status is RipJobStatus.Completed or RipJobStatus.Failed or RipJobStatus.Canceled
+                    && j.CompletedAt is { } done && DateTimeOffset.UtcNow - done < RecentWindow)
+        .ToList();
+}
+@if (recent.Count > 0)
+{
+    <h2 class="h4 mt-4">Recent</h2>
+    @foreach (var j in recent)
+    {
+        @JobCard((j, false, j.DiscCount))
+    }
 }
 
 <h2 class="h4 mt-4">Releases</h2>
@@ -125,7 +125,18 @@ else
                         }
                     </td>
                     <td>@r.RippedDiscCount/@r.DiscCount</td>
-                    <td><span class="badge bg-@ReleaseColor(r.Status)">@r.Status</span></td>
+                    <td>
+                        @* The persisted status only updates when a rip finishes — while a job for this
+                           release is in flight, show the live state instead of a stale "Scanned". *@
+                        @if (ActiveReleaseIds().Contains(r.Id))
+                        {
+                            <span class="badge bg-info">Ripping</span>
+                        }
+                        else
+                        {
+                            <span class="badge bg-@ReleaseColor(r.Status)">@r.Status</span>
+                        }
+                    </td>
                     <td class="text-nowrap">
                         @if (_confirmDelete == r.Id)
                         {
@@ -153,31 +164,132 @@ else
 }
 
 @code {
+    private static readonly TimeSpan RecentWindow = TimeSpan.FromMinutes(15);
+
     private System.Threading.Timer? _timer;
     private IReadOnlyList<Release>? _releases;
     private Guid? _expanded;
     private Guid? _confirmDelete;
-    private bool _hadActive;
+    private int _activeCount;
 
     protected override async Task OnInitializedAsync()
     {
         Session.Changed += OnSessionChanged;
         _releases = await ReleaseStore.GetAllAsync();
-        _hadActive = HasActive();
+        _activeCount = ActiveCount();
         _timer = new System.Threading.Timer(_ => InvokeAsync(Tick), null, 1000, 1000);
     }
 
     private async Task Tick()
     {
-        // When the last active rip finishes, the worker just wrote results back to a Release — reload once.
-        var nowActive = HasActive();
-        if (_hadActive && !nowActive) _releases = await ReleaseStore.GetAllAsync();
-        _hadActive = nowActive;
+        // Whenever any rip finishes (not just the last of several parallel ones), the worker just
+        // wrote results back to a Release — reload.
+        var now = ActiveCount();
+        if (now < _activeCount) _releases = await ReleaseStore.GetAllAsync();
+        _activeCount = now;
         StateHasChanged();
     }
 
-    private bool HasActive() =>
-        JobStore.GetAll().Any(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running);
+    private int ActiveCount() =>
+        JobStore.GetAll().Count(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running);
+
+    // Drives currently mid-rip — a queued job on one of these is waiting its turn.
+    private HashSet<int> RunningDrives() =>
+        [.. JobStore.GetAll().Where(j => j.Status == RipJobStatus.Running).Select(j => j.DriveIndex)];
+
+    // Releases with an in-flight (queued/running) rip job.
+    private HashSet<Guid> ActiveReleaseIds() =>
+        [.. JobStore.GetAll()
+            .Where(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running && j.ReleaseId is not null)
+            .Select(j => j.ReleaseId!.Value)];
+
+    private void Cancel(RipJob job) => job.Cancellation.Cancel();
+
+    // Re-enqueue only the failed titles of a finished job (same drive/folder/mode, fresh job id).
+    private async Task RetryAsync(RipJob job)
+    {
+        if (RipJobFactory.CreateRetry(job) is not { } retry) return;
+        JobStore.Add(retry);
+        await Queue.EnqueueAsync(retry);
+    }
+
+    private static int CompletedCount(RipJob job) => job.Titles.Count(t => t.Status == RipJobStatus.Completed);
+
+    private static int JobOverall(RipJob job)
+    {
+        if (job.Titles.Count == 0) return 0;
+        var current = (job.Progress?.CurrentTitlePercent ?? 0) / 100.0;
+        var running = job.Titles.Any(t => t.Status == RipJobStatus.Running) ? current : 0;
+        return (int)Math.Round((CompletedCount(job) + running) / job.Titles.Count * 100);
+    }
+
+    // One rip job rendered in full: header, progress (while running), per-title table, actions.
+    private RenderFragment JobCard((RipJob Job, bool Grouped, int DiscCount) ctx) => __builder =>
+    {
+        var j = ctx.Job;
+        // The group knows the freshest disc count — a first-disc job's own snapshot may say 1.
+        var discCount = Math.Max(ctx.DiscCount, j.DiscCount);
+        var terminal = j.Status is RipJobStatus.Completed or RipJobStatus.Failed or RipJobStatus.Canceled;
+        <div class="card mb-3" style="max-width: 44rem;">
+            <div class="card-body">
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <strong>@j.DiscName</strong>
+                    @DiscBadge(ctx.Grouped || discCount > 1, j.DiscNumber, discCount)
+                    <span class="badge bg-@StatusColor(j.Status)">@j.Status</span>
+                    <span class="text-muted small">drive @j.DriveIndex · @j.CreatedAt.LocalDateTime.ToString("HH:mm:ss")</span>
+                    @if (!terminal)
+                    {
+                        <button class="btn btn-outline-danger btn-sm ms-auto" @onclick="() => Cancel(j)">Cancel</button>
+                    }
+                    else if (j.Status == RipJobStatus.Failed)
+                    {
+                        <button class="btn btn-warning btn-sm ms-auto" @onclick="() => RetryAsync(j)">Retry failed</button>
+                    }
+                </div>
+
+                @if (j.Status == RipJobStatus.Queued && RunningDrives().Contains(j.DriveIndex))
+                {
+                    <div class="text-muted small mt-1">Queued — waiting for drive @j.DriveIndex</div>
+                }
+                else if (j.Status is RipJobStatus.Queued or RipJobStatus.Running)
+                {
+                    <div class="mt-2">
+                        <label class="form-label mb-1 small">Overall (@CompletedCount(j)/@j.Titles.Count titles)</label>
+                        <div class="progress mb-2"><div class="progress-bar" style="width:@(JobOverall(j))%">@(JobOverall(j))%</div></div>
+                        <label class="form-label mb-1 small">@(j.Progress?.CurrentOp ?? "Starting…")</label>
+                        <div class="progress"><div class="progress-bar bg-info" style="width:@(j.Progress?.CurrentTitlePercent ?? 0)%">
+                            @(j.Progress?.CurrentTitlePercent ?? 0)%</div></div>
+                    </div>
+                }
+
+                <table class="table table-sm mt-2 mb-1">
+                    <thead>
+                        <tr><th style="width:3rem;">#</th><th>Output file</th><th>Length</th><th>Size</th><th>Status</th><th></th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var t in j.Titles)
+                        {
+                            <tr>
+                                <td>@t.TitleIndex</td>
+                                <td>@(t.OutputFileName).mkv</td>
+                                <td class="text-nowrap">@t.Duration</td>
+                                <td class="text-nowrap">@t.DisplaySize</td>
+                                <td><span class="badge bg-@StatusColor(t.Status)">@t.Status</span></td>
+                                <td class="text-danger small">
+                                    @if (t.Status == RipJobStatus.Failed)
+                                    {
+                                        <div>@t.Error</div>
+                                        @if (ErrorHintProvider.GetHint(t.Error) is { } hint) { <div><em>@hint</em></div> }
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                <div class="small text-muted"><strong>Output:</strong> <code>@j.OutputDirectory</code></div>
+            </div>
+        </div>
+    };
 
     private void OnSessionChanged() => InvokeAsync(StateHasChanged);
 
@@ -205,24 +317,41 @@ else
 
     private static List<ReleaseGroup> GroupByRelease(IEnumerable<RipJob> items)
     {
+        // Group by ReleaseKey first, then decide per group: each job carries a snapshot of the
+        // release's disc count from enqueue time, so the first disc of a set often says DiscCount=1
+        // (the set grew when disc 2 was scanned). Any groupmate's larger count — or simply having
+        // 2+ jobs — makes the whole group render as a multi-disc set with a consistent "of N".
         var groups = new List<ReleaseGroup>();
-        var byKey = new Dictionary<string, ReleaseGroup>();
+        var byKey = new Dictionary<string, List<RipJob>>();
         foreach (var item in items)
         {
-            if (item.DiscCount > 1 && !string.IsNullOrEmpty(item.ReleaseKey))
+            if (!string.IsNullOrEmpty(item.ReleaseKey))
             {
-                if (!byKey.TryGetValue(item.ReleaseKey, out var g))
+                if (!byKey.TryGetValue(item.ReleaseKey, out var list))
                 {
-                    g = new ReleaseGroup(item.ReleaseTitle, item.DiscCount, true, []);
-                    byKey[item.ReleaseKey] = g;
-                    groups.Add(g);
+                    list = [];
+                    byKey[item.ReleaseKey] = list;
+                    groups.Add(new ReleaseGroup(null, 0, false, list)); // placeholder, finalized below
                 }
-                g.Items.Add(item);
+                list.Add(item);
             }
             else
             {
-                groups.Add(new ReleaseGroup(item.ReleaseTitle, 1, false, [item]));
+                groups.Add(new ReleaseGroup(item.ReleaseTitle, item.DiscCount, item.DiscCount > 1, [item]));
             }
+        }
+
+        for (var i = 0; i < groups.Count; i++)
+        {
+            var g = groups[i];
+            if (g.DiscCount != 0) continue; // not a placeholder
+            var discCount = Math.Max(g.Items.Max(j => j.DiscCount), g.Items.Count);
+            groups[i] = g with
+            {
+                Title = g.Items.Select(j => j.ReleaseTitle).FirstOrDefault(t => !string.IsNullOrEmpty(t)),
+                DiscCount = discCount,
+                Grouped = discCount > 1,
+            };
         }
         return groups;
     }

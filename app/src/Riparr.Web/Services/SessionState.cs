@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
@@ -8,6 +7,7 @@ using Riparr.Core.Naming;
 using Riparr.Core.Releases;
 using Riparr.Core.Tracks;
 using Riparr.Core.Util;
+using Riparr.Infrastructure.Io;
 using Riparr.Infrastructure.Jobs;
 using Riparr.Infrastructure.Services;
 
@@ -27,9 +27,9 @@ namespace Riparr.Web.Services;
 /// Every scan persists a <see cref="Release"/> (the single system of record), so the "rip set" is durable
 /// across restart/reconnect and the disc metadata never needs to be written to disk.
 /// </summary>
-public sealed class SessionState : IDisposable
+public sealed class SessionState
 {
-    public enum Phase { Idle, Scanning, Review, Error, Ripping, Contributing }
+    public enum Phase { Idle, Scanning, Review, Error, Contributing }
 
     private readonly ScanService _scanner;
     private readonly IRipJobQueue _queue;
@@ -37,15 +37,11 @@ public sealed class SessionState : IDisposable
     private readonly IReleaseStore _releases;
     private readonly IDiscDbContributionClient _contrib;
     private readonly IOptionsMonitor<RiparrOptions> _options;
-    private readonly ILogger<SessionState> _logger;
-    private Timer? _pollTimer;
     private ReleaseDisc? _submittingDisc;
-    private bool _latestJobAttachAttempted;
 
     public SessionState(
         ScanService scanner, IRipJobQueue queue, IRipJobStore store, IReleaseStore releases,
-        IDiscDbContributionClient contrib, IOptionsMonitor<RiparrOptions> options,
-        ILogger<SessionState> logger)
+        IDiscDbContributionClient contrib, IOptionsMonitor<RiparrOptions> options)
     {
         _scanner = scanner;
         _queue = queue;
@@ -53,7 +49,6 @@ public sealed class SessionState : IDisposable
         _releases = releases;
         _contrib = contrib;
         _options = options;
-        _logger = logger;
     }
 
     // Resolved fresh each enqueue so a Settings change to the output paths applies without a restart.
@@ -126,7 +121,19 @@ public sealed class SessionState : IDisposable
             : name;
     }
 
-    public RipJob? CurrentJob { get; private set; }
+    /// <summary>Banner text shown on the scan form right after a rip is enqueued ("Rip started —
+    /// track it on Rips"). Cleared when dismissed or when the next scan/reset happens.</summary>
+    public string? RipStartedMessage { get; private set; }
+
+    /// <summary>True when the just-started rip was an identify (Track B) rip — the banner adds the
+    /// "name titles later on Contributions" hint.</summary>
+    public bool RipStartedIdentify { get; private set; }
+
+    public void DismissRipStarted()
+    {
+        RipStartedMessage = null;
+        Notify();
+    }
 
     // Contribute-to-TheDiscDB hand-off state (see ContributionPanel). Sourced from the Release.
     public ContributionPlan? Contribution { get; private set; }
@@ -160,6 +167,16 @@ public sealed class SessionState : IDisposable
             Notify();
             return;
         }
+        // A drive can't scan while it's ripping — the form disables busy drives, but guard
+        // server-side too (another circuit may have started a rip since the dropdown rendered).
+        if (IsDriveBusy(DriveIndex))
+        {
+            Error = $"Drive {DriveIndex} is busy ripping — pick another drive.";
+            Current = Phase.Error;
+            Notify();
+            return;
+        }
+        RipStartedMessage = null;
         Current = Phase.Scanning;
         Error = null;
         Result = null;
@@ -267,13 +284,72 @@ public sealed class SessionState : IDisposable
             ? Task.CompletedTask
             : EnqueueAsync(KeptIndices());
 
-    public Task RetryFailedAsync() =>
-        CurrentJob is null
-            ? Task.CompletedTask
-            : EnqueueAsync(CurrentJob.Titles.Where(t => t.Status == RipJobStatus.Failed).Select(t => t.TitleIndex));
+    /// <summary>Drives with an active (queued/running) rip — can't be scanned or re-ripped from.</summary>
+    public HashSet<int> BusyDrives() =>
+        [.. _store.GetAll()
+            .Where(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running)
+            .Select(j => j.DriveIndex)];
+
+    public bool IsDriveBusy(int driveIndex) => BusyDrives().Contains(driveIndex);
+
+    /// <summary>True when the carried release already has a queued/running rip — i.e. we're scanning the
+    /// next disc of a set while one of its discs is still ripping. The shared set folder is then locked:
+    /// a folder change would repoint <see cref="Release.MediaFolder"/> out from under the in-flight rip.</summary>
+    public bool CurrentReleaseHasActiveRip =>
+        CurrentRelease is { } rel && _store.GetAll()
+            .Any(j => j.ReleaseId == rel.Id && j.Status is RipJobStatus.Queued or RipJobStatus.Running);
+
+    /// <summary>Break out of a continuing set to rip an unrelated release while the current rip runs: drop
+    /// the carried release + set context (and its UPC) so the next scan resolves a fresh release instead of
+    /// being merged into the one being ripped. Stays on the scan form; the running rip is untouched.</summary>
+    public void StartDifferentRelease()
+    {
+        Upc = "";
+        CurrentRelease = null;
+        CurrentDisc = null;
+        PartOfSet = false;
+        SetFolderName = "";
+        DiscFormat = "";
+        RipStartedMessage = null;
+        Notify();
+    }
 
     private List<int> KeptIndices() =>
         Result is null ? [] : [.. Result.Titles.Where(t => Keep.GetValueOrDefault(t.LocalIndex)).Select(t => t.LocalIndex)];
+
+    private const long BytesPerGb = 1024L * 1024 * 1024;
+
+    /// <summary>
+    /// Error message when starting this rip would leave the target volume below the free-space floor, else
+    /// <c>null</c>. Sums the selected titles' sizes with the sizes of every queued/running rip writing to
+    /// the <em>same volume</em> (those will keep consuming space) plus the configured minimum-free floor,
+    /// and compares against the volume's current free bytes. Returns <c>null</c> (doesn't block) when the
+    /// free space can't be determined. Deliberately conservative — it counts each in-flight rip's full
+    /// size rather than only its unwritten remainder, since exact progress bytes aren't tracked.
+    /// </summary>
+    private string? DiskSpaceError(string outputRoot, IReadOnlyCollection<int> selectedIndices)
+    {
+        if (Result is null) return null;
+        if (DiskSpace.FreeBytes(outputRoot) is not { } freeBytes) return null; // undeterminable → don't block
+
+        var newBytes = Result.Titles.Where(t => selectedIndices.Contains(t.LocalIndex)).Sum(t => t.Size);
+        var inFlightBytes = _store.GetAll()
+            .Where(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running)
+            .Where(j => DiskSpace.SameVolume(j.OutputDirectory, outputRoot))
+            .Sum(j => j.Titles.Sum(t => t.Size));
+        var minFree = Math.Max(0, (long)(_options.CurrentValue.Output.MinFreeSpaceGb * BytesPerGb));
+
+        if (freeBytes >= newBytes + inFlightBytes + minFree) return null;
+
+        static string Gb(long b) => (b / (double)BytesPerGb).ToString("0.0");
+        var volume = DiskSpace.VolumeFor(outputRoot)?.Name ?? outputRoot;
+        var msg = $"Not enough free space on {volume}: this disc needs {Gb(newBytes)} GB";
+        if (inFlightBytes > 0) msg += $", another {Gb(inFlightBytes)} GB is still ripping to this volume";
+        if (minFree > 0) msg += $", and a {Gb(minFree)} GB minimum-free floor is set";
+        msg += $" — but only {Gb(freeBytes)} GB is free. Free up space"
+             + (minFree > 0 ? " or lower the minimum free space in Settings." : ".");
+        return msg;
+    }
 
     private async Task EnqueueAsync(IEnumerable<int> titleIndices)
     {
@@ -296,12 +372,24 @@ public sealed class SessionState : IDisposable
             Notify();
             return;
         }
+
+        // Pre-rip disk-space guard: the target volume must have room for this disc's selected titles plus
+        // whatever in-progress rips on the same volume will still write, and keep the configured free floor.
+        if (DiskSpaceError(outputRoot, indices) is { } spaceError)
+        {
+            Error = spaceError;
+            Notify();
+            return;
+        }
         Error = null;
 
         // Track B "part of a set": share one sanitized, user-named folder across every disc of the set.
         // Sanitize as a single path segment (no separators, no '..') before it reaches Directory.CreateDirectory.
+        // Never repoint the folder while a disc of this release is already ripping — the in-flight rip's
+        // output paths were built from the current MediaFolder, so moving it would split the set.
         string? mediaFolderOverride = null;
-        if (!CurrentRelease.Identified && PartOfSet && !string.IsNullOrWhiteSpace(SetFolderName))
+        if (!CurrentRelease.Identified && PartOfSet && !CurrentReleaseHasActiveRip
+            && !string.IsNullOrWhiteSpace(SetFolderName))
         {
             var folder = FileNameSanitizer.SanitizePathSegment(SetFolderName.Trim());
             if (!string.IsNullOrWhiteSpace(folder)) mediaFolderOverride = folder;
@@ -352,13 +440,18 @@ public sealed class SessionState : IDisposable
             trackSummaries[lt.Index] = SelectionStringBuilder.Summarize(audioLangs, subLangs);
         }
 
-        CurrentJob = RipJobFactory.Create(
+        var job = RipJobFactory.Create(
             Result, DriveIndex, indices, outputRoot, NameOverride, ctx, selectionRules, trackSummaries);
-        _store.Add(CurrentJob);
-        await _queue.EnqueueAsync(CurrentJob);
+        _store.Add(job);
+        await _queue.EnqueueAsync(job);
 
-        Current = Phase.Ripping;
-        StartPolling();
+        // Straight back to the scan form: the rip runs in the background and is tracked on /jobs.
+        // The release context is kept so the next disc of the set can be scanned right away
+        // (possibly in another drive, in parallel with this rip).
+        RipStartedMessage = $"Rip of “{job.DiscName}” started";
+        RipStartedIdentify = identifyMode;
+        Result = null;
+        Current = Phase.Idle;
         Notify();
     }
 
@@ -374,8 +467,6 @@ public sealed class SessionState : IDisposable
             if (!string.IsNullOrWhiteSpace(name)) rt.OutputFileName = name;
         }
     }
-
-    public void CancelJob() => CurrentJob?.Cancellation.Cancel();
 
     /// <summary>Re-apply the settings defaults to one title's language checkboxes (the "reset" link).</summary>
     public void ResetTracksToDefault(int titleIndex)
@@ -865,8 +956,6 @@ public sealed class SessionState : IDisposable
     /// matched sets, reuses the cached resolved release) and return to the scan form.</summary>
     public void ScanNextDisc()
     {
-        StopPolling();
-        CurrentJob = null;
         Contribution = null;
         Result = null;
         // CurrentRelease intentionally preserved — the next scan appends the next disc.
@@ -881,16 +970,25 @@ public sealed class SessionState : IDisposable
         Reset();
     }
 
+    /// <summary>Discard the just-scanned disc without ripping and return to the scan form. Mid-set (the
+    /// release already has another disc or a ripped one), the release context is kept so the next disc can
+    /// be scanned right away; for a one-off scan it's a full reset back to an empty form.</summary>
+    public void CancelScan()
+    {
+        var midSet = CurrentRelease is { } r && (r.Discs.Count > 1 || r.RippedDiscCount > 0);
+        if (midSet) ScanNextDisc();
+        else ScanAnother();
+    }
+
     /// <summary>Finish scanning/ripping this release. The release is already persisted, so this just clears
     /// the session — naming + contributing happen later from the Contributions tab.</summary>
     public void FinishScanning() => Reset();
 
     public void Reset()
     {
-        StopPolling();
         Result = null;
         Error = null;
-        CurrentJob = null;
+        RipStartedMessage = null;
         CurrentRelease = null;
         CurrentDisc = null;
         _submittingDisc = null;
@@ -909,82 +1007,4 @@ public sealed class SessionState : IDisposable
         Notify();
     }
 
-    private static readonly TimeSpan RecentJobWindow = TimeSpan.FromMinutes(15);
-
-    /// <summary>
-    /// After a reconnect during a long rip the circuit is fresh (Idle) even though the background worker
-    /// kept ripping into the singleton job store. Re-attach to the newest job that's still running — or, for
-    /// a multi-disc set, just finished — and reload its release so progress + the checklist come back.
-    /// </summary>
-    public void TryAttachLatestJob()
-    {
-        // Only attempt once per circuit: this is a reconnect recovery, not something to re-run on every
-        // navigation to the Scan tab. Otherwise finishing a rip and clicking "Scan" would keep snapping
-        // back to the just-completed job (within the recent-job window) instead of a fresh scan form.
-        if (_latestJobAttachAttempted) return;
-        _latestJobAttachAttempted = true;
-
-        if (Current != Phase.Idle || CurrentJob is not null) return;
-
-        var latest = _store.GetAll().FirstOrDefault();
-        if (latest is null) return;
-
-        var active = latest.Status is RipJobStatus.Queued or RipJobStatus.Running;
-        var recentMultiDisc = !active
-            && latest.DiscCount > 1
-            && latest.CompletedAt is { } done
-            && DateTimeOffset.UtcNow - done < RecentJobWindow;
-
-        if (!active && !recentMultiDisc) return;
-
-        CurrentJob = latest;
-        Result = null;
-        if (latest.ReleaseId is Guid rid) _ = ReloadReleaseAsync(rid);
-        Current = Phase.Ripping;
-        if (active) StartPolling();
-        Notify();
-    }
-
-    private async Task ReloadReleaseAsync(Guid id)
-    {
-        // Fire-and-forget from the poll timer / reconnect recovery: guard so a transient store error
-        // (e.g. a SQLite lock) is logged rather than silently swallowed by the unobserved task.
-        try
-        {
-            var release = await _releases.GetAsync(id);
-            if (release is null) return;
-            var hash = CurrentDisc?.ContentHash ?? CurrentJob?.DiscInfo?.ContentHash;
-            CurrentRelease = release;
-            CurrentDisc = hash is not null ? release.FindDisc(hash) ?? CurrentDisc : CurrentDisc;
-            Notify();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to reload release {ReleaseId} for the session view", id);
-        }
-    }
-
-    private void StartPolling()
-    {
-        StopPolling();
-        _pollTimer = new Timer(_ =>
-        {
-            Notify();
-            if (CurrentJob is null || CurrentJob.Status is not (RipJobStatus.Queued or RipJobStatus.Running))
-            {
-                StopPolling();
-                // The worker writes rip results back onto the Release; reload it so the done/checklist view
-                // (and the identify file paths for naming) reflect what was ripped.
-                if (CurrentJob?.ReleaseId is Guid rid) _ = ReloadReleaseAsync(rid);
-            }
-        }, null, 500, 500);
-    }
-
-    private void StopPolling()
-    {
-        _pollTimer?.Dispose();
-        _pollTimer = null;
-    }
-
-    public void Dispose() => StopPolling();
 }

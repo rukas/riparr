@@ -21,6 +21,10 @@ public sealed class RipJobTitle
     /// <summary>Human-readable title size as reported by MakeMKV (e.g. "24.1 GB").</summary>
     public string DisplaySize { get; init; } = "";
 
+    /// <summary>Title size in bytes as reported by MakeMKV, used by the pre-rip disk-space check to sum
+    /// the space in-progress rips will still consume. 0 when unknown.</summary>
+    public long Size { get; init; }
+
     /// <summary>Exact MakeMKV selection string for this title's chosen tracks; <c>null</c> when the
     /// scan had no parsed track info (rip then uses MakeMKV's own defaults).</summary>
     public string? SelectionRule { get; init; }
@@ -43,6 +47,11 @@ public sealed class RipJob
     public required string DiscName { get; init; }
     public required string OutputDirectory { get; init; }
     public required IReadOnlyList<RipJobTitle> Titles { get; init; }
+
+    /// <summary>Per-job staging folder MakeMKV rips into, so parallel jobs sharing one
+    /// <see cref="OutputDirectory"/> (two discs of a release) can't grab each other's output.
+    /// Dot-prefixed so Plex/Jellyfin ignore in-progress files.</summary>
+    public string StagingDirectory => Path.Combine(OutputDirectory, $".riparr-{Id:N}");
 
     /// <summary>The persistent <c>Release</c> this rip belongs to, so the worker can write results back.</summary>
     public Guid? ReleaseId { get; init; }

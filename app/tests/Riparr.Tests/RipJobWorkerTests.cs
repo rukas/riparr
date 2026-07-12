@@ -1,7 +1,6 @@
 using System.Net.Http;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
 using Riparr.Core.Models;
@@ -10,8 +9,9 @@ using Riparr.Infrastructure.Jobs;
 
 namespace Riparr.Tests;
 
-// The worker's dequeue loop, per-title status bookkeeping, and post-rip rename, with a fake MakeMKV
-// client that produces a title*.mkv into a real temp directory.
+// The worker's dispatch loop (per-drive FIFO, cross-drive parallelism), per-title status
+// bookkeeping, and the staging-folder finalize/rename, with a fake MakeMKV client that writes a
+// title*.mkv into whatever directory it's told to rip into (as makemkvcon does).
 public class RipJobWorkerTests : IDisposable
 {
     private readonly string _outDir = Path.Combine(Path.GetTempPath(), "Riparr-tests", Guid.NewGuid().ToString("N"));
@@ -23,47 +23,74 @@ public class RipJobWorkerTests : IDisposable
         try { Directory.Delete(_outDir, recursive: true); } catch { /* best effort */ }
     }
 
-    private RipJob NewJob(params int[] titleIndices) => new()
+    private RipJob NewJob(int driveIndex = 0, string namePrefix = "Movie", params int[] titleIndices) => new()
     {
-        DriveIndex = 0,
+        DriveIndex = driveIndex,
         DiscName = "TEST",
         OutputDirectory = _outDir,
-        Titles = [.. titleIndices.Select(i => new RipJobTitle { TitleIndex = i, OutputFileName = $"Movie {i}" })],
+        Titles = [.. titleIndices.Select(i => new RipJobTitle { TitleIndex = i, OutputFileName = $"{namePrefix} {i}" })],
     };
 
-    private static async Task<RipJob> RunToTerminalAsync(IMakeMkvClient makeMkv, RipJob job)
+    private sealed class WorkerHarness : IAsyncDisposable
     {
-        var queue = new ChannelRipJobQueue();
-        await queue.EnqueueAsync(job);
+        public ChannelRipJobQueue Queue { get; } = new();
+        public InMemoryRipJobStore Store { get; } = new();
+        public FakeDrives Drives { get; } = new();
+        private readonly RipJobWorker _worker;
 
-        var worker = new RipJobWorker(
-            queue,
-            new InMemoryRipJobStore(),
-            new FakeReleaseStore(),
-            makeMkv,
-            new FakeDrives(),
-            new StubHttpClientFactory(),
-            TestOptionsMonitor.Of(new RiparrOptions()),
-            NullLogger<RipJobWorker>.Instance);
+        public WorkerHarness(IMakeMkvClient makeMkv)
+        {
+            _worker = new RipJobWorker(
+                Queue,
+                Store,
+                new FakeReleaseStore(),
+                makeMkv,
+                Drives,
+                new StubHttpClientFactory(),
+                TestOptionsMonitor.Of(new RiparrOptions()),
+                NullLogger<RipJobWorker>.Instance);
+        }
 
-        await worker.StartAsync(CancellationToken.None);
-        var deadline = DateTime.UtcNow.AddSeconds(5);
-        while (job.Status is RipJobStatus.Queued or RipJobStatus.Running && DateTime.UtcNow < deadline)
-            await Task.Delay(20);
-        await worker.StopAsync(CancellationToken.None);
+        public Task StartAsync() => _worker.StartAsync(CancellationToken.None);
+
+        public static async Task WaitForTerminalAsync(params RipJob[] jobs)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (jobs.Any(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running) && DateTime.UtcNow < deadline)
+                await Task.Delay(20);
+        }
+
+        public static async Task WaitUntilAsync(Func<bool> condition)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (!condition() && DateTime.UtcNow < deadline)
+                await Task.Delay(20);
+            Assert.True(condition(), "condition not reached within timeout");
+        }
+
+        public async ValueTask DisposeAsync() => await _worker.StopAsync(CancellationToken.None);
+    }
+
+    private async Task<RipJob> RunToTerminalAsync(IMakeMkvClient makeMkv, RipJob job)
+    {
+        await using var h = new WorkerHarness(makeMkv);
+        await h.Queue.EnqueueAsync(job);
+        await h.StartAsync();
+        await WorkerHarness.WaitForTerminalAsync(job);
         return job;
     }
 
     [Fact]
     public async Task RipsAndRenamesTitleToResolvedName()
     {
-        var job = await RunToTerminalAsync(new FakeMakeMkv(_outDir), NewJob(0));
+        var job = await RunToTerminalAsync(new FakeMakeMkv(), NewJob(0, "Movie", 0));
 
         Assert.Equal(RipJobStatus.Completed, job.Status);
         Assert.Equal(RipJobStatus.Completed, job.Titles[0].Status);
         Assert.True(File.Exists(Path.Combine(_outDir, "Movie 0.mkv")), "renamed output file should exist");
         Assert.NotNull(job.Progress);
         Assert.Equal(100, job.Progress!.OverallPercent);
+        Assert.Empty(Directory.GetDirectories(_outDir, ".riparr-*"));
     }
 
     [Fact]
@@ -77,7 +104,7 @@ public class RipJobWorkerTests : IDisposable
             Titles = [new RipJobTitle { TitleIndex = 0, OutputFileName = "Season 01/Show - S01E01 - Pilot" }],
         };
 
-        await RunToTerminalAsync(new FakeMakeMkv(_outDir), job);
+        await RunToTerminalAsync(new FakeMakeMkv(), job);
 
         Assert.Equal(RipJobStatus.Completed, job.Status);
         Assert.True(
@@ -88,7 +115,7 @@ public class RipJobWorkerTests : IDisposable
     [Fact]
     public async Task MarksJobFailedWhenATitleThrows()
     {
-        var job = await RunToTerminalAsync(new FakeMakeMkv(_outDir, throwOnTitle: 1), NewJob(0, 1));
+        var job = await RunToTerminalAsync(new FakeMakeMkv(throwOnTitle: 1), NewJob(0, "Movie", 0, 1));
 
         Assert.Equal(RipJobStatus.Failed, job.Status);
         Assert.Equal(RipJobStatus.Completed, job.Titles[0].Status);
@@ -96,7 +123,126 @@ public class RipJobWorkerTests : IDisposable
         Assert.NotNull(job.Titles[1].Error);
     }
 
-    private sealed class FakeMakeMkv(string outDir, int? throwOnTitle = null) : IMakeMkvClient
+    [Fact]
+    public async Task JobsOnDifferentDrivesRunConcurrently()
+    {
+        var fake = new GatedMakeMkv();
+        var job0 = NewJob(0, "Drive0", 0);
+        var job1 = NewJob(1, "Drive1", 0);
+
+        await using var h = new WorkerHarness(fake);
+        await h.Queue.EnqueueAsync(job0);
+        await h.Queue.EnqueueAsync(job1);
+        await h.StartAsync();
+
+        // Both rips must be in-flight at the same time before either is released.
+        await WorkerHarness.WaitUntilAsync(() =>
+            job0.Status == RipJobStatus.Running && job1.Status == RipJobStatus.Running);
+
+        fake.ReleaseAll();
+        await WorkerHarness.WaitForTerminalAsync(job0, job1);
+        Assert.Equal(RipJobStatus.Completed, job0.Status);
+        Assert.Equal(RipJobStatus.Completed, job1.Status);
+    }
+
+    [Fact]
+    public async Task JobsOnSameDriveStayFifo()
+    {
+        var fake = new GatedMakeMkv();
+        var first = NewJob(0, "First", 0);
+        var second = NewJob(0, "Second", 0);
+
+        await using var h = new WorkerHarness(fake);
+        await h.Queue.EnqueueAsync(first);
+        await h.Queue.EnqueueAsync(second);
+        await h.StartAsync();
+
+        await WorkerHarness.WaitUntilAsync(() => first.Status == RipJobStatus.Running);
+        // Give the dispatcher a beat: the second job must still be waiting for the drive.
+        await Task.Delay(100);
+        Assert.Equal(RipJobStatus.Queued, second.Status);
+
+        fake.ReleaseAll();
+        await WorkerHarness.WaitForTerminalAsync(first, second);
+        Assert.Equal(RipJobStatus.Completed, first.Status);
+        Assert.Equal(RipJobStatus.Completed, second.Status);
+    }
+
+    [Fact]
+    public async Task ParallelJobsSharingOutputDirectoryKeepTheirOwnFiles()
+    {
+        // Two discs of one release rip into the same media folder at the same time. Each must
+        // finalize its own staging output — no stolen files, no " (2)" duplicates, no leftovers.
+        var fake = new GatedMakeMkv();
+        var disc1 = NewJob(0, "Disc1 Feature", 0);
+        var disc2 = NewJob(1, "Disc2 Feature", 0);
+
+        await using var h = new WorkerHarness(fake);
+        await h.Queue.EnqueueAsync(disc1);
+        await h.Queue.EnqueueAsync(disc2);
+        await h.StartAsync();
+
+        await WorkerHarness.WaitUntilAsync(() =>
+            disc1.Status == RipJobStatus.Running && disc2.Status == RipJobStatus.Running);
+        fake.ReleaseAll();
+        await WorkerHarness.WaitForTerminalAsync(disc1, disc2);
+
+        Assert.Equal(RipJobStatus.Completed, disc1.Status);
+        Assert.Equal(RipJobStatus.Completed, disc2.Status);
+        Assert.True(File.Exists(Path.Combine(_outDir, "Disc1 Feature 0.mkv")));
+        Assert.True(File.Exists(Path.Combine(_outDir, "Disc2 Feature 0.mkv")));
+        Assert.Empty(Directory.GetFiles(_outDir, "* (2).mkv"));
+        Assert.Empty(Directory.GetDirectories(_outDir, ".riparr-*"));
+    }
+
+    [Fact]
+    public async Task EjectsOnSuccessButNotOnFailure()
+    {
+        var okJob = NewJob(0, "Ok", 0);
+        await using (var h = new WorkerHarness(new FakeMakeMkv()))
+        {
+            await h.Queue.EnqueueAsync(okJob);
+            await h.StartAsync();
+            await WorkerHarness.WaitForTerminalAsync(okJob);
+            Assert.Equal([0], h.Drives.Ejected);
+        }
+
+        var failJob = NewJob(1, "Bad", 0);
+        await using (var h = new WorkerHarness(new FakeMakeMkv(throwOnTitle: 0)))
+        {
+            await h.Queue.EnqueueAsync(failJob);
+            await h.StartAsync();
+            await WorkerHarness.WaitForTerminalAsync(failJob);
+            // Failed rip keeps the disc in so "Retry failed" can re-rip it.
+            Assert.Empty(h.Drives.Ejected);
+        }
+    }
+
+    [Fact]
+    public async Task CanceledWhileQueuedNeverRipsAndDoesNotEject()
+    {
+        var fake = new GatedMakeMkv();
+        var running = NewJob(0, "Running", 0);
+        var queued = NewJob(0, "Queued", 0);
+
+        await using var h = new WorkerHarness(fake);
+        await h.Queue.EnqueueAsync(running);
+        await h.Queue.EnqueueAsync(queued);
+        await h.StartAsync();
+
+        await WorkerHarness.WaitUntilAsync(() => running.Status == RipJobStatus.Running);
+        queued.Cancellation.Cancel();
+        fake.ReleaseAll();
+        await WorkerHarness.WaitForTerminalAsync(running, queued);
+
+        Assert.Equal(RipJobStatus.Completed, running.Status);
+        Assert.Equal(RipJobStatus.Canceled, queued.Status);
+        Assert.All(queued.Titles, t => Assert.Equal(RipJobStatus.Canceled, t.Status));
+        Assert.Equal([0], h.Drives.Ejected); // only the completed job ejected
+    }
+
+    // MakeMKV fake writing its default-named output into the directory it's told to rip into.
+    private sealed class FakeMakeMkv(int? throwOnTitle = null) : IMakeMkvClient
     {
         public Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(true);
         public Task<MakeMkvScanResult> ScanDiscAsync(int driveIndex, int minLengthSec, CancellationToken ct = default) =>
@@ -109,21 +255,50 @@ public class RipJobWorkerTests : IDisposable
             if (throwOnTitle == titleIndex)
                 throw new InvalidOperationException("MakeMKV ripping failed. Exit code: 5");
 
-            // Simulate MakeMKV writing its default-named output file.
-            await File.WriteAllTextAsync(Path.Combine(outDir, "title00.mkv"), "fake-mkv", ct);
+            Directory.CreateDirectory(dir);
+            await File.WriteAllTextAsync(Path.Combine(dir, "title00.mkv"), "fake-mkv", ct);
             yield return new RipProgress(50, 50, "Saving to MKV file");
             await Task.Yield();
             yield return new RipProgress(100, 100, "Saving to MKV file");
         }
     }
 
+    // Fake whose rips block until released, to hold jobs in Running and observe concurrency.
+    private sealed class GatedMakeMkv : IMakeMkvClient
+    {
+        private readonly TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void ReleaseAll() => _gate.TrySetResult();
+
+        public Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(true);
+        public Task<MakeMkvScanResult> ScanDiscAsync(int driveIndex, int minLengthSec, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public async IAsyncEnumerable<RipProgress> RipTitleAsync(
+            int driveIndex, int titleIndex, string dir, int minLengthSec,
+            string? selectionRule = null, [EnumeratorCancellation] CancellationToken ct = default)
+        {
+            yield return new RipProgress(0, 0, "Saving to MKV file");
+            await _gate.Task.WaitAsync(ct);
+            Directory.CreateDirectory(dir);
+            await File.WriteAllTextAsync(Path.Combine(dir, "title00.mkv"), "fake-mkv", ct);
+            yield return new RipProgress(100, 100, "Saving to MKV file");
+        }
+    }
+
     private sealed class FakeDrives : IDriveService
     {
+        public List<int> Ejected { get; } = [];
+
         public Task<IReadOnlyList<OpticalDrive>> ListDrivesAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<OpticalDrive>>([]);
         public Task<DiscStructure?> ReadDiscStructureAsync(int driveIndex, CancellationToken ct = default) =>
             Task.FromResult<DiscStructure?>(null);
-        public Task EjectAsync(int driveIndex, CancellationToken ct = default) => Task.CompletedTask;
+        public Task EjectAsync(int driveIndex, CancellationToken ct = default)
+        {
+            lock (Ejected) Ejected.Add(driveIndex);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class StubHttpClientFactory : IHttpClientFactory
