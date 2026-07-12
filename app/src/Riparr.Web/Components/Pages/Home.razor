@@ -42,10 +42,38 @@
         }
         @if (Session.ContinuingSet && Session.CurrentRelease is { } cont)
         {
-            <div class="alert alert-info">
-                Continuing <strong>@cont.DisplayName</strong> —
-                @cont.RippedDiscCount of @cont.DiscCount disc(s) ripped. Insert the next disc and scan it;
-                the resolved release is kept.
+            var ripping = Session.CurrentReleaseHasActiveRip;
+            <div class="card border-info mb-1" style="max-width: 40rem;">
+                <div class="card-body py-2">
+                    <div class="fw-semibold mb-2">
+                        @(ripping ? "A disc of this set is still ripping. What's this next disc?"
+                                  : "You're mid-set. What's this next disc?")
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="ripTarget" id="ripTargetContinue"
+                               checked="@_ripTargetContinue" @onchange="ChooseContinue" />
+                        <label class="form-check-label" for="ripTargetContinue">
+                            Continue <strong>@cont.DisplayName</strong> —
+                            @cont.RippedDiscCount of @cont.DiscCount disc(s) ripped.
+                            @if (ripping)
+                            {
+                                <span class="text-muted">Same folder (locked while it rips).</span>
+                            }
+                            else
+                            {
+                                <span class="text-muted">The resolved release is kept.</span>
+                            }
+                        </label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="ripTarget" id="ripTargetDifferent"
+                               checked="@(!_ripTargetContinue)" @onchange="ChooseDifferent" />
+                        <label class="form-check-label" for="ripTargetDifferent">
+                            Rip a <strong>different</strong> release @(ripping ? "in parallel" : "instead") —
+                            <span class="text-muted">starts fresh; enter a new UPC.</span>
+                        </label>
+                    </div>
+                </div>
             </div>
         }
         <div class="row g-3" style="max-width: 40rem;">
@@ -344,7 +372,14 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
         {
             <div class="mt-2">
                 <label class="form-label form-label-sm">Set folder name — every disc of the set is ripped here</label>
-                <input class="form-control form-control-sm" @bind="Session.SetFolderName" />
+                <input class="form-control form-control-sm" @bind="Session.SetFolderName"
+                       disabled="@Session.CurrentReleaseHasActiveRip" />
+                @if (Session.CurrentReleaseHasActiveRip)
+                {
+                    <div class="form-text text-muted">
+                        Locked — a disc of this set is currently ripping to this folder. This disc joins it.
+                    </div>
+                }
             </div>
         }
     </div>
@@ -471,6 +506,18 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
     private HashSet<int> _busyDrives = [];
     private System.Threading.Timer? _busyTimer;
     private bool _showLibraryConfirm;
+
+    // Continuing-set target choice: default to continuing the carried release. Picking "different" drops
+    // the carried release so the next scan resolves a fresh, independent release (rippable in parallel).
+    private bool _ripTargetContinue = true;
+
+    private void ChooseContinue() => _ripTargetContinue = true;
+
+    private void ChooseDifferent()
+    {
+        _ripTargetContinue = true; // reset for the next continuing set; the choice takes effect immediately below
+        Session.StartDifferentRelease();
+    }
 
     // Gate the identified-flow rip: if the resolved release's library folder already exists on disk,
     // confirm before ripping (a re-rip merges in rather than overwriting). Otherwise rip straight away.
