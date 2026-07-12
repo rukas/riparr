@@ -50,16 +50,17 @@ public sealed class MakeMkvCliClient(IOptionsMonitor<RiparrOptions> options) : I
         // Track selection: makemkvcon reads app_DefaultSelectionString at process start (there's no
         // per-track CLI flag and --profile is deprecated), so set the exact per-title rule now and
         // restore the previous value in the finally below — a MakeMKV GUI on the same box keeps its
-        // configured rule. Best-effort: if settings can't be written, the rip proceeds with MakeMKV's
-        // defaults rather than failing.
+        // configured rule. A sidecar backup file is written alongside so that if the process is hard-killed
+        // mid-rip (the finally never runs), startup reconciliation restores the previous value instead of
+        // leaving our rule stranded in the user's MakeMKV config. Best-effort: if settings can't be
+        // written, the rip proceeds with MakeMKV's defaults rather than failing.
         var ruleApplied = false;
-        string? previousRule = null;
+        var backupPath = MakeMkvSelectionSettings.BackupPath(_options.CurrentValue.DataPath);
         if (!string.IsNullOrEmpty(selectionRule))
         {
             try
             {
-                previousRule = MakeMkvSelectionSettings.ReadRule();
-                MakeMkvSelectionSettings.WriteRule(selectionRule);
+                MakeMkvSelectionSettings.BackupAndWrite(selectionRule, backupPath);
                 ruleApplied = true;
             }
             catch { /* best effort */ }
@@ -105,7 +106,8 @@ public sealed class MakeMkvCliClient(IOptionsMonitor<RiparrOptions> options) : I
         {
             if (ruleApplied)
             {
-                try { MakeMkvSelectionSettings.WriteRule(previousRule); } catch { /* best effort */ }
+                // Restores the snapshotted value and removes the sidecar — a clean finish leaves no crash marker.
+                try { MakeMkvSelectionSettings.RestoreAndClearBackup(backupPath); } catch { /* best effort */ }
             }
             if (!proc.HasExited)
             {

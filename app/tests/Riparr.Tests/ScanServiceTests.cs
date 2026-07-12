@@ -70,6 +70,104 @@ public class ScanServiceTests
     }
 
     [Fact]
+    public async Task IdentifiedMatchFlagsExistingLibraryFolder()
+    {
+        var (discInfo, release) = WonkaFixture();
+
+        // First scan with a throwaway library root to learn the computed media folder name.
+        var probe = await new ScanService(
+            new FakeDrives(), new FakeMakeMkv(new MakeMkvScanResult(discInfo, "raw")),
+            ResolverReturning(release), TestOptionsMonitor.Of(new RiparrOptions()))
+            .ScanAsync(driveIndex: 0, upc: "UPC1");
+
+        var moviesRoot = Path.Combine(Path.GetTempPath(), "riparr-scan-" + Guid.NewGuid().ToString("N"));
+        var expectedFolder = Path.Combine(moviesRoot, probe.MediaFolder);
+        Directory.CreateDirectory(expectedFolder);
+        try
+        {
+            var options = new RiparrOptions { Output = { MoviesPath = moviesRoot } };
+            var result = await new ScanService(
+                new FakeDrives(), new FakeMakeMkv(new MakeMkvScanResult(discInfo, "raw")),
+                ResolverReturning(release), TestOptionsMonitor.Of(options))
+                .ScanAsync(driveIndex: 0, upc: "UPC1");
+
+            Assert.True(result.ExistsInLibrary);
+            Assert.Equal(Path.GetFullPath(expectedFolder), result.LibraryFolderPath);
+        }
+        finally
+        {
+            Directory.Delete(moviesRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task IdentifiedMatchWithoutExistingFolderIsNotFlagged()
+    {
+        var (discInfo, release) = WonkaFixture();
+        var moviesRoot = Path.Combine(Path.GetTempPath(), "riparr-scan-" + Guid.NewGuid().ToString("N"));
+        var options = new RiparrOptions { Output = { MoviesPath = moviesRoot } };
+
+        var result = await new ScanService(
+            new FakeDrives(), new FakeMakeMkv(new MakeMkvScanResult(discInfo, "raw")),
+            ResolverReturning(release), TestOptionsMonitor.Of(options))
+            .ScanAsync(driveIndex: 0, upc: "UPC1");
+
+        Assert.False(result.ExistsInLibrary);
+    }
+
+    [Fact]
+    public async Task UnmatchedScanNeverProbesLibrary()
+    {
+        var discInfo = new DiscInfo
+        {
+            Name = "",
+            Titles = [new LocalTitle { Index = 0, Duration = "1:00:00", Size = 1 }],
+        };
+
+        var result = await new ScanService(
+            new FakeDrives(), new FakeMakeMkv(new MakeMkvScanResult(discInfo, "raw")),
+            ResolverReturning(null), TestOptionsMonitor.Of(new RiparrOptions()))
+            .ScanAsync(driveIndex: 0, upc: null);
+
+        Assert.False(result.ExistsInLibrary);
+        Assert.Null(result.LibraryFolderPath);
+    }
+
+    // The Wonka main-feature disc used across the library-probe tests: local title 0 maps by SourceFile.
+    private static (DiscInfo, ReleaseResult) WonkaFixture()
+    {
+        var discInfo = new DiscInfo
+        {
+            Name = "WONKA",
+            Titles =
+            [
+                new LocalTitle { Index = 0, SourceFile = "00800.mpls", Duration = "1:39:00", DisplaySize = "18.8 GB", Size = 20_000_000_000 },
+            ],
+        };
+
+        var release = new ReleaseResult
+        {
+            Source = ReleaseSource.DiscDb,
+            MediaItem = new DiscDbMediaItem { Title = "Willy Wonka", Year = 1971, Type = "Movie" },
+            Release = new DiscDbRelease
+            {
+                FullTitle = "Willy Wonka (1971)",
+                ImageUrl = "Movie/wonka/cover.jpg",
+                Discs =
+                [
+                    new DiscDbDisc { Index = 0, Titles =
+                    [
+                        new DiscDbTitle { Index = 0, HasItem = true, ItemType = "MainMovie", SourceFile = "00800.mpls", Duration = "1:39:00", Item = new DiscDbItem { Title = "Willy Wonka", Type = "MainMovie" } },
+                    ] },
+                ],
+            },
+            ImageUrl = "https://thediscdb.com/images/Movie/wonka/cover.jpg",
+        };
+
+        return (discInfo, release);
+    }
+
+    [Fact]
     public async Task UnresolvedReleaseYieldsGenericRows()
     {
         var discInfo = new DiscInfo
