@@ -53,6 +53,14 @@ public sealed class OutputOptions
 
     /// <summary>Whether to skip downloading the cover image (front.jpg) into the rip folder.</summary>
     public bool SkipCoverImageCopy { get; set; }
+
+    /// <summary>
+    /// Free space (in GB) that must remain on the target volume after a rip. The pre-rip check requires
+    /// free space ≥ this disc's selected titles + the bytes still to be written by in-progress rips on
+    /// the same volume + this floor. <c>0</c> disables the floor (a rip that literally won't fit is still
+    /// blocked).
+    /// </summary>
+    public double MinFreeSpaceGb { get; set; }
 }
 
 public sealed class DiscDbOptions
