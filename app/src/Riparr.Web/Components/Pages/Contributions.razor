@@ -18,6 +18,7 @@
 @inject NavigationManager Nav
 @inject PromotionService Promoter
 @inject IOptionsMonitor<RiparrOptions> Opts
+@inject IJSRuntime JS
 
 <PageTitle>Riparr — Contributions</PageTitle>
 
@@ -262,6 +263,11 @@ else
                                 <span class="text-warning" title="Unusual slug — convention is format-sXXdYY for TV (bd-s01d01), or bd / 4k / dvd for movies">⚠</span>
                             }
                             @if (DiscBadge(disc) is { } b) { <span class="badge bg-@b.Color">@b.Text</span> }
+                            <button class="btn btn-sm btn-outline-danger ms-auto text-nowrap"
+                                    @onclick="() => RemoveDiscAsync(release, disc)"
+                                    title="Delete this disc from the contribution and remove its ripped files from disk">
+                                Remove disc
+                            </button>
                         </div>
 
                         <table class="table table-sm align-middle mb-2">
@@ -421,12 +427,18 @@ else
                     {
                         var unsubmitted = readyDiscs.Count(d => !d.ContributeSubmitted);
                         <div class="d-flex gap-2 align-items-center mb-2">
-                            <button class="btn btn-sm btn-success" @onclick="() => SubmitReleaseAsync(release)">
-                                Submit release to TheDiscDB (@readyDiscs.Count disc@(readyDiscs.Count == 1 ? "" : "s"))
-                            </button>
-                            @if (unsubmitted == 0)
+                            @if (unsubmitted > 0)
                             {
-                                <span class="text-success small align-self-center">All discs submitted ✓</span>
+                                @* Hidden once every ready disc is submitted/imported — resubmit only via Reset. *@
+                                <button class="btn btn-sm btn-success" @onclick="() => SubmitReleaseAsync(release)">
+                                    Submit release to TheDiscDB (@readyDiscs.Count disc@(readyDiscs.Count == 1 ? "" : "s"))
+                                </button>
+                            }
+                            else
+                            {
+                                <span class="text-success small align-self-center">
+                                    @(release.AllImported ? "Imported into TheDiscDB ✓" : "All discs submitted ✓")
+                                </span>
                             }
                             @if (release.Discs.Any(d => d.ContributeSubmitted))
                             {
@@ -456,7 +468,14 @@ else
                                 }
                                 Promote to library
                             </button>
-                            <span class="text-muted small">→ <code>@plan.DestinationDirectory</code></span>
+                            @if (_promotingId == release.Id && _promoteStatus is not null)
+                            {
+                                <span class="text-muted small">@_promoteStatus</span>
+                            }
+                            else
+                            {
+                                <span class="text-muted small">→ <code>@plan.DestinationDirectory</code></span>
+                            }
                         </div>
                         @if (!plan.CanPromote)
                         {
@@ -575,6 +594,7 @@ else
 
     private Guid? _promotingId;
     private string? _promoteMessage;
+    private string? _promoteStatus;
 
     // Pure plan (stubbed file probe — no I/O) recomputed each render: gates the Promote button, feeds the
     // disabled-state tooltip, and live-previews the destination folder as the user edits Title/Year/Type.
@@ -597,10 +617,18 @@ else
         if (_error is not null) return;
 
         _promotingId = release.Id;
+        _promoteStatus = "Preparing…";
         StateHasChanged();
         try
         {
-            var result = await Promoter.PromoteAsync(release.Id);
+            // Surface which file is being moved (progress ticks arrive off the circuit thread).
+            var progress = new Progress<PromotionProgress>(p =>
+                InvokeAsync(() =>
+                {
+                    _promoteStatus = $"Copying {p.FileName} ({p.Current}/{p.Total})…";
+                    StateHasChanged();
+                }));
+            var result = await Promoter.PromoteAsync(release.Id, progress);
             if (result.Success)
             {
                 _promoteMessage = $"Moved {result.MovedCount} file(s) to {result.DestinationDirectory}."
@@ -620,6 +648,7 @@ else
         finally
         {
             _promotingId = null;
+            _promoteStatus = null;
         }
         // Refreshed OutputPaths make the play links re-check and follow the moved files.
         await ReloadAsync();
@@ -635,6 +664,38 @@ else
             await ReloadAsync();
         }
         catch (Exception ex) { _error = $"Delete failed: {ex.Message}"; }
+    }
+
+    // Remove one disc from a release and delete its ripped files from disk (confirm first — it's
+    // irreversible and touches disk). If it was the release's only disc, the whole release goes.
+    private async Task RemoveDiscAsync(Release release, ReleaseDisc disc)
+    {
+        _error = null;
+        _promoteMessage = null;
+        var lastDisc = release.Discs.Count <= 1;
+        var prompt = lastDisc
+            ? $"Remove Disc {disc.DiscNumber}? It's the only disc, so this deletes the whole \"{release.DisplayName}\" contribution and its ripped files from disk. This can't be undone."
+            : $"Remove Disc {disc.DiscNumber} from \"{release.DisplayName}\" and delete its ripped files from disk? This can't be undone.";
+        if (!await JS.InvokeAsync<bool>("confirm", prompt))
+            return;
+        try
+        {
+            var result = await Promoter.RemoveDiscAsync(release.Id, disc.ContentHash);
+            if (!result.Success)
+            {
+                _error = $"Remove disc failed: {string.Join(" ", result.Errors)}";
+            }
+            else
+            {
+                _promoteMessage = result.ReleaseDeleted
+                    ? $"Removed the release and deleted {result.DeletedFiles} file(s)."
+                    : $"Removed Disc {disc.DiscNumber}"
+                        + (result.DeletedFiles > 0 ? $" and deleted {result.DeletedFiles} file(s)." : ".");
+            }
+            if (result.ReleaseDeleted && _openId == release.Id) _openId = null;
+            await ReloadAsync();
+        }
+        catch (Exception ex) { _error = $"Remove disc failed: {ex.Message}"; }
     }
 
     private async Task SubmitDiscAsync(Release release, string discContentHash)
