@@ -1,0 +1,33 @@
+.lock {
+    font-size: .85rem;
+    line-height: 1;
+    cursor: help;
+}
+
+.save-flash {
+    font-size: .8rem;
+    font-weight: 600;
+    color: var(--bs-success);
+    animation: fade-in .15s ease;
+}
+
+.locked-input {
+    background-color: var(--bs-secondary-bg);
+    border-style: dashed;
+    color: var(--bs-secondary-color);
+    cursor: not-allowed;
+}
+
+.env-note code {
+    color: var(--bs-emphasis-color);
+}
+
+.mono {
+    font-family: var(--bs-font-monospace);
+    font-size: .875rem;
+}
+
+@keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}

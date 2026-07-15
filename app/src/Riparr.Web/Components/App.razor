@@ -21,7 +21,12 @@
             apply(localStorage.getItem(KEY) || 'auto');
             window.riparrTheme = {
                 get: () => localStorage.getItem(KEY) || 'auto',
-                set: pref => { localStorage.setItem(KEY, pref); apply(pref); }
+                set: pref => { localStorage.setItem(KEY, pref); apply(pref); },
+                // Flip between light and dark from whatever is currently applied (resolving Auto first).
+                toggle: () => {
+                    const current = resolve(localStorage.getItem(KEY) || 'auto');
+                    window.riparrTheme.set(current === 'dark' ? 'light' : 'dark');
+                }
             };
             // Follow the OS setting live while in Auto mode.
             media.addEventListener('change', () => {

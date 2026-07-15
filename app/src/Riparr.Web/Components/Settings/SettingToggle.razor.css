@@ -1,0 +1,11 @@
+.lock {
+    font-size: .85rem;
+    line-height: 1;
+    cursor: help;
+}
+
+.save-flash {
+    font-size: .8rem;
+    font-weight: 600;
+    color: var(--bs-success);
+}
