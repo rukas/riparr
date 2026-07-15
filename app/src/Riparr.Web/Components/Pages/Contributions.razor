@@ -167,6 +167,22 @@ else
                         </div>
                         <div class="col-2">
                             <label class="form-label form-label-sm text-muted mb-1"
+                                   title="Amazon Standard Identification Number — TheDiscDB links a release to its Amazon listing by ASIN. Auto-filled when the disc matched an Amazon listing; set or correct it here.">
+                                ASIN
+                            </label>
+                            <input class="form-control form-control-sm @(HasRealAsin(release) ? "" : "border-warning")"
+                                   value="@DisplayAsin(release)"
+                                   @onchange="e => release.Asin = NormalizeAsin(e.Value?.ToString())"
+                                   placeholder="e.g. B00003CXI1" />
+                            @if (!HasRealAsin(release))
+                            {
+                                <div class="form-text text-warning mt-1 mb-0">
+                                    No Amazon match — set the ASIN manually if you have it.
+                                </div>
+                            }
+                        </div>
+                        <div class="col-2">
+                            <label class="form-label form-label-sm text-muted mb-1"
                                    title="TheDiscDB links a contribution to a TMDB title. Auto-filled when the disc matched DiscDB; set it here (id or themoviedb.org URL) so automated submit can run.">
                                 TMDB id
                             </label>
@@ -274,9 +290,10 @@ else
                             <thead>
                                 <tr>
                                     <th style="width:3rem;">#</th>
-                                    <th>Ripped file</th>
-                                    <th>Duration</th>
-                                    <th>Size</th>
+                                    <th style="width:18rem;">Ripped file</th>
+                                    <th style="width:4rem;" class="text-center" title="Play or copy the stream URL">Play</th>
+                                    <th style="width:5rem;">Duration</th>
+                                    <th style="width:5rem;">Size</th>
                                     <th>Name</th>
                                     <th style="width:10rem;">Type</th>
                                     @if (isSeries)
@@ -295,7 +312,10 @@ else
                                         title="Copy this title's ripped file into your media library when you promote. Uncheck to identify/contribute the title without copying it (its staged file is cleaned up on promote).">
                                         Library
                                     </th>
-                                    <th style="width:5.5rem;"></th>
+                                    <th style="width:5.5rem;" class="text-center"
+                                        title="Remove excludes the title from the contribution entirely; Restore adds it back.">
+                                        Include
+                                    </th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -307,11 +327,16 @@ else
                                             @if (title.OutputPath is { } path)
                                             {
                                                 <span title="@path">@System.IO.Path.GetFileName(path)</span>
-                                                <MediaLinks ReleaseId="release.Id" DiscNumber="disc.DiscNumber" TitleIndex="title.Index" OutputPath="@path" />
                                             }
                                             else
                                             {
                                                 <span>@title.SourceFile <em>(not yet ripped)</em></span>
+                                            }
+                                        </td>
+                                        <td class="text-center text-nowrap">
+                                            @if (title.OutputPath is { } playPath)
+                                            {
+                                                <MediaLinks ReleaseId="release.Id" DiscNumber="disc.DiscNumber" TitleIndex="title.Index" OutputPath="@playPath" />
                                             }
                                         </td>
                                         <td>@title.Duration</td>
@@ -557,7 +582,7 @@ else
         catch (Exception ex) { _error = $"Save failed: {ex.Message}"; }
     }
 
-    // Apply the grid's editable fields (release title/year/upc/slug; per-disc name/format/slug; per-title
+    // Apply the grid's editable fields (release title/year/upc/asin/slug; per-disc name/format/slug; per-title
     // DiscDbName/Type/Season/Episode/Included/PromoteToLibrary, matched by disc content hash + title index) onto the
     // persisted aggregate. Slugs persist only what the user typed (normalized); blank means "derive the
     // convention default at contribution time".
@@ -566,6 +591,9 @@ else
         fresh.MediaTitle = edited.MediaTitle;
         fresh.Year = edited.Year;
         fresh.Upc = edited.Upc;
+        // A blank field left over from a suppressed synthetic ASIN keeps the sentinel (edited.Asin is the
+        // untouched in-memory value); a typed value replaces it, a cleared field nulls it.
+        fresh.Asin = edited.Asin;
         fresh.MediaType = edited.MediaType;
         fresh.IsBoxset = edited.IsBoxset;
         // TMDB id: blank clears it; an id or themoviedb.org URL is normalized to the bare id (a URL also
@@ -858,6 +886,20 @@ else
         };
 
     private static int? ParseNullableInt(string? value) => int.TryParse(value, out var n) ? n : null;
+
+    // The synthetic "LABEL-…" ASIN sentinel (disc-label releases with no real Amazon match) isn't a real
+    // ASIN, so show a blank the user can fill rather than the placeholder value.
+    private static string DisplayAsin(Release release) =>
+        LabelRelease.IsSyntheticAsin(release.Asin) ? "" : release.Asin ?? "";
+
+    // No real ASIN on file: either the Amazon lookup found nothing (null) or the resolver fell back to the
+    // synthetic disc-label sentinel. Drives the "set it manually" hint on the editor.
+    private static bool HasRealAsin(Release release) =>
+        !string.IsNullOrWhiteSpace(release.Asin) && !LabelRelease.IsSyntheticAsin(release.Asin);
+
+    // Store a trimmed ASIN, or null when cleared, so a blank field doesn't persist as empty string.
+    private static string? NormalizeAsin(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     // Convention-default slugs (discussion #59) shown as placeholders while the stored value is blank.
     private static string ReleaseSlugDefault(Release release) =>
