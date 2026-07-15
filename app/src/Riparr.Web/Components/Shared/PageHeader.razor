@@ -1,0 +1,23 @@
+@* Shared page header: title + optional one-line subtitle on the left, optional
+   action slot (buttons, status hints) on the right. Every page opens with one
+   so the app shell reads consistently. *@
+
+<header class="page-header">
+    <div class="page-header-text">
+        <h1>@Title</h1>
+        @if (!string.IsNullOrEmpty(Subtitle))
+        {
+            <p class="page-subtitle">@Subtitle</p>
+        }
+    </div>
+    @if (Actions is not null)
+    {
+        <div class="page-header-actions">@Actions</div>
+    }
+</header>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public string? Subtitle { get; set; }
+    [Parameter] public RenderFragment? Actions { get; set; }
+}
