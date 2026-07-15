@@ -1,0 +1,53 @@
+@* One release rendered as a media row: cover art | title/meta/badges | actions,
+   with an optional details area expanding full-width underneath. Shared by the
+   Rips and Contributions lists so both pages read as one system. *@
+
+<div class="media-row">
+    @if (!string.IsNullOrEmpty(CoverUrl))
+    {
+        <img class="media-cover" src="@CoverUrl" alt="" loading="lazy" />
+    }
+    else
+    {
+        <div class="media-cover media-cover-fallback" aria-hidden="true">💿</div>
+    }
+    <div class="media-main">
+        <div class="media-title">@Title</div>
+        @if (Info is not null)
+        {
+            <div class="media-meta">@Info</div>
+        }
+        @if (Badges is not null)
+        {
+            <div class="media-badges">@Badges</div>
+        }
+    </div>
+    @if (Actions is not null)
+    {
+        <div class="media-actions">@Actions</div>
+    }
+    @if (Details is not null && DetailsOpen)
+    {
+        <div class="media-details">@Details</div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public string? CoverUrl { get; set; }
+
+    /// <summary>Small gray line under the title (dates, counts).</summary>
+    [Parameter] public RenderFragment? Info { get; set; }
+
+    /// <summary>Status badges under the meta line.</summary>
+    [Parameter] public RenderFragment? Badges { get; set; }
+
+    /// <summary>Right-aligned buttons.</summary>
+    [Parameter] public RenderFragment? Actions { get; set; }
+
+    /// <summary>Expanded content spanning the full row width; shown while <see cref="DetailsOpen"/>.</summary>
+    [Parameter] public RenderFragment? Details { get; set; }
+
+    /// <summary>Whether the details area is expanded. Defaults to true for rows without a toggle.</summary>
+    [Parameter] public bool DetailsOpen { get; set; } = true;
+}
