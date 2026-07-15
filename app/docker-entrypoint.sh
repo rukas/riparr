@@ -28,6 +28,37 @@ done
 mkdir -p /app/.MakeMKV
 chown "$PUID:$PGID" /app/.MakeMKV 2>/dev/null || true
 
+# --- MakeMKV registration key -------------------------------------------------
+# Mirrors jlesage/makemkv: MAKEMKV_KEY seeds makemkvcon's registration key (app_Key) in
+# settings.conf. "BETA" (the default) fetches the current public beta key from the MakeMKV forum;
+# any other non-empty value is written verbatim (a user's own beta/purchased key). Empty leaves the
+# file untouched, so a key set previously — or through the GUI — survives. Riparr only ever rewrites
+# app_DefaultSelectionString, so app_Key persists across rips.
+SETTINGS_CONF=/app/.MakeMKV/settings.conf
+configure_makemkv_key() {
+    key="${MAKEMKV_KEY:-}"
+    [ -z "$key" ] && return 0
+
+    if [ "$key" = "BETA" ]; then
+        echo "Fetching current MakeMKV public beta key…"
+        key="$(curl -fsSL "https://forum.makemkv.com/forum/viewtopic.php?t=1053" 2>/dev/null \
+            | grep -oE 'T-[A-Za-z0-9@_]{60,}' | head -n1 || true)"
+        if [ -z "$key" ]; then
+            echo "WARNING: could not fetch the MakeMKV beta key (offline?); leaving registration as-is." >&2
+            return 0
+        fi
+    fi
+
+    # Rewrite app_Key while preserving every other line byte-for-byte (grep -v drops the old key line;
+    # the value is quoted verbatim so keys with special chars are safe — no shell/sed interpolation).
+    tmp="$(mktemp)"
+    [ -f "$SETTINGS_CONF" ] && grep -v '^app_Key' "$SETTINGS_CONF" > "$tmp" || true
+    printf 'app_Key = "%s"\n' "$key" >> "$tmp"
+    mv "$tmp" "$SETTINGS_CONF"
+    chown "$PUID:$PGID" "$SETTINGS_CONF" 2>/dev/null || true
+}
+configure_makemkv_key
+
 # Give the runtime user read/write on any passed-through optical device(s).
 for dev in /dev/sr*; do
     [ -e "$dev" ] || continue
