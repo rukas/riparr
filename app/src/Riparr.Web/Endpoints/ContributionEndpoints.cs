@@ -10,7 +10,7 @@ namespace Riparr.Web.Endpoints;
 /// <summary>
 /// Receives the TheDiscDB session cookie pushed by the browser extension (which can read the HttpOnly
 /// <c>.AspNetCore.Identity.Application</c> cookie that page JS can't) and persists it via
-/// <see cref="SettingsService"/> — the same live-reload path the /settings page uses, so the new cookie
+/// <see cref="SettingsWriter"/> — the same live-reload path the /settings page uses, so the new cookie
 /// takes effect without a restart. Guarded by a shared-secret token so a random site the user visits
 /// can't POST to their (non-public) Riparr and overwrite the cookie.
 /// </summary>
@@ -29,16 +29,15 @@ public static class ContributionEndpoints
 
         group.MapPost("/cookie",
             (CookiePayload payload, HttpRequest request, IOptionsMonitor<RiparrOptions> options,
-                SettingsService settings, CancellationToken ct) =>
-                PushCookieAsync(payload, request, options, settings, ct));
+                SettingsWriter settings) =>
+                PushCookie(payload, request, options, settings));
     }
 
-    private static async Task<IResult> PushCookieAsync(
+    private static IResult PushCookie(
         CookiePayload payload,
         HttpRequest request,
         IOptionsMonitor<RiparrOptions> options,
-        SettingsService settings,
-        CancellationToken ct)
+        SettingsWriter settings)
     {
         var configuredToken = options.CurrentValue.Contribution.CookieSyncToken;
 
@@ -51,10 +50,11 @@ public static class ContributionEndpoints
         if (string.IsNullOrWhiteSpace(payload.Cookie))
             return Results.BadRequest("Cookie value is empty.");
 
-        var edited = settings.CurrentCopy();
-        edited.Contribution.AuthCookie = payload.Cookie.Trim();
-        edited.Contribution.CookieLastSyncedAt = DateTimeOffset.UtcNow;
-        await settings.SaveAsync(edited, ct);
+        settings.SetMany(new Dictionary<string, string?>
+        {
+            ["Contribution:AuthCookie"] = payload.Cookie.Trim(),
+            ["Contribution:CookieLastSyncedAt"] = DateTimeOffset.UtcNow.ToString("O"),
+        });
 
         return Results.Ok();
     }
