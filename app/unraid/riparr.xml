@@ -40,6 +40,7 @@
   <Config Name="Identify staging" Target="/identify" Default="/mnt/user/appdata/riparr/identify" Mode="rw" Description="Temp staging where unidentified discs are ripped for watching/naming before being promoted into the library" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/riparr/identify</Config>
   <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="User ID for file ownership (Unraid default 99 = nobody)" Type="Variable" Display="always" Required="true" Mask="false">99</Config>
   <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Group ID for file ownership (Unraid default 100 = users)" Type="Variable" Display="always" Required="true" Mask="false">100</Config>
+  <Config Name="MakeMKV Key" Target="MAKEMKV_KEY" Default="BETA" Mode="" Description="MakeMKV registration key. Leave as BETA to auto-fetch the current public beta key on start, or paste your own beta/purchased key." Type="Variable" Display="always" Required="false" Mask="true">BETA</Config>
   <Config Name="UMASK" Target="UMASK" Default="022" Mode="" Description="Umask for created files" Type="Variable" Display="advanced" Required="false" Mask="false">022</Config>
   <Config Name="Min Title Length (sec)" Target="Riparr__MakeMkv__MinLengthSeconds" Default="20" Mode="" Description="Ignore titles shorter than this many seconds (MakeMKV --minlength)" Type="Variable" Display="advanced" Required="false" Mask="false">20</Config>
 </Container>
