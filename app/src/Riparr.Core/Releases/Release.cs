@@ -254,6 +254,12 @@ public sealed class ReleaseTitle
     /// <summary>Whether this title is kept for the rip / contribution.</summary>
     public bool Included { get; set; } = true;
 
+    /// <summary>Whether this title's ripped file is copied into the media library when the release is
+    /// promoted. Orthogonal to <see cref="Included"/>: a title can be identified/contributed to TheDiscDB
+    /// yet left out of the library (e.g. trailers ripped only to name the disc). An included title that's
+    /// not promoted has its staged file cleaned up alongside excluded titles after a successful promote.</summary>
+    public bool PromoteToLibrary { get; set; } = true;
+
     /// <summary>Rip destination filename (relative to the media folder), e.g. <c>Season 01/Show - S01E01</c>.</summary>
     public string? OutputFileName { get; set; }
 
