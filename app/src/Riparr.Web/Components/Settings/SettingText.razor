@@ -1,0 +1,83 @@
+@namespace Riparr.Web.Components.Settings
+
+@* A single text/number setting with auto-save. The value commits when the field loses focus (or on
+   Enter) — no Save button — and a brief "Saved" marker confirms the write. When an environment variable
+   overrides the setting, the input is read-only and the variable is named instead. *@
+
+<div class="mb-3">
+    <label class="form-label d-flex align-items-center gap-2">
+        <span>@Label</span>
+        @if (Locked)
+        {
+            <span class="lock" title="Locked by an environment variable" aria-label="Locked by an environment variable">🔒</span>
+        }
+        @if (_flash)
+        {
+            <span class="save-flash">✓ Saved</span>
+        }
+    </label>
+
+    @if (Locked)
+    {
+        <input class="form-control locked-input @(Mono ? "mono" : "")" value="@Value" readonly />
+        <div class="form-text env-note">
+            Set by environment variable <code>@EnvVar</code>. Unset it to edit here.
+        </div>
+    }
+    else
+    {
+        <input class="form-control @(Mono ? "mono" : "")" type="@Type" placeholder="@Placeholder"
+               @bind="_value" @bind:after="CommitAsync" />
+        @if (Hint is not null)
+        {
+            <div class="form-text">@Hint</div>
+        }
+        @Warning
+    }
+</div>
+
+@code {
+    /// <summary>Field label.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    /// <summary>The current effective value shown in the field.</summary>
+    [Parameter] public string? Value { get; set; }
+
+    /// <summary>Invoked with the new value when the field commits (blur/Enter).</summary>
+    [Parameter] public EventCallback<string> OnCommit { get; set; }
+
+    [Parameter] public string Type { get; set; } = "text";
+    [Parameter] public string? Placeholder { get; set; }
+    [Parameter] public bool Mono { get; set; }
+
+    /// <summary>When true, the field is read-only because an env var overrides it.</summary>
+    [Parameter] public bool Locked { get; set; }
+
+    /// <summary>The overriding environment variable's name (shown when <see cref="Locked"/>).</summary>
+    [Parameter] public string? EnvVar { get; set; }
+
+    /// <summary>Help text under the field.</summary>
+    [Parameter] public RenderFragment? Hint { get; set; }
+
+    /// <summary>Extra content (e.g. a validation warning) shown under the field.</summary>
+    [Parameter] public RenderFragment? Warning { get; set; }
+
+    private string? _value;
+    private bool _flash;
+
+    protected override void OnParametersSet() => _value = Value;
+
+    private async Task CommitAsync()
+    {
+        await OnCommit.InvokeAsync(_value ?? "");
+        _flash = true;
+        _ = ClearFlashAsync();
+    }
+
+    private async Task ClearFlashAsync()
+    {
+        await Task.Delay(1600);
+        _flash = false;
+        await InvokeAsync(StateHasChanged);
+    }
+}

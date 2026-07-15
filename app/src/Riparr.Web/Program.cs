@@ -1,6 +1,10 @@
+using Microsoft.Extensions.Configuration.EnvironmentVariables;
+using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
 using Riparr.Infrastructure;
+using Riparr.Infrastructure.Configuration;
 using Riparr.Web.Components;
+using Riparr.Web.Configuration;
 using Riparr.Web.Endpoints;
 using Riparr.Web.Services;
 
@@ -10,22 +14,43 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
-// Runtime settings overrides edited on the /settings page. Registered last so it wins over
-// appsettings + env defaults, and reloadOnChange so saves apply live via IOptionsMonitor.
-builder.Configuration.AddJsonFile(
-    SettingsService.ResolvePath(builder.Environment.ContentRootPath),
-    optional: true, reloadOnChange: true);
+// User settings live in SQLite (edited on the /settings page, auto-saved per field). The store is built
+// here — before DI — because it also backs a configuration source. Its database sits under DataPath, which
+// is itself bootstrap config read from appsettings/env (it can't live in the DB it locates).
+var dataPath = builder.Configuration[$"{RiparrOptions.SectionName}:{nameof(RiparrOptions.DataPath)}"]
+    ?? new RiparrOptions().DataPath;
+var settingsStore = SqliteSettingsStore.ForDataPath(dataPath);
 
-// Bind app options (appsettings + env overrides + settings file) and register Riparr services.
-// Mock mode (dev-only flag) swaps in fixture-driven drive/MakeMKV/DiscDB services — read here at
-// startup because those services are singletons.
+// Project the settings table into the Riparr config section, inserted just below the *application*
+// environment-variable source (the last one — the host also adds an early, DOTNET_-prefixed env source
+// before appsettings). This puts the DB above appsettings but below env vars: the DB wins over appsettings
+// defaults, but a Riparr__* env var still wins over — and locks — a field in the UI. Reloading (on save)
+// re-reads the table so IOptionsMonitor consumers update without a restart.
+var settingsSource = new SqliteSettingsConfigurationSource(settingsStore);
+var envSourceIndex = LastEnvironmentVariablesSourceIndex(builder.Configuration.Sources);
+if (envSourceIndex >= 0) builder.Configuration.Sources.Insert(envSourceIndex, settingsSource);
+else builder.Configuration.Sources.Add(settingsSource);
+
+// Bind app options (appsettings + settings DB + env overrides) and register Riparr services. Mock mode
+// (dev-only flag) swaps in fixture-driven drive/MakeMKV/DiscDB services — read here at startup because
+// those services are singletons.
 builder.Services.Configure<RiparrOptions>(builder.Configuration.GetSection(RiparrOptions.SectionName));
 builder.Services.AddRiparrInfrastructure(
     builder.Configuration.GetValue<bool>($"{RiparrOptions.SectionName}:Mock:Enabled"));
 
+// The same store instance backs both the config source above and the write path used by the UI/endpoints.
+builder.Services.AddSingleton<ISettingsStore>(settingsStore);
+
 // Per-circuit scan/rip flow state so navigation between pages doesn't lose an in-progress scan/rip.
 builder.Services.AddScoped<SessionState>();
-builder.Services.AddScoped<SettingsService>();
+builder.Services.AddScoped<SettingsWriter>();
+
+static int LastEnvironmentVariablesSourceIndex(IList<IConfigurationSource> sources)
+{
+    for (var i = sources.Count - 1; i >= 0; i--)
+        if (sources[i] is EnvironmentVariablesConfigurationSource) return i;
+    return -1;
+}
 
 var app = builder.Build();
 

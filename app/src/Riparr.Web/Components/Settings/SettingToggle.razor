@@ -1,0 +1,58 @@
+@namespace Riparr.Web.Components.Settings
+
+@* A single boolean setting with auto-save — the change commits immediately on toggle. *@
+
+<div class="mb-3">
+    <div class="form-check">
+        <input class="form-check-input" type="checkbox" id="@_id" @bind="_value" @bind:after="CommitAsync"
+               disabled="@Locked" />
+        <label class="form-check-label d-inline-flex align-items-center gap-2" for="@_id">
+            <span>@Label</span>
+            @if (Locked)
+            {
+                <span class="lock" title="Locked by an environment variable" aria-label="Locked by an environment variable">🔒</span>
+            }
+            @if (_flash)
+            {
+                <span class="save-flash">✓ Saved</span>
+            }
+        </label>
+    </div>
+    @if (Hint is not null)
+    {
+        <div class="form-text">@Hint</div>
+    }
+    @if (Locked)
+    {
+        <div class="form-text env-note">Set by environment variable <code>@EnvVar</code>. Unset it to edit here.</div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public bool Value { get; set; }
+    [Parameter] public EventCallback<bool> OnCommit { get; set; }
+    [Parameter] public bool Locked { get; set; }
+    [Parameter] public string? EnvVar { get; set; }
+    [Parameter] public RenderFragment? Hint { get; set; }
+
+    private readonly string _id = $"toggle-{Guid.NewGuid():N}";
+    private bool _value;
+    private bool _flash;
+
+    protected override void OnParametersSet() => _value = Value;
+
+    private async Task CommitAsync()
+    {
+        await OnCommit.InvokeAsync(_value);
+        _flash = true;
+        _ = ClearFlashAsync();
+    }
+
+    private async Task ClearFlashAsync()
+    {
+        await Task.Delay(1600);
+        _flash = false;
+        await InvokeAsync(StateHasChanged);
+    }
+}
