@@ -44,5 +44,20 @@
             </NavLink>
         </div>
     </nav>
+
+    <div class="nav-footer">
+        <span class="app-version" title="Application version">@Version</span>
+        <button type="button" class="theme-toggle" title="Toggle light / dark theme"
+                aria-label="Toggle light / dark theme"
+                onclick="event.stopPropagation(); window.riparrTheme.toggle()">
+            <span class="theme-icon-light" aria-hidden="true">☀</span>
+            <span class="theme-icon-dark" aria-hidden="true">🌙</span>
+        </button>
+    </div>
 </div>
+
+@code {
+    // Stub — wire to the real build version later (e.g. <Version> in Riparr.Web.csproj / assembly info).
+    private const string Version = "v0.0.0-dev";
+}
 

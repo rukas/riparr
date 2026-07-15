@@ -1,0 +1,55 @@
+.settings-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+}
+
+.autosave-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: .45rem;
+    font-size: .85rem;
+    color: var(--bs-secondary-color);
+    padding-top: .35rem;
+}
+
+.autosave-hint .dot {
+    width: .5rem;
+    height: .5rem;
+    border-radius: 50%;
+    background: var(--bs-success);
+}
+
+.settings-tabs {
+    flex-wrap: wrap;
+}
+
+.settings-panel {
+    max-width: 40rem;
+    padding-top: 1.5rem;
+}
+
+.panel-lede {
+    font-size: .9rem;
+    max-width: 56ch;
+    margin-bottom: 1.5rem;
+}
+
+.settings-subhead {
+    font-size: .75rem;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    font-weight: 600;
+    color: var(--bs-secondary-color);
+    margin: 1.75rem 0 .9rem;
+    padding-bottom: .4rem;
+    border-bottom: 1px solid var(--bs-border-color);
+}
+
+.lock {
+    font-size: .85rem;
+    line-height: 1;
+    cursor: help;
+}
