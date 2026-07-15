@@ -78,7 +78,10 @@ public static class PromotionPlanner
                 // already point at the library while leftovers still sit in staging.
                 AddStagingDir(Path.GetDirectoryName(source));
 
-                if (!title.Included)
+                // Excluded, or included-for-contribution-only (not promoted to the library): the staged
+                // file is a leftover to clean up, not a move. Skip the naming/season checks below — those
+                // gate the library move, which this title doesn't get.
+                if (!title.Included || !title.PromoteToLibrary)
                 {
                     if (fileExists(source)) cleanupFiles.Add(source);
                     continue;
