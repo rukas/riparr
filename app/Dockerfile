@@ -30,6 +30,11 @@ RUN dotnet publish src/Riparr.Web/Riparr.Web.csproj -c Release -o /app/publish -
 # Stage 2 — compile MakeMKV (oss + bin) on the SAME base as the runtime so the
 # binary's shared-lib versions (libssl/libexpat/libavcodec) match what apt
 # installs in the final stage. Follows the jlesage/makemkv precedent.
+#
+# LICENSING: makemkv-bin is proprietary; its EULA does not grant redistribution rights, so an image
+# built from this file DOES contain MakeMKV and is not, strictly, ours to redistribute. We follow the
+# widely-used jlesage/makemkv precedent (bake in + publish, tolerated in practice by MakeMKV). No
+# registration key is baked in — users supply their own via MAKEMKV_KEY, defaulting to the public beta.
 # ---------------------------------------------------------------------------
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS makemkv
 ARG MAKEMKV_VERSION=1.18.4
@@ -60,9 +65,10 @@ LABEL org.opencontainers.image.title="Riparr" \
       org.opencontainers.image.description="Blazor Server optical-disc ripper with DiscDB naming + MakeMKV"
 
 # Runtime deps: MakeMKV's shared libs (ssl/expat/avcodec), eject(1) for the drive-eject fallback,
-# gosu for PUID/PGID privilege drop, ca-certificates for DiscDB/Amazon HTTPS.
+# gosu for PUID/PGID privilege drop, curl for the MAKEMKV_KEY=BETA key fetch (see entrypoint),
+# ca-certificates for DiscDB/Amazon HTTPS.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates libssl3 libexpat1 libavcodec-extra gosu eject \
+        ca-certificates libssl3 libexpat1 libavcodec-extra gosu eject curl \
     && rm -rf /var/lib/apt/lists/*
 
 # Bring in the compiled MakeMKV (binary + proprietary libs + data).
@@ -82,6 +88,7 @@ ENV ASPNETCORE_URLS=http://+:8080 \
     Riparr__Output__MoviesPath=/movies \
     Riparr__Output__SeriesPath=/tv \
     Riparr__Output__IdentifyPath=/identify \
+    MAKEMKV_KEY=BETA \
     PUID=99 \
     PGID=100 \
     UMASK=022
