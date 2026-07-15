@@ -29,13 +29,12 @@
 }
 else
 {
-<h1>Contributions</h1>
-<p class="text-muted">
-    Releases that aren't in TheDiscDB. Rip titles into staging, watch them in your player, name them here,
-    then <strong>promote them into your library</strong> — and optionally submit the release to TheDiscDB
-    (no disc re-insertion needed).
-    <a href="">Scan a disc</a>
-</p>
+<PageHeader Title="Contributions"
+            Subtitle="Releases that aren't in TheDiscDB: name the ripped titles, promote them into your library, and optionally submit the release upstream.">
+    <Actions>
+        <a class="btn btn-primary btn-sm" href="">Scan a disc</a>
+    </Actions>
+</PageHeader>
 
 @if (_releases is null)
 {
@@ -46,10 +45,10 @@ else
 }
 else if (_releases.Count == 0)
 {
-    <div class="alert alert-secondary">
-        No contribution candidates yet. Scan a disc that isn't in TheDiscDB — it'll show up here so you can
-        name its titles and submit.
-    </div>
+    <EmptyState Message="No contribution candidates yet. Scan a disc that isn't in TheDiscDB — it'll show up here so you can name its titles and submit.">
+        <Icon>📤</Icon>
+        <Cta><a class="btn btn-primary btn-sm" href="">Scan a disc</a></Cta>
+    </EmptyState>
 }
 else
 {
@@ -113,7 +112,7 @@ else
                 var isOpen = _openId == release.Id;
                 var status = ContribStatus(release);
             }
-            <div class="card-header d-flex align-items-center gap-2">
+            <div class="card-header d-flex align-items-center flex-wrap gap-2">
                 <span class="fw-semibold">@release.DisplayName</span>
                 <span class="badge bg-@status.Color ms-1">@status.Text</span>
                 <span class="text-muted small ms-2">@release.Discs.Count disc(s) · @release.IncludedTitleCount titles</span>
@@ -125,7 +124,7 @@ else
                 {
                     <span class="badge bg-success ms-1" title="Ripped files were moved into the media library on @release.PromotedAt.Value.ToLocalTime().ToString("g")">Promoted</span>
                 }
-                <div class="ms-auto d-flex gap-1">
+                <div class="ms-auto d-flex gap-1 text-nowrap">
                     <button class="btn btn-sm btn-outline-secondary" @onclick="() => ToggleOpen(release.Id)">
                         @(isOpen ? "Collapse" : "Edit")
                     </button>
@@ -133,7 +132,7 @@ else
                             title="Insert the next disc, then scan it and add it to this release">
                         + Add disc
                     </button>
-                    <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteReleaseAsync(release.Id)">Delete</button>
+                    <button class="btn btn-sm btn-icon-danger" @onclick="() => DeleteReleaseAsync(release.Id)">Delete</button>
                 </div>
             </div>
 
@@ -860,21 +859,23 @@ else
         StateHasChanged();
     });
 
+    // App-wide badge color language: success = done, primary = sent upstream,
+    // info = ready / in progress, warning = needs attention, danger = failed.
     private static (string Text, string Color) ContribStatus(Release r) =>
-        r.AllImported ? ("Imported", "primary")
-        : r.AllSubmitted ? ("Submitted", "success")
-        : r.AllTitlesNamed ? ("Ready to submit", "primary")
-        : ("Needs naming", "secondary");
+        r.AllImported ? ("Imported", "success")
+        : r.AllSubmitted ? ("Submitted", "primary")
+        : r.AllTitlesNamed ? ("Ready to submit", "info")
+        : ("Needs naming", "warning text-dark");
 
     // Per-disc contribution badge: reflects the last-known TheDiscDB review status once submitted.
     private static (string Text, string Color)? DiscBadge(ReleaseDisc d) =>
         !d.ContributeSubmitted ? null
         : d.ContributionStatus switch
         {
-            "IMPORTED" => ("Imported", "primary"),
+            "IMPORTED" => ("Imported", "success"),
             "REJECTED" => ("Rejected", "danger"),
             "CHANGES_REQUESTED" => ("Changes requested", "warning text-dark"),
-            _ => ("Submitted", "success"),
+            _ => ("Submitted", "primary"),
         };
 
     private static int? ParseNullableInt(string? value) => int.TryParse(value, out var n) ? n : null;

@@ -1,6 +1,18 @@
 <div class="top-row ps-3 navbar navbar-dark">
     <div class="container-fluid">
-        <a class="navbar-brand" href="">Riparr</a>
+        <a class="navbar-brand d-flex align-items-center gap-2" href="">
+            @* Logo slot: drop wwwroot/logo.svg (or .png) in and it replaces the placeholder mark.
+               The wordmark stays alongside either way. *@
+            @if (_logoPath is not null)
+            {
+                <img class="brand-logo" src="@_logoPath" alt="" aria-hidden="true" />
+            }
+            else
+            {
+                <span class="brand-mark" aria-hidden="true">R</span>
+            }
+            <span class="brand-word">Riparr</span>
+        </a>
     </div>
 </div>
 
@@ -59,5 +71,22 @@
 @code {
     // Stub — wire to the real build version later (e.g. <Version> in Riparr.Web.csproj / assembly info).
     private const string Version = "v0.0.0-dev";
+
+    [Inject] private IWebHostEnvironment Env { get; set; } = default!;
+
+    private string? _logoPath;
+
+    protected override void OnInitialized()
+    {
+        // First logo file present in wwwroot wins; none → placeholder mark renders instead.
+        foreach (var candidate in new[] { "logo.svg", "logo.png" })
+        {
+            if (File.Exists(Path.Combine(Env.WebRootPath, candidate)))
+            {
+                _logoPath = candidate;
+                break;
+            }
+        }
+    }
 }
 
