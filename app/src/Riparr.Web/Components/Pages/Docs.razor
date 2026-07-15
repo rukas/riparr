@@ -4,10 +4,10 @@
 
 <PageTitle>Riparr — Docs</PageTitle>
 
-<h1>How to use Riparr</h1>
+<PageHeader Title="How to use Riparr"
+            Subtitle="Rip Blu-ray, 4K UHD, and DVD discs to .mkv files named the way Plex and Jellyfin expect." />
 <p class="text-muted" style="max-width: 48rem;">
-    Riparr rips your Blu-ray, 4K UHD, and DVD discs to <code>.mkv</code> files named the way
-    Plex and Jellyfin expect. It identifies discs against <a href="https://thediscdb.com" target="_blank" rel="noopener">TheDiscDB</a>
+    Riparr identifies discs against <a href="https://thediscdb.com" target="_blank" rel="noopener">TheDiscDB</a>
     so titles, extras, and multi-disc sets are recognised automatically — and lets you name and
     contribute the ones that aren't there yet.
 </p>
@@ -16,7 +16,9 @@
 <div class="card mb-4" style="max-width: 48rem;">
     <div class="card-body py-2">
         <div class="fw-semibold mb-1">On this page</div>
-        <ol class="mb-0 small">
+        @* Plain list — several titles carry their own workflow-step numbers ("1. Scan a disc"),
+           so an <ol> would double-number them. *@
+        <ul class="mb-0 small list-unstyled toc-list">
             <li><a href="docs#overview">Overview &amp; concepts</a></li>
             <li><a href="docs#requirements">Requirements &amp; host health</a></li>
             <li><a href="docs#scan">1. Scan a disc</a></li>
@@ -28,7 +30,7 @@
             <li><a href="docs#settings">Settings reference</a></li>
             <li><a href="docs#deploy">Deployment (Docker / Unraid)</a></li>
             <li><a href="docs#troubleshooting">Troubleshooting</a></li>
-        </ol>
+        </ul>
     </div>
 </div>
 
