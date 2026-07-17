@@ -152,9 +152,32 @@
     }
 }
 
-/* Footer pinned to the bottom of the sidebar: app version + light/dark toggle */
-.nav-footer {
+/* Secondary group (Health, Docs): rarely used, pinned to the bottom above the
+   footer, separated by a rule and dimmed until hovered. */
+.nav-secondary {
     margin-top: auto;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    padding-top: 0.5rem;
+}
+
+    .nav-secondary .nav-item ::deep .nav-link {
+        color: #7e8290;
+        height: 2.4rem;
+        line-height: 2.4rem;
+        font-size: 0.85rem;
+    }
+
+    .nav-secondary .nav-item ::deep .bi {
+        opacity: 0.55;
+    }
+
+    .nav-secondary .nav-item ::deep .nav-link:hover .bi,
+    .nav-secondary .nav-item ::deep a.active .bi {
+        opacity: 1;
+    }
+
+/* Footer at the bottom of the sidebar: app version + light/dark toggle */
+.nav-footer {
     display: flex;
     align-items: center;
     justify-content: space-between;

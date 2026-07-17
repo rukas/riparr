@@ -33,12 +33,6 @@
         </div>
 
         <div class="nav-item px-3">
-            <NavLink class="nav-link" href="health">
-                <span class="bi bi-activity-nav-menu" aria-hidden="true"></span> Health
-            </NavLink>
-        </div>
-
-        <div class="nav-item px-3">
             <NavLink class="nav-link" href="contributions">
                 <span class="bi bi-upload-nav-menu" aria-hidden="true"></span> Contributions
             </NavLink>
@@ -47,6 +41,15 @@
         <div class="nav-item px-3">
             <NavLink class="nav-link" href="settings">
                 <span class="bi bi-gear-nav-menu" aria-hidden="true"></span> Settings
+            </NavLink>
+        </div>
+    </nav>
+
+    @* Rarely-used pages live in their own group pinned above the footer. *@
+    <nav class="nav flex-column nav-secondary">
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="health">
+                <span class="bi bi-activity-nav-menu" aria-hidden="true"></span> Health
             </NavLink>
         </div>
 
