@@ -1,0 +1,94 @@
+/* Cover | main | actions grid, details expand full-width below. ::deep because
+   every child element is authored by the consuming page. */
+.media-row {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas:
+        "cover main actions"
+        "details details details";
+    gap: 0.35rem 0.85rem;
+    align-items: center;
+    padding: 0.6rem 0.85rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--bs-border-radius);
+    background: var(--rip-surface);
+}
+
+.media-cover {
+    grid-area: cover;
+    width: 44px;
+    height: 62px;
+    object-fit: cover;
+    border-radius: var(--bs-border-radius-sm);
+    background: var(--rip-surface-raised);
+}
+
+.media-cover-fallback {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.25rem;
+    opacity: 0.7;
+}
+
+.media-main {
+    grid-area: main;
+    min-width: 0;
+}
+
+.media-title {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.media-meta {
+    display: flex;
+    gap: 0.4rem;
+    font-size: 0.82rem;
+    color: var(--bs-secondary-color);
+}
+
+.media-meta ::deep * {
+    white-space: nowrap;
+}
+
+.media-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    margin-top: 0.3rem;
+}
+
+.media-actions {
+    grid-area: actions;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    justify-self: end;
+    white-space: nowrap;
+}
+
+.media-details {
+    grid-area: details;
+    border-top: 1px solid var(--bs-border-color);
+    padding-top: 0.5rem;
+    margin-top: 0.25rem;
+}
+
+/* Phone: actions drop under the text instead of squeezing the title. */
+@media (max-width: 575.98px) {
+    .media-row {
+        grid-template-areas:
+            "cover main main"
+            "actions actions actions"
+            "details details details";
+    }
+
+    .media-actions {
+        justify-self: start;
+        flex-wrap: wrap;
+        white-space: normal;
+    }
+}
