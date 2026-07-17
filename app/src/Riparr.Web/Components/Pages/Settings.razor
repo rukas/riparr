@@ -12,17 +12,13 @@
 
 <PageTitle>Riparr — Settings</PageTitle>
 
-<div class="settings-head">
-    <div>
-        <h1 class="mb-1">Settings</h1>
-        <p class="text-secondary mb-0">
-            Stored in Riparr's database and applied immediately — no restart.
-        </p>
-    </div>
-    <div class="autosave-hint" aria-live="polite">
-        <span class="dot"></span> Changes save automatically
-    </div>
-</div>
+<PageHeader Title="Settings" Subtitle="Stored in Riparr's database and applied immediately — no restart.">
+    <Actions>
+        <div class="autosave-hint" aria-live="polite">
+            <span class="dot"></span> Changes save automatically
+        </div>
+    </Actions>
+</PageHeader>
 
 <ul class="nav nav-tabs settings-tabs mt-3" role="tablist">
     @foreach (var (id, label) in _tabs)

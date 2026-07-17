@@ -15,7 +15,11 @@
 
 <PageTitle>Riparr — Rips</PageTitle>
 
-<h1>Rips</h1>
+<PageHeader Title="Rips" Subtitle="Rips in flight and everything you've ripped.">
+    <Actions>
+        <a class="btn btn-primary btn-sm" href="">Scan a disc</a>
+    </Actions>
+</PageHeader>
 
 @if (Session.Current == SessionState.Phase.Scanning)
 {
@@ -33,7 +37,9 @@
 }
 @if (active.Count == 0)
 {
-    <p class="text-muted">No active rips.</p>
+    <EmptyState Message="No rips in flight.">
+        <Icon>💿</Icon>
+    </EmptyState>
 }
 else
 {
@@ -72,95 +78,93 @@ else
 }
 else if (_releases.Count == 0)
 {
-    <p class="text-muted">No releases recorded yet.</p>
+    <EmptyState Message="Nothing ripped yet — scan a disc to get started.">
+        <Icon>💿</Icon>
+        <Cta><a class="btn btn-primary btn-sm" href="">Scan a disc</a></Cta>
+    </EmptyState>
 }
 else
 {
-    <table class="table table-sm align-middle">
-        <thead>
-            <tr><th>Updated</th><th>Release</th><th>Discs</th><th>Status</th><th></th></tr>
-        </thead>
-        <tbody>
-            @foreach (var r in _releases)
-            {
-                <tr>
-                    <td class="text-nowrap">@r.UpdatedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm")</td>
-                    <td>
-                        @r.DisplayName
-                        @if (!r.Identified) { <span class="badge bg-warning text-dark ms-1">unmatched</span> }
-                        @if (r.AllImported) { <span class="badge bg-primary ms-1">imported</span> }
-                        else if (r.AllSubmitted) { <span class="badge bg-success ms-1">contributed</span> }
-                        @if (_expanded == r.Id)
+    <div class="release-list">
+        @foreach (var r in _releases)
+        {
+            <MediaRow Title="@r.DisplayName" CoverUrl="@r.CoverUrl" DetailsOpen="@(_expanded == r.Id)">
+                <Info>
+                    <span title="@r.UpdatedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm")">@RelativeTime.Ago(r.UpdatedAt)</span>
+                    <span aria-hidden="true">·</span>
+                    <span>@r.RippedDiscCount/@r.DiscCount disc@(r.DiscCount == 1 ? "" : "s")</span>
+                </Info>
+                <Badges>
+                    @* The persisted status only updates when a rip finishes — while a job for this
+                       release is in flight, show the live state instead of a stale "Scanned". *@
+                    @if (ActiveReleaseIds().Contains(r.Id))
+                    {
+                        <span class="badge bg-info">Ripping</span>
+                    }
+                    else
+                    {
+                        <span class="badge bg-@ReleaseColor(r.Status)">@r.Status</span>
+                    }
+                    @if (!r.Identified) { <span class="badge bg-warning text-dark">Unmatched</span> }
+                    @if (r.AllImported) { <span class="badge bg-success">Imported</span> }
+                    else if (r.AllSubmitted) { <span class="badge bg-primary">Contributed</span> }
+                </Badges>
+                <Actions>
+                    @if (_confirmDelete == r.Id)
+                    {
+                        <span class="text-danger small">Remove?</span>
+                        <button class="btn btn-danger btn-sm" @onclick="() => DeleteAsync(r.Id)">Yes</button>
+                        <button class="btn btn-outline-secondary btn-sm" @onclick="CancelDelete">No</button>
+                    }
+                    else
+                    {
+                        <button class="btn btn-outline-secondary btn-sm" @onclick="() => Toggle(r.Id)">
+                            @(_expanded == r.Id ? "Hide" : "Details")
+                        </button>
+                        @if (!r.Identified)
                         {
-                            @foreach (var disc in r.Discs.OrderBy(d => d.DiscNumber))
-                            {
-                                <div class="small text-muted mt-1">
-                                    <strong>Disc @disc.DiscNumber — @disc.DiscName</strong>
-                                    <span class="badge bg-@DiscColor(disc.RipState) ms-1">@disc.RipState</span>
-                                    @if (!string.IsNullOrEmpty(disc.OutputDirectory)) { <code class="ms-1">@disc.OutputDirectory</code> }
-                                    <ul class="mb-0">
-                                        @foreach (var t in disc.Titles.Where(t => t.Included).OrderBy(t => t.Index))
-                                        {
-                                            <li>
-                                                @(t.OutputFileName ?? t.DiscDbName ?? $"Title {t.Index:00}").mkv
-                                                @if (t.RipStatus == RipJobStatus.Completed)
-                                                {
-                                                    <MediaLinks ReleaseId="r.Id" DiscNumber="disc.DiscNumber" TitleIndex="t.Index" OutputPath="@t.OutputPath" />
-                                                }
-                                                @if (!string.IsNullOrEmpty(t.Duration) || !string.IsNullOrEmpty(t.DisplaySize))
-                                                {
-                                                    <span class="text-muted">— @t.Duration@(string.IsNullOrEmpty(t.DisplaySize) ? "" : $", {t.DisplaySize}")</span>
-                                                }
-                                                <span class="badge bg-@StatusColor(t.RipStatus)">@t.RipStatus</span>
-                                                @if (!string.IsNullOrEmpty(t.Error)) { <span class="text-danger">— @t.Error</span> }
-                                                @if (!string.IsNullOrEmpty(t.TrackSummary))
-                                                {
-                                                    <div class="text-muted" style="font-size: .8em;">@t.TrackSummary</div>
-                                                }
-                                            </li>
-                                        }
-                                    </ul>
-                                </div>
-                            }
+                            <button class="btn btn-outline-primary btn-sm" @onclick="() => ContributeAsync(r.Id)"
+                                    title="Contribute to TheDiscDB">Contribute</button>
                         }
-                    </td>
-                    <td>@r.RippedDiscCount/@r.DiscCount</td>
-                    <td>
-                        @* The persisted status only updates when a rip finishes — while a job for this
-                           release is in flight, show the live state instead of a stale "Scanned". *@
-                        @if (ActiveReleaseIds().Contains(r.Id))
-                        {
-                            <span class="badge bg-info">Ripping</span>
+                        <button class="btn btn-icon-danger btn-sm" @onclick="() => _confirmDelete = r.Id"
+                                title="Remove" aria-label="Remove release">✕</button>
+                    }
+                </Actions>
+                <Details>
+                    @foreach (var disc in r.Discs.OrderBy(d => d.DiscNumber))
+                    {
+                            <div class="small text-muted mt-1">
+                                <strong>Disc @disc.DiscNumber — @disc.DiscName</strong>
+                                <span class="badge bg-@DiscColor(disc.RipState) ms-1">@disc.RipState</span>
+                                @if (!string.IsNullOrEmpty(disc.OutputDirectory)) { <code class="ms-1">@disc.OutputDirectory</code> }
+                                <ul class="mb-0">
+                                    @foreach (var t in disc.Titles.Where(t => t.Included).OrderBy(t => t.Index))
+                                    {
+                                        <li>
+                                            @(t.OutputFileName ?? t.DiscDbName ?? $"Title {t.Index:00}").mkv
+                                            @if (t.RipStatus == RipJobStatus.Completed)
+                                            {
+                                                <MediaLinks ReleaseId="r.Id" DiscNumber="disc.DiscNumber" TitleIndex="t.Index" OutputPath="@t.OutputPath" />
+                                            }
+                                            @if (!string.IsNullOrEmpty(t.Duration) || !string.IsNullOrEmpty(t.DisplaySize))
+                                            {
+                                                <span class="text-muted">— @t.Duration@(string.IsNullOrEmpty(t.DisplaySize) ? "" : $", {t.DisplaySize}")</span>
+                                            }
+                                            <span class="badge bg-@StatusColor(t.RipStatus)">@t.RipStatus</span>
+                                            @if (!string.IsNullOrEmpty(t.Error)) { <span class="text-danger">— @t.Error</span> }
+                                            @if (!string.IsNullOrEmpty(t.TrackSummary))
+                                            {
+                                                <div class="text-muted" style="font-size: .8em;">@t.TrackSummary</div>
+                                            }
+                                        </li>
+                                    }
+                                </ul>
+                            </div>
                         }
-                        else
-                        {
-                            <span class="badge bg-@ReleaseColor(r.Status)">@r.Status</span>
-                        }
-                    </td>
-                    <td class="text-nowrap">
-                        @if (_confirmDelete == r.Id)
-                        {
-                            <span class="text-danger small me-1">Remove?</span>
-                            <button class="btn btn-danger btn-sm me-1" @onclick="() => DeleteAsync(r.Id)">Yes</button>
-                            <button class="btn btn-outline-secondary btn-sm" @onclick="CancelDelete">No</button>
-                        }
-                        else
-                        {
-                            <button class="btn btn-link btn-sm p-0 me-2" @onclick="() => Toggle(r.Id)">
-                                @(_expanded == r.Id ? "hide" : "details")
-                            </button>
-                            @if (!r.Identified)
-                            {
-                                <button class="btn btn-outline-success btn-sm me-1" @onclick="() => ContributeAsync(r.Id)"
-                                        title="Contribute to TheDiscDB">Contribute</button>
-                            }
-                            <button class="btn btn-outline-danger btn-sm" @onclick="() => _confirmDelete = r.Id" title="Remove">✕</button>
-                        }
-                    </td>
-                </tr>
-            }
-        </tbody>
-    </table>
+                </Details>
+            </MediaRow>
+        }
+    </div>
 }
 
 @code {

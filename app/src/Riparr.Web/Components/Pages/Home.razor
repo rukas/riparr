@@ -14,7 +14,8 @@
 
 <PageTitle>Riparr — Scan</PageTitle>
 
-<h1>Scan a disc</h1>
+<PageHeader Title="Scan a disc"
+            Subtitle="Insert a disc, enter the UPC from the box, and Riparr takes it from there." />
 
 @if (Session.Current == SessionState.Phase.Idle)
 {
@@ -163,7 +164,7 @@
                 }
             </div>
             <div class="col-12">
-                <button class="btn btn-primary" @onclick="() => Session.BeginScan()"
+                <button class="btn btn-primary btn-lg" @onclick="() => Session.BeginScan()"
                         disabled="@(!UpcValid || _busyDrives.Contains(Session.DriveIndex) || TmdbMissing)">Scan disc</button>
                 @if (_busyDrives.Contains(Session.DriveIndex))
                 {

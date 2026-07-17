@@ -1,0 +1,20 @@
+@* Designed empty state: icon + one-liner + optional CTA, instead of a bare
+   muted sentence. Icon is any inline markup (emoji or an SVG span). *@
+
+<div class="empty-state">
+    @if (Icon is not null)
+    {
+        <div class="empty-icon" aria-hidden="true">@Icon</div>
+    }
+    <p class="empty-text">@Message</p>
+    @if (Cta is not null)
+    {
+        <div class="empty-cta">@Cta</div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Message { get; set; } = "";
+    [Parameter] public RenderFragment? Icon { get; set; }
+    [Parameter] public RenderFragment? Cta { get; set; }
+}
