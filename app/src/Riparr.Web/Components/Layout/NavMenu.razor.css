@@ -141,8 +141,12 @@
         display: none;
     }
 
-    .nav-scrollable {
-        /* Never collapse the sidebar for wide screens; column layout lets the footer pin to the bottom */
+    /* Never collapse the sidebar for wide screens. Both selectors are needed: every
+       click in the nav toggles the (hidden) mobile checkbox, and the plain
+       `:checked ~ .nav-scrollable { display: block }` rule would otherwise win —
+       breaking the column flex that pins the secondary group and footer down. */
+    .nav-scrollable,
+    .navbar-toggler:checked ~ .nav-scrollable {
         display: flex;
         flex-direction: column;
 
