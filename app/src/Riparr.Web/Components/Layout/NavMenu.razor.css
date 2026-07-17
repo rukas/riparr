@@ -17,11 +17,39 @@
 
 .top-row {
     min-height: 3.5rem;
-    background-color: rgba(0,0,0,0.4);
+    background-color: rgba(0, 0, 0, 0.25);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .navbar-brand {
-    font-size: 1.1rem;
+    font-size: 1.05rem;
+}
+
+/* Placeholder brand mark until the real logo lands in wwwroot/logo.svg. */
+.brand-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 0.5rem;
+    background: linear-gradient(135deg, #7c5cff 0%, #5b3bd6 100%);
+    color: #fff;
+    font-weight: 700;
+    font-size: 1rem;
+    line-height: 1;
+}
+
+.brand-logo {
+    width: 1.75rem;
+    height: 1.75rem;
+    object-fit: contain;
+}
+
+.brand-word {
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    color: #fff;
 }
 
 .bi {
@@ -78,25 +106,26 @@
     }
 
     .nav-item ::deep .nav-link {
-        color: #d7d7d7;
+        color: #aeb2be;
         background: none;
         border: none;
-        border-radius: 4px;
-        height: 3rem;
+        border-radius: 0.5rem;
+        height: 2.75rem;
         display: flex;
         align-items: center;
-        line-height: 3rem;
+        line-height: 2.75rem;
         width: 100%;
     }
 
 .nav-item ::deep a.active {
-    background-color: rgba(255,255,255,0.37);
-    color: white;
+    background-color: rgba(124, 92, 255, 0.18);
+    color: #fff;
+    box-shadow: inset 3px 0 0 #7c5cff;
 }
 
 .nav-item ::deep .nav-link:hover {
-    background-color: rgba(255,255,255,0.1);
-    color: white;
+    background-color: rgba(255, 255, 255, 0.06);
+    color: #fff;
 }
 
 .nav-scrollable {
@@ -112,8 +141,12 @@
         display: none;
     }
 
-    .nav-scrollable {
-        /* Never collapse the sidebar for wide screens; column layout lets the footer pin to the bottom */
+    /* Never collapse the sidebar for wide screens. Both selectors are needed: every
+       click in the nav toggles the (hidden) mobile checkbox, and the plain
+       `:checked ~ .nav-scrollable { display: block }` rule would otherwise win —
+       breaking the column flex that pins the secondary group and footer down. */
+    .nav-scrollable,
+    .navbar-toggler:checked ~ .nav-scrollable {
         display: flex;
         flex-direction: column;
 
@@ -123,9 +156,32 @@
     }
 }
 
-/* Footer pinned to the bottom of the sidebar: app version + light/dark toggle */
-.nav-footer {
+/* Secondary group (Health, Docs): rarely used, pinned to the bottom above the
+   footer, separated by a rule and dimmed until hovered. */
+.nav-secondary {
     margin-top: auto;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    padding-top: 0.5rem;
+}
+
+    .nav-secondary .nav-item ::deep .nav-link {
+        color: #7e8290;
+        height: 2.4rem;
+        line-height: 2.4rem;
+        font-size: 0.85rem;
+    }
+
+    .nav-secondary .nav-item ::deep .bi {
+        opacity: 0.55;
+    }
+
+    .nav-secondary .nav-item ::deep .nav-link:hover .bi,
+    .nav-secondary .nav-item ::deep a.active .bi {
+        opacity: 1;
+    }
+
+/* Footer at the bottom of the sidebar: app version + light/dark toggle */
+.nav-footer {
     display: flex;
     align-items: center;
     justify-content: space-between;

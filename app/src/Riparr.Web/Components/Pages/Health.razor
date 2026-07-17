@@ -5,7 +5,7 @@
 
 <PageTitle>Health</PageTitle>
 
-<h1>Host health</h1>
+<PageHeader Title="Host health" Subtitle="Whether this host can scan and rip discs." />
 
 @if (_status is null)
 {
@@ -22,8 +22,9 @@ else
     }
     else
     {
-        <div class="alert alert-success" role="alert">
-            Ready to scan and rip.
+        <div class="alert alert-success d-flex align-items-center gap-2" role="alert">
+            <span class="badge bg-success" aria-hidden="true">✓</span>
+            <strong>Ready to scan and rip.</strong>
         </div>
     }
 
@@ -46,7 +47,7 @@ else
                 <td>
                     @if (!_status.ExtensionSyncEnabled)
                     {
-                        <span class="badge bg-secondary">disabled</span>
+                        <span class="badge bg-secondary">Disabled</span>
                     }
                     else if (_status.ExtensionLastSyncedAt.HasValue)
                     {
@@ -77,6 +78,6 @@ else
 
     private static MarkupString Badge(bool ok) =>
         new(ok
-            ? "<span class=\"badge bg-success\">yes</span>"
-            : "<span class=\"badge bg-secondary\">no</span>");
+            ? "<span class=\"badge bg-success\">Yes</span>"
+            : "<span class=\"badge bg-secondary\">No</span>");
 }
