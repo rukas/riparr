@@ -43,6 +43,13 @@ public static class DiscContentHasher
     /// (uppercase-hex) content hash. Lets a disc with an empty content hash still resolve back to its
     /// <c>Release</c> disc on a re-scan (and stops rip results from being dropped / discs duplicated).
     /// </summary>
+    /// <summary>
+    /// Whether <paramref name="hash"/> is a real DiscDB content hash (as opposed to empty or the
+    /// <c>mkv:</c>-prefixed structure pseudo-hash below) and is therefore worth looking up in DiscDB.
+    /// </summary>
+    public static bool IsRealHash(string? hash) =>
+        !string.IsNullOrEmpty(hash) && !hash.StartsWith("mkv:", StringComparison.Ordinal);
+
     public static string ComputeStructureHash(IEnumerable<LocalTitle> titles)
     {
         var sb = new StringBuilder();

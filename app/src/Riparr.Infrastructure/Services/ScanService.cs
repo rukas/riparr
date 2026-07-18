@@ -22,7 +22,7 @@ public sealed class ScanService(
 {
     public async Task<ScanResult> ScanAsync(int driveIndex, string? upc, int discIndex = 0, CancellationToken ct = default)
     {
-        // 1. Content hash from the on-disc structure (best-effort; tier is known broken server-side).
+        // 1. Content hash from the on-disc structure — the primary DiscDB lookup key.
         var structure = await drives.ReadDiscStructureAsync(driveIndex, ct);
         var contentHash = structure is not null ? DiscContentHasher.ComputeHash(structure.Files) : "";
 
