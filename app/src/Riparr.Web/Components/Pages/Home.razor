@@ -10,7 +10,6 @@
 @inject SessionState Session
 @inject IDriveService Drives
 @inject IDiscDbClient DiscDb
-@inject IAmazonScraper Amazon
 @inject NavigationManager Nav
 
 <PageTitle>Riparr — Scan</PageTitle>
@@ -153,47 +152,17 @@
                         <div class="form-text text-success">✓ In TheDiscDB — titles named automatically.</div>
                         break;
                     case UpcStatus.NotFound:
-                        <div class="form-text text-muted">Not in TheDiscDB — a TMDB id is required to contribute (ASIN optional).</div>
+                        <div class="form-text text-muted">
+                            Not in TheDiscDB — it'll rip to staging; name it and set TMDB ids on the
+                            <a href="contributions">Contributions</a> page afterwards.
+                        </div>
                         break;
                 }
             </div>
-            @if (IdsRequired)
-            {
-            <div class="col-6">
-                <label class="form-label">
-                    TMDB id <span class="text-danger">*</span>
-                </label>
-                <input class="form-control @(TmdbMissing ? "is-invalid" : "")"
-                       @bind="Session.ScanTmdbId" @bind:event="oninput"
-                       placeholder="e.g. 68734 or themoviedb.org URL" />
-                <div class="form-text"><a href="@TmdbLink" target="_blank" rel="noopener">Find on TMDB ↗</a></div>
-            </div>
-            <div class="col-6">
-                <label class="form-label">ASIN <span class="text-muted small">(optional)</span></label>
-                <input class="form-control"
-                       @bind="Session.ScanAsin" @bind:event="oninput"
-                       placeholder="e.g. B00003CXI1" />
-                <div class="form-text">
-                    @if (_resolvingIds)
-                    {
-                        <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-                        <span class="ms-1">Looking up…</span>
-                    }
-                    else
-                    {
-                        <a href="@AmazonLink" target="_blank" rel="noopener">Find on Amazon ↗</a>
-                        @if (_resolvedAsin is { Length: > 0 })
-                        {
-                            <span class="text-success ms-2">Found — confirm it's right.</span>
-                        }
-                    }
-                </div>
-            </div>
-            }
             }
             <div class="col-12">
                 <button class="btn btn-primary btn-lg" @onclick="() => Session.BeginScan()"
-                        disabled="@(!(HashMatched || (UpcValid && !TmdbMissing)) || _busyDrives.Contains(Session.DriveIndex))">Scan disc</button>
+                        disabled="@(!(HashMatched || UpcValid) || _busyDrives.Contains(Session.DriveIndex))">Scan disc</button>
                 @if (_busyDrives.Contains(Session.DriveIndex))
                 {
                     <div class="form-text text-warning">The selected drive is busy ripping — pick another drive.</div>
@@ -682,25 +651,12 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
         }
     }
 
-    // Best-effort identifiers resolved from the UPC for an unmatched disc (Amazon scrape): the found ASIN
-    // (also deep-links the Amazon validate link) and the scraped title (feeds the TMDB search link).
-    private string? _resolvedAsin;
-    private string? _resolvedTitle;
-    private bool _resolvingIds;
-
-    // The UPC is required to scan (Riparr is built around TheDiscDB). A valid entry is a 12/13-digit
-    // barcode; show the invalid state only once the user has typed something.
+    // A UPC is required to scan only when the disc wasn't identified by its content hash. A valid
+    // entry is a 12/13-digit barcode; show the invalid state only once the user has typed something.
+    // TMDB/ASIN entry lives on the Contributions page (a box set needs one TMDB id per movie, which
+    // a single scan-form field can't express).
     private bool UpcValid => IsLikelyUpc((Session.Upc ?? "").Trim());
     private bool _upcInvalid;
-
-    // A TheDiscDB match — by content hash or by UPC — supplies the identifiers from the catalogue, so
-    // both boxes are disabled. No match makes the TMDB id required — TheDiscDB's createContribution
-    // needs it to link the release to a media item — while the ASIN stays optional (the server accepts
-    // an empty ASIN). Only a resolved Exists/NotFound status flips these; while empty/checking they
-    // stay plain optional.
-    private bool DiscDbMatched => _upcStatus == UpcStatus.Exists || HashMatched;
-    private bool IdsRequired => _upcStatus == UpcStatus.NotFound && !HashMatched;
-    private bool TmdbMissing => IdsRequired && string.IsNullOrWhiteSpace(Session.ScanTmdbId);
 
     private int KeptCount => Session.Result?.Titles.Count(t => Session.Keep.GetValueOrDefault(t.LocalIndex)) ?? 0;
 
@@ -716,9 +672,6 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
     private async Task OnUpcChanged()
     {
         _upcCts?.Cancel();
-        // A fresh UPC invalidates any identifiers resolved for the previous one.
-        _resolvedAsin = null;
-        _resolvedTitle = null;
         var upc = (Session.Upc ?? "").Trim();
         if (!IsLikelyUpc(upc)) { _upcStatus = UpcStatus.None; _upcInvalid = upc.Length > 0; return; }
         _upcInvalid = false;
@@ -733,54 +686,9 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
             if (cts.Token.IsCancellationRequested) return;
             _upcStatus = found is not null ? UpcStatus.Exists : UpcStatus.NotFound;
             await InvokeAsync(StateHasChanged);
-            // No catalogue match: best-effort resolve the ASIN (and a title for the TMDB link) from the UPC.
-            if (_upcStatus == UpcStatus.NotFound)
-                await TryResolveIdentifiersAsync(upc, cts.Token);
         }
         catch (OperationCanceledException) { /* superseded by a newer keystroke */ }
     }
-
-    // Scrape Amazon by UPC to fill in the ASIN the contribution needs when the disc isn't in TheDiscDB.
-    // Gap-fill only (never clobbers a value the user typed) and best-effort — a blocked/empty scrape just
-    // leaves the validation links, which are the reliable path. Also stashes the scraped title so the TMDB
-    // link searches by name (there's no UPC→TMDB lookup) rather than by the raw barcode.
-    private async Task TryResolveIdentifiersAsync(string upc, CancellationToken ct)
-    {
-        _resolvingIds = true;
-        await InvokeAsync(StateHasChanged);
-        try
-        {
-            var meta = await Amazon.LookupByUpcAsync(upc, ct);
-            if (ct.IsCancellationRequested) return;
-            if (meta is not null)
-            {
-                _resolvedAsin = meta.Asin;
-                _resolvedTitle = meta.Title;
-                if (string.IsNullOrWhiteSpace(Session.ScanAsin) && !string.IsNullOrWhiteSpace(meta.Asin))
-                    Session.ScanAsin = meta.Asin;
-            }
-        }
-        catch (OperationCanceledException) { /* superseded */ }
-        catch { /* scrape is best-effort — the links still let the user resolve manually */ }
-        finally
-        {
-            if (!ct.IsCancellationRequested)
-            {
-                _resolvingIds = false;
-                await InvokeAsync(StateHasChanged);
-            }
-        }
-    }
-
-    // Amazon: deep-link to the found product page when we have an ASIN, else a UPC search to find it.
-    private string AmazonLink =>
-        _resolvedAsin is { Length: > 0 } asin
-            ? $"https://www.amazon.com/dp/{asin}"
-            : $"https://www.amazon.com/s?k={Uri.EscapeDataString((Session.Upc ?? "").Trim())}";
-
-    // TMDB has no UPC lookup — search by the Amazon-scraped title when we have one, else the raw UPC.
-    private string TmdbLink =>
-        $"https://www.themoviedb.org/search?query={Uri.EscapeDataString(_resolvedTitle is { Length: > 0 } t ? t : (Session.Upc ?? "").Trim())}";
 
     private static bool IsLikelyUpc(string upc) => upc.Length is 12 or 13 && upc.All(char.IsDigit);
 
