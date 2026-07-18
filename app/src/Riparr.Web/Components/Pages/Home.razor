@@ -102,8 +102,12 @@
                         break;
                     case HashStatus.Matched:
                         <div class="form-text text-success">
-                            ✓ Identified from disc: <strong>@HashMatchLabel</strong> — no UPC needed.
+                            ✓ Identified from disc: <strong>@HashMatchLabel</strong> — nothing to fill in.
                             <a href="" class="ms-1" @onclick="CheckDiscHashAsync" @onclick:preventDefault>Re-check</a>
+                            @if (!_manualFields)
+                            {
+                                <a href="" class="ms-1 text-muted" @onclick="() => _manualFields = true" @onclick:preventDefault>Enter a UPC instead</a>
+                            }
                         </div>
                         break;
                     case HashStatus.NotFound:
@@ -120,6 +124,8 @@
                         break;
                 }
             </div>
+            @if (ShowIdentityFields)
+            {
             <div class="col-12">
                 <label class="form-label">
                     UPC
@@ -151,47 +157,40 @@
                         break;
                 }
             </div>
+            @if (IdsRequired)
+            {
             <div class="col-6">
                 <label class="form-label">
-                    TMDB id
-                    @if (IdsRequired) { <span class="text-danger">*</span> }
-                    else if (!DiscDbMatched) { <span class="text-muted small">(optional)</span> }
+                    TMDB id <span class="text-danger">*</span>
                 </label>
                 <input class="form-control @(TmdbMissing ? "is-invalid" : "")"
                        @bind="Session.ScanTmdbId" @bind:event="oninput"
-                       disabled="@DiscDbMatched" placeholder="e.g. 68734 or themoviedb.org URL" />
-                @if (IdsRequired)
-                {
-                    <div class="form-text"><a href="@TmdbLink" target="_blank" rel="noopener">Find on TMDB ↗</a></div>
-                }
+                       placeholder="e.g. 68734 or themoviedb.org URL" />
+                <div class="form-text"><a href="@TmdbLink" target="_blank" rel="noopener">Find on TMDB ↗</a></div>
             </div>
             <div class="col-6">
-                <label class="form-label">
-                    ASIN
-                    @if (!DiscDbMatched) { <span class="text-muted small">(optional)</span> }
-                </label>
+                <label class="form-label">ASIN <span class="text-muted small">(optional)</span></label>
                 <input class="form-control"
                        @bind="Session.ScanAsin" @bind:event="oninput"
-                       disabled="@DiscDbMatched" placeholder="e.g. B00003CXI1" />
-                @if (IdsRequired)
-                {
-                    <div class="form-text">
-                        @if (_resolvingIds)
+                       placeholder="e.g. B00003CXI1" />
+                <div class="form-text">
+                    @if (_resolvingIds)
+                    {
+                        <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                        <span class="ms-1">Looking up…</span>
+                    }
+                    else
+                    {
+                        <a href="@AmazonLink" target="_blank" rel="noopener">Find on Amazon ↗</a>
+                        @if (_resolvedAsin is { Length: > 0 })
                         {
-                            <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-                            <span class="ms-1">Looking up…</span>
+                            <span class="text-success ms-2">Found — confirm it's right.</span>
                         }
-                        else
-                        {
-                            <a href="@AmazonLink" target="_blank" rel="noopener">Find on Amazon ↗</a>
-                            @if (_resolvedAsin is { Length: > 0 })
-                            {
-                                <span class="text-success ms-2">Found — confirm it's right.</span>
-                            }
-                        }
-                    </div>
-                }
+                    }
+                </div>
             </div>
+            }
+            }
             <div class="col-12">
                 <button class="btn btn-primary btn-lg" @onclick="() => Session.BeginScan()"
                         disabled="@(!(HashMatched || (UpcValid && !TmdbMissing)) || _busyDrives.Contains(Session.DriveIndex))">Scan disc</button>
@@ -632,6 +631,14 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
 
     private bool HashMatched => _hashStatus == HashStatus.Matched;
 
+    // Progressive disclosure: the identity fields (UPC, and TMDB/ASIN once the UPC misses) only
+    // appear when the disc couldn't be identified from its content — a recognized disc needs nothing
+    // typed at all. "Enter a UPC instead" reveals them anyway (e.g. to pick a different edition of
+    // the same disc); a fresh hash check resets that override.
+    private bool _manualFields;
+    private bool ShowIdentityFields =>
+        _manualFields || _hashStatus is HashStatus.None or HashStatus.NotFound or HashStatus.NoDisc;
+
     private string HashMatchLabel =>
         _hashMatch?.MediaItem is { } m
             ? m.Year is { } y ? $"{m.Title} ({y})" : m.Title ?? ""
@@ -646,6 +653,7 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
         _hashCts = cts;
         _hashStatus = HashStatus.Checking;
         _hashMatch = null;
+        _manualFields = false;
         await InvokeAsync(StateHasChanged);
         try
         {
