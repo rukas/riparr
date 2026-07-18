@@ -1,4 +1,5 @@
 using Riparr.Core.Abstractions;
+using Riparr.Core.Hashing;
 using Riparr.Core.Models;
 using Riparr.Core.Releases;
 
@@ -28,8 +29,10 @@ public sealed class ReleaseResolver(
     private async Task<ReleaseResult?> ResolveUncachedAsync(
         string? upc, DiscInfo discInfo, int driveIndex, CancellationToken ct)
     {
-        // 1. Content hash (most reliable; known broken server-side, so it usually falls through).
-        if (!string.IsNullOrEmpty(discInfo.ContentHash))
+        // 1. Content hash — the primary lookup: exact disc identity, no typing needed. Skip the
+        //    mkv:-prefixed structure pseudo-hash (assigned when the on-disc structure couldn't be
+        //    read); it exists only for local re-scan matching and can never be in DiscDB.
+        if (DiscContentHasher.IsRealHash(discInfo.ContentHash))
         {
             var byHash = await discDb.GetByContentHashAsync(discInfo.ContentHash, ct);
             if (byHash is not null) return byHash;
