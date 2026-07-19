@@ -2,6 +2,7 @@
 @rendermode InteractiveServer
 @implements IDisposable
 @using Riparr.Core.Abstractions
+@using Riparr.Core.Hashing
 @using Riparr.Core.Models
 @using Riparr.Core.Releases
 @using Riparr.Core.Util
@@ -9,13 +10,12 @@
 @inject SessionState Session
 @inject IDriveService Drives
 @inject IDiscDbClient DiscDb
-@inject IAmazonScraper Amazon
 @inject NavigationManager Nav
 
 <PageTitle>Riparr — Scan</PageTitle>
 
 <PageHeader Title="Scan a disc"
-            Subtitle="Insert a disc, enter the UPC from the box, and Riparr takes it from there." />
+            Subtitle="Insert a disc and Riparr identifies it from the disc itself — no typing needed when it's already in TheDiscDB." />
 
 @if (Session.Current == SessionState.Phase.Idle)
 {
@@ -81,7 +81,7 @@
         <div class="row g-3" style="max-width: 40rem;">
             <div class="col-12">
                 <label class="form-label">Drive</label>
-                <select class="form-select" @bind="Session.DriveIndex">
+                <select class="form-select" @bind="Session.DriveIndex" @bind:after="OnDriveChanged">
                     @foreach (var d in _drives)
                     {
                         @if (_busyDrives.Contains(d.Index))
@@ -94,9 +94,43 @@
                         }
                     }
                 </select>
+                @switch (_hashStatus)
+                {
+                    case HashStatus.Checking:
+                        <div class="form-text"><span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> Reading the disc…</div>
+                        break;
+                    case HashStatus.Matched:
+                        <div class="form-text text-success">
+                            ✓ Identified from disc: <strong>@HashMatchLabel</strong> — nothing to fill in.
+                            <a href="" class="ms-1" @onclick="CheckDiscHashAsync" @onclick:preventDefault>Re-check</a>
+                            @if (!_manualFields)
+                            {
+                                <a href="" class="ms-1 text-muted" @onclick="() => _manualFields = true" @onclick:preventDefault>Enter a UPC instead</a>
+                            }
+                        </div>
+                        break;
+                    case HashStatus.NotFound:
+                        <div class="form-text text-muted">
+                            Disc not recognized by its content — enter the UPC below.
+                            <a href="" class="ms-1" @onclick="CheckDiscHashAsync" @onclick:preventDefault>Re-check</a>
+                        </div>
+                        break;
+                    case HashStatus.NoDisc:
+                        <div class="form-text text-muted">
+                            Couldn't read a disc in this drive.
+                            <a href="" class="ms-1" @onclick="CheckDiscHashAsync" @onclick:preventDefault>Re-check</a>
+                        </div>
+                        break;
+                }
             </div>
+            @if (ShowIdentityFields)
+            {
             <div class="col-12">
-                <label class="form-label">UPC <span class="text-danger">*</span></label>
+                <label class="form-label">
+                    UPC
+                    @if (HashMatched) { <span class="text-muted small">(optional)</span> }
+                    else { <span class="text-danger">*</span> }
+                </label>
                 <input class="form-control @(_upcInvalid ? "is-invalid" : "")" @bind="Session.Upc" @bind:event="oninput" @bind:after="OnUpcChanged"
                        placeholder="e.g. 032429244482" />
                 @if (_upcInvalid)
@@ -106,9 +140,9 @@
                 @switch (_upcStatus)
                 {
                     case UpcStatus.None:
-                        if (!_upcInvalid)
+                        if (!_upcInvalid && !HashMatched)
                         {
-                            <div class="form-text">A UPC is required to check if the disc exists in TheDiscDB.</div>
+                            <div class="form-text">A UPC is required when the disc isn't recognized by its content.</div>
                         }
                         break;
                     case UpcStatus.Checking:
@@ -118,54 +152,17 @@
                         <div class="form-text text-success">✓ In TheDiscDB — titles named automatically.</div>
                         break;
                     case UpcStatus.NotFound:
-                        <div class="form-text text-muted">Not in TheDiscDB — a TMDB id is required to contribute (ASIN optional).</div>
+                        <div class="form-text text-muted">
+                            Not in TheDiscDB — it'll rip to staging; name it and set TMDB ids on the
+                            <a href="contributions">Contributions</a> page afterwards.
+                        </div>
                         break;
                 }
             </div>
-            <div class="col-6">
-                <label class="form-label">
-                    TMDB id
-                    @if (IdsRequired) { <span class="text-danger">*</span> }
-                    else if (!DiscDbMatched) { <span class="text-muted small">(optional)</span> }
-                </label>
-                <input class="form-control @(TmdbMissing ? "is-invalid" : "")"
-                       @bind="Session.ScanTmdbId" @bind:event="oninput"
-                       disabled="@DiscDbMatched" placeholder="e.g. 68734 or themoviedb.org URL" />
-                @if (IdsRequired)
-                {
-                    <div class="form-text"><a href="@TmdbLink" target="_blank" rel="noopener">Find on TMDB ↗</a></div>
-                }
-            </div>
-            <div class="col-6">
-                <label class="form-label">
-                    ASIN
-                    @if (!DiscDbMatched) { <span class="text-muted small">(optional)</span> }
-                </label>
-                <input class="form-control"
-                       @bind="Session.ScanAsin" @bind:event="oninput"
-                       disabled="@DiscDbMatched" placeholder="e.g. B00003CXI1" />
-                @if (IdsRequired)
-                {
-                    <div class="form-text">
-                        @if (_resolvingIds)
-                        {
-                            <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-                            <span class="ms-1">Looking up…</span>
-                        }
-                        else
-                        {
-                            <a href="@AmazonLink" target="_blank" rel="noopener">Find on Amazon ↗</a>
-                            @if (_resolvedAsin is { Length: > 0 })
-                            {
-                                <span class="text-success ms-2">Found — confirm it's right.</span>
-                            }
-                        }
-                    </div>
-                }
-            </div>
+            }
             <div class="col-12">
                 <button class="btn btn-primary btn-lg" @onclick="() => Session.BeginScan()"
-                        disabled="@(!UpcValid || _busyDrives.Contains(Session.DriveIndex) || TmdbMissing)">Scan disc</button>
+                        disabled="@(!(HashMatched || UpcValid) || _busyDrives.Contains(Session.DriveIndex))">Scan disc</button>
                 @if (_busyDrives.Contains(Session.DriveIndex))
                 {
                     <div class="form-text text-warning">The selected drive is busy ripping — pick another drive.</div>
@@ -593,24 +590,73 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
     private UpcStatus _upcStatus = UpcStatus.None;
     private CancellationTokenSource? _upcCts;
 
-    // Best-effort identifiers resolved from the UPC for an unmatched disc (Amazon scrape): the found ASIN
-    // (also deep-links the Amazon validate link) and the scraped title (feeds the TMDB search link).
-    private string? _resolvedAsin;
-    private string? _resolvedTitle;
-    private bool _resolvingIds;
+    // Live disc-identity pre-check: read the inserted disc's file structure (cheap — no MakeMKV scan),
+    // compute the DiscDB content hash, and look the release up directly. A match means zero typing:
+    // the catalogue supplies UPC/TMDB/ASIN, so none of the form fields are required.
+    private enum HashStatus { None, Checking, Matched, NotFound, NoDisc }
+    private HashStatus _hashStatus = HashStatus.None;
+    private ReleaseResult? _hashMatch;
+    private CancellationTokenSource? _hashCts;
 
-    // The UPC is required to scan (Riparr is built around TheDiscDB). A valid entry is a 12/13-digit
-    // barcode; show the invalid state only once the user has typed something.
+    private bool HashMatched => _hashStatus == HashStatus.Matched;
+
+    // Progressive disclosure: the identity fields (UPC, and TMDB/ASIN once the UPC misses) only
+    // appear when the disc couldn't be identified from its content — a recognized disc needs nothing
+    // typed at all. "Enter a UPC instead" reveals them anyway (e.g. to pick a different edition of
+    // the same disc); a fresh hash check resets that override.
+    private bool _manualFields;
+    private bool ShowIdentityFields =>
+        _manualFields || _hashStatus is HashStatus.None or HashStatus.NotFound or HashStatus.NoDisc;
+
+    private string HashMatchLabel =>
+        _hashMatch?.MediaItem is { } m
+            ? m.Year is { } y ? $"{m.Title} ({y})" : m.Title ?? ""
+            : "";
+
+    private Task OnDriveChanged() => CheckDiscHashAsync();
+
+    private async Task CheckDiscHashAsync()
+    {
+        _hashCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _hashCts = cts;
+        _hashStatus = HashStatus.Checking;
+        _hashMatch = null;
+        _manualFields = false;
+        await InvokeAsync(StateHasChanged);
+        try
+        {
+            var structure = await Drives.ReadDiscStructureAsync(Session.DriveIndex, cts.Token);
+            if (cts.Token.IsCancellationRequested) return;
+            if (structure is null || structure.Files.Count == 0)
+            {
+                _hashStatus = HashStatus.NoDisc;
+                return;
+            }
+            var hash = DiscContentHasher.ComputeHash(structure.Files);
+            var found = await DiscDb.GetByContentHashAsync(hash, cts.Token);
+            if (cts.Token.IsCancellationRequested) return;
+            _hashMatch = found;
+            _hashStatus = found is not null ? HashStatus.Matched : HashStatus.NotFound;
+        }
+        catch (OperationCanceledException) { /* superseded by a drive change / re-check */ }
+        catch
+        {
+            // Structure read failed (drive busy, unreadable disc) — same UX as no disc: fall back to UPC.
+            _hashStatus = HashStatus.NoDisc;
+        }
+        finally
+        {
+            if (!cts.Token.IsCancellationRequested) await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    // A UPC is required to scan only when the disc wasn't identified by its content hash. A valid
+    // entry is a 12/13-digit barcode; show the invalid state only once the user has typed something.
+    // TMDB/ASIN entry lives on the Contributions page (a box set needs one TMDB id per movie, which
+    // a single scan-form field can't express).
     private bool UpcValid => IsLikelyUpc((Session.Upc ?? "").Trim());
     private bool _upcInvalid;
-
-    // A TheDiscDB match supplies the identifiers from the catalogue, so both boxes are disabled. No match
-    // makes the TMDB id required — TheDiscDB's createContribution needs it to link the release to a media
-    // item — while the ASIN stays optional (the server accepts an empty ASIN). Only a resolved
-    // Exists/NotFound status flips these; while empty/checking they stay plain optional.
-    private bool DiscDbMatched => _upcStatus == UpcStatus.Exists;
-    private bool IdsRequired => _upcStatus == UpcStatus.NotFound;
-    private bool TmdbMissing => IdsRequired && string.IsNullOrWhiteSpace(Session.ScanTmdbId);
 
     private int KeptCount => Session.Result?.Titles.Count(t => Session.Keep.GetValueOrDefault(t.LocalIndex)) ?? 0;
 
@@ -626,9 +672,6 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
     private async Task OnUpcChanged()
     {
         _upcCts?.Cancel();
-        // A fresh UPC invalidates any identifiers resolved for the previous one.
-        _resolvedAsin = null;
-        _resolvedTitle = null;
         var upc = (Session.Upc ?? "").Trim();
         if (!IsLikelyUpc(upc)) { _upcStatus = UpcStatus.None; _upcInvalid = upc.Length > 0; return; }
         _upcInvalid = false;
@@ -643,54 +686,9 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
             if (cts.Token.IsCancellationRequested) return;
             _upcStatus = found is not null ? UpcStatus.Exists : UpcStatus.NotFound;
             await InvokeAsync(StateHasChanged);
-            // No catalogue match: best-effort resolve the ASIN (and a title for the TMDB link) from the UPC.
-            if (_upcStatus == UpcStatus.NotFound)
-                await TryResolveIdentifiersAsync(upc, cts.Token);
         }
         catch (OperationCanceledException) { /* superseded by a newer keystroke */ }
     }
-
-    // Scrape Amazon by UPC to fill in the ASIN the contribution needs when the disc isn't in TheDiscDB.
-    // Gap-fill only (never clobbers a value the user typed) and best-effort — a blocked/empty scrape just
-    // leaves the validation links, which are the reliable path. Also stashes the scraped title so the TMDB
-    // link searches by name (there's no UPC→TMDB lookup) rather than by the raw barcode.
-    private async Task TryResolveIdentifiersAsync(string upc, CancellationToken ct)
-    {
-        _resolvingIds = true;
-        await InvokeAsync(StateHasChanged);
-        try
-        {
-            var meta = await Amazon.LookupByUpcAsync(upc, ct);
-            if (ct.IsCancellationRequested) return;
-            if (meta is not null)
-            {
-                _resolvedAsin = meta.Asin;
-                _resolvedTitle = meta.Title;
-                if (string.IsNullOrWhiteSpace(Session.ScanAsin) && !string.IsNullOrWhiteSpace(meta.Asin))
-                    Session.ScanAsin = meta.Asin;
-            }
-        }
-        catch (OperationCanceledException) { /* superseded */ }
-        catch { /* scrape is best-effort — the links still let the user resolve manually */ }
-        finally
-        {
-            if (!ct.IsCancellationRequested)
-            {
-                _resolvingIds = false;
-                await InvokeAsync(StateHasChanged);
-            }
-        }
-    }
-
-    // Amazon: deep-link to the found product page when we have an ASIN, else a UPC search to find it.
-    private string AmazonLink =>
-        _resolvedAsin is { Length: > 0 } asin
-            ? $"https://www.amazon.com/dp/{asin}"
-            : $"https://www.amazon.com/s?k={Uri.EscapeDataString((Session.Upc ?? "").Trim())}";
-
-    // TMDB has no UPC lookup — search by the Amazon-scraped title when we have one, else the raw UPC.
-    private string TmdbLink =>
-        $"https://www.themoviedb.org/search?query={Uri.EscapeDataString(_resolvedTitle is { Length: > 0 } t ? t : (Session.Upc ?? "").Trim())}";
 
     private static bool IsLikelyUpc(string upc) => upc.Length is 12 or 13 && upc.All(char.IsDigit);
 
@@ -699,6 +697,9 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
         Session.Changed += OnSessionChanged;
         _drives = await Drives.ListDrivesAsync();
         RefreshBusyDrives();
+        // Kick off the disc-identity pre-check for the initially selected drive (fire-and-forget so
+        // the form renders immediately; the status line updates when the check lands).
+        if (_drives.Count > 0) _ = CheckDiscHashAsync();
         // Light refresh so the drive dropdown un-disables as background rips finish.
         _busyTimer = new System.Threading.Timer(_ => InvokeAsync(BusyTick), null, 2000, 2000);
     }
@@ -782,5 +783,7 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
         _busyTimer?.Dispose();
         _upcCts?.Cancel();
         _upcCts?.Dispose();
+        _hashCts?.Cancel();
+        _hashCts?.Dispose();
     }
 }

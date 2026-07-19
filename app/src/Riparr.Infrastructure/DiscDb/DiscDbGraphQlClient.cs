@@ -13,7 +13,7 @@ namespace Riparr.Infrastructure.DiscDb;
 /// DiscDB GraphQL client with three lookup entry points: one parameterized <c>GetRelease</c> query
 /// reused by content-hash / UPC / ASIN, with filters passed as GraphQL <em>variables</em> (not interpolated).
 /// GraphQL returns HTTP 200 even on query errors, so a null/empty result simply reports "not found"
-/// and the resolver waterfall keeps degrading (the content-hash tier is known broken server-side).
+/// and the resolver waterfall keeps degrading.
 /// </summary>
 public sealed class DiscDbGraphQlClient(HttpClient http, IOptionsMonitor<RiparrOptions> options) : IDiscDbClient
 {
