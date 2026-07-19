@@ -65,12 +65,6 @@ public sealed class SessionState
     public int DriveIndex { get; set; }
     public string Upc { get; set; } = "";
 
-    /// <summary>Optional TMDB id / ASIN the user can type on the scan form to seed the resulting release
-    /// up front — useful for discs not in TheDiscDB, so the contribution starts already linked. Applied
-    /// after resolution and then cleared; blank leaves whatever resolution found untouched.</summary>
-    public string ScanTmdbId { get; set; } = "";
-    public string ScanAsin { get; set; } = "";
-
     public ScanResult? Result { get; private set; }
     public string? Error { get; private set; }
 
@@ -198,7 +192,6 @@ public sealed class SessionState
             var result = await _scanner.ScanAsync(driveIndex, upc);
             Result = result;
             await ResolveReleaseForScanAsync(result);
-            await ApplyScanIdentifierOverridesAsync();
             SeedReviewState(result);
             Current = Phase.Review;
         }
@@ -250,43 +243,6 @@ public sealed class SessionState
 
         CurrentRelease = updated;
         CurrentDisc = affected ?? updated.FindDisc(hash);
-    }
-
-    /// <summary>Fill in the scan form's optional TMDB id / ASIN on the just-resolved release, then clear the
-    /// inputs. These only fill a gap — whatever resolution found (e.g. a DiscDB/Amazon match) is never
-    /// overwritten, so the fields matter only for discs that resolved without those ids. A TMDB URL/id is
-    /// normalized (and its movie/series kind adopted) the same way the contribution editor does, and junk is
-    /// ignored rather than stored.</summary>
-    private async Task ApplyScanIdentifierOverridesAsync()
-    {
-        var tmdbRaw = ScanTmdbId?.Trim();
-        var asinRaw = ScanAsin?.Trim();
-        if (CurrentRelease is not { } rel || (string.IsNullOrEmpty(tmdbRaw) && string.IsNullOrEmpty(asinRaw)))
-            return;
-
-        string? tmdbId = null, tmdbKind = null;
-        if (!string.IsNullOrEmpty(tmdbRaw) && TmdbReference.TryParse(tmdbRaw, out var id, out var kind))
-            (tmdbId, tmdbKind) = (id, kind);
-
-        var updated = await _releases.UpdateAsync(rel.Id, r =>
-        {
-            // Only fill when resolution left it empty — a real DiscDB/Amazon value always wins. The
-            // synthetic disc-label ASIN sentinel counts as empty (it isn't a real Amazon id).
-            if (tmdbId is not null && string.IsNullOrWhiteSpace(r.TmdbId))
-            {
-                r.TmdbId = tmdbId;
-                if (tmdbKind is not null) r.MediaType = tmdbKind;
-            }
-            if (!string.IsNullOrEmpty(asinRaw)
-                && (string.IsNullOrWhiteSpace(r.Asin) || LabelRelease.IsSyntheticAsin(r.Asin)))
-            {
-                r.Asin = asinRaw;
-            }
-        });
-        if (updated is not null) CurrentRelease = updated;
-
-        ScanTmdbId = "";
-        ScanAsin = "";
     }
 
     // Seed the per-title Review UI state. Track A defaults to the DiscDB-mapped titles; Track B
@@ -1044,8 +1000,6 @@ public sealed class SessionState
         PartOfSet = false;
         SetFolderName = "";
         DiscFormat = "";
-        ScanTmdbId = "";
-        ScanAsin = "";
         Keep.Clear();
         NameOverride.Clear();
         AudioLangKeep.Clear();

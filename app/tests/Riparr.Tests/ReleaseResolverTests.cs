@@ -29,6 +29,30 @@ public class ReleaseResolverTests
     }
 
     [Fact]
+    public async Task ContentHashTierWins_WithNoUpcAtAll()
+    {
+        var discDb = new FakeDiscDb { ByContentHash = _ => DiscDbRelease("ByHash") };
+        var resolver = new ReleaseResolver(discDb, new FakeAmazon(), new FakeDrives());
+
+        var result = await resolver.ResolveAsync(upc: null, new DiscInfo { ContentHash = "H" }, 0);
+
+        Assert.Equal(ReleaseSource.DiscDb, result!.Source);
+        Assert.Equal("ByHash", result.MediaItem!.Title);
+    }
+
+    [Fact]
+    public async Task StructurePseudoHash_IsNeverSentToDiscDb()
+    {
+        var discDb = new FakeDiscDb { ByContentHash = _ => DiscDbRelease("ShouldNotHappen") };
+        var resolver = new ReleaseResolver(discDb, new FakeAmazon(), new FakeDrives());
+
+        var result = await resolver.ResolveAsync(upc: null, new DiscInfo { ContentHash = "mkv:ABC123" }, 0);
+
+        Assert.False(discDb.ContentHashCalled); // mkv: pseudo-hash can never be in DiscDB
+        Assert.Null(result); // nothing else to resolve against
+    }
+
+    [Fact]
     public async Task FallsThroughToUpc_WhenContentHashMisses()
     {
         var discDb = new FakeDiscDb { ByUpc = _ => DiscDbRelease("ByUpc") };
@@ -101,9 +125,13 @@ public class ReleaseResolverTests
         public Func<string, ReleaseResult?>? ByUpc { get; init; }
         public Func<string, ReleaseResult?>? ByAsin { get; init; }
         public bool UpcCalled { get; private set; }
+        public bool ContentHashCalled { get; private set; }
 
-        public Task<ReleaseResult?> GetByContentHashAsync(string contentHash, CancellationToken ct = default) =>
-            Task.FromResult(ByContentHash?.Invoke(contentHash));
+        public Task<ReleaseResult?> GetByContentHashAsync(string contentHash, CancellationToken ct = default)
+        {
+            ContentHashCalled = true;
+            return Task.FromResult(ByContentHash?.Invoke(contentHash));
+        }
 
         public Task<ReleaseResult?> GetByUpcAsync(string upc, CancellationToken ct = default)
         {
