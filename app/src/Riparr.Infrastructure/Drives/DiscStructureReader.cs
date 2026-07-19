@@ -39,6 +39,21 @@ public static class DiscStructureReader
         return null;
     }
 
+    // The extension identifies the disc type, but DiscDB's content hash covers EVERY file in the
+    // media folder — for a DVD that's the IFO/BUP indexes alongside the VOBs (verified against the
+    // live catalogue: VOB-only produces a different, never-matching hash). A Blu-ray STREAM folder
+    // holds only .m2ts files, so there the distinction is moot.
+    private static List<DiscFile> EnumerateDiscFiles(string dir, string requiredExtension)
+    {
+        var files = new DirectoryInfo(dir).GetFiles();
+        if (!files.Any(f => f.Extension.Equals(requiredExtension, StringComparison.OrdinalIgnoreCase)))
+            return [];
+
+        return [.. files
+            .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(f => new DiscFile(f.Name, f.Length))];
+    }
+
     // A UHD Blu-ray is BDMV spec v3: index.bdmv starts "INDX0300", a version that exists only for
     // UHD (regular BD is 0100/0200). The file is unencrypted, so this works even on drives that
     // can't decrypt UHD content. Best-effort: unreadable/missing header just means "regular BD".
@@ -62,11 +77,4 @@ public static class DiscStructureReader
         }
     }
 
-    // Match by extension case-insensitively: optical media uses uppercase VIDEO_TS/.VOB but a
-    // Linux mount is case-sensitive, so a literal "*.VOB" glob would miss lowercased copies.
-    private static List<DiscFile> EnumerateDiscFiles(string dir, string extension) =>
-        [.. new DirectoryInfo(dir).GetFiles()
-            .Where(f => f.Extension.Equals(extension, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(f => new DiscFile(f.Name, f.Length))];
 }
