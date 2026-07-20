@@ -21,14 +21,6 @@
     </Actions>
 </PageHeader>
 
-@if (Session.Current == SessionState.Phase.Scanning)
-{
-    <div class="alert alert-info d-flex align-items-center gap-2">
-        <div class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></div>
-        <span>Scanning disc @Session.DriveIndex … <a href="">back to scan</a></span>
-    </div>
-}
-
 <h2 class="h4">Active</h2>
 @{
     var active = JobStore.GetAll()

@@ -12,8 +12,10 @@ public sealed class MockDriveService(MockFixtureProvider fixtures) : IDriveServi
 {
     public Task<IReadOnlyList<OpticalDrive>> ListDrivesAsync(CancellationToken ct = default)
     {
+        // Fixture drives always carry a disc, so the insertion monitor sees media at startup and
+        // auto-scans them — the mock-mode demo of the "insert a disc" flow.
         IReadOnlyList<OpticalDrive> drives = fixtures.Fixture.Drives
-            .Select(d => new OpticalDrive(d.Index, d.Name, d.Description))
+            .Select(d => new OpticalDrive(d.Index, d.Name, d.Description, HasMedia: true))
             .ToList();
         return Task.FromResult(drives);
     }
