@@ -104,6 +104,11 @@ public static class DependencyInjection
         // Polls TheDiscDB for submitted contributions being imported (Submitted → Imported on
         // /contributions). Singleton so its throttle window spans circuits.
         services.AddSingleton<ContributionImportChecker>();
+        // Re-checks unidentified releases against TheDiscDB by content hash (someone else may have
+        // contributed the disc since we ripped it). Singleton for the same cross-circuit throttle +
+        // Changed event; the hosted worker drives it on an interval.
+        services.AddSingleton<DiscDbRecheckService>();
+        services.AddHostedService<DiscDbRecheckWorker>();
         return services;
     }
 }

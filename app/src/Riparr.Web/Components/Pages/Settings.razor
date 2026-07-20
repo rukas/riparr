@@ -211,6 +211,18 @@
                      Locked="@Locked("DiscDb:ImageBaseUrl")" EnvVar="@Env("DiscDb:ImageBaseUrl")"
                      OnCommit='v => Save("DiscDb:ImageBaseUrl", v)' />
 
+        <SettingToggle Label="Re-check unidentified discs against TheDiscDB"
+                       Value="@_opts.DiscDb.RecheckEnabled"
+                       Locked="@Locked("DiscDb:RecheckEnabled")" EnvVar="@Env("DiscDb:RecheckEnabled")"
+                       OnCommit='v => SaveBool("DiscDb:RecheckEnabled", v)'>
+            <Hint>Periodically re-query the catalogue by content hash for discs that weren't in TheDiscDB when you ripped them — if someone contributes one later, its names are applied automatically and it shows up on Contributions ready to promote.</Hint>
+        </SettingToggle>
+        <SettingText Label="Re-check interval (hours)" Type="number" Value="@Fmt(_opts.DiscDb.RecheckIntervalHours)"
+                     Locked="@Locked("DiscDb:RecheckIntervalHours")" EnvVar="@Env("DiscDb:RecheckIntervalHours")"
+                     OnCommit='v => Save("DiscDb:RecheckIntervalHours", v)'>
+            <Hint>Hours between scheduled re-checks (minimum 1). Keep it generous — TheDiscDB is a small community service.</Hint>
+        </SettingText>
+
         <h3 class="settings-subhead">Contributing <span class="fw-normal text-secondary">— optional</span></h3>
         <SettingText Label="Contribution site URL" Value="@_opts.Contribution.BaseUrl" Mono
                      Placeholder="https://thediscdb.com"

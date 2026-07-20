@@ -67,6 +67,14 @@ public sealed class DiscDbOptions
 {
     public string ApiUrl { get; set; } = "https://thediscdb.com/graphql/";
     public string ImageBaseUrl { get; set; } = "https://thediscdb.com/images/";
+
+    /// <summary>Periodically re-query TheDiscDB for unidentified releases' content hashes, so a disc
+    /// somebody contributes after we ripped it still picks up its catalogue names automatically.</summary>
+    public bool RecheckEnabled { get; set; } = true;
+
+    /// <summary>Hours between scheduled re-checks. Clamped to ≥ 1; keep it generous — TheDiscDB is a
+    /// small community service, and a new contribution appearing is a rare event.</summary>
+    public int RecheckIntervalHours { get; set; } = 12;
 }
 
 /// <summary>
