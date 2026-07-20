@@ -2,24 +2,24 @@
 @rendermode InteractiveServer
 @implements IDisposable
 @using Riparr.Core.Abstractions
-@using Riparr.Core.Hashing
 @using Riparr.Core.Models
 @using Riparr.Core.Releases
 @using Riparr.Core.Util
+@using Riparr.Infrastructure.Services
 @using Riparr.Web.Services
 @inject SessionState Session
 @inject IDriveService Drives
-@inject IDiscDbClient DiscDb
+@inject DriveMonitor Monitor
 @inject NavigationManager Nav
 
 <PageTitle>Riparr — Scan</PageTitle>
 
 <PageHeader Title="Scan a disc"
-            Subtitle="Insert a disc and Riparr identifies it from the disc itself — no typing needed when it's already in TheDiscDB." />
+            Subtitle="Insert a disc in any drive — Riparr detects it, identifies it from the disc itself, and scans it automatically." />
 
 @if (Session.Current == SessionState.Phase.Idle)
 {
-    @if (_drives.Count == 0)
+    @if (_driveBoard.Count == 0)
     {
         <div class="alert alert-warning">
             No optical drive detected. See <a href="health">host health</a> for details.
@@ -72,111 +72,109 @@
                                checked="@(!_ripTargetContinue)" @onchange="ChooseDifferent" />
                         <label class="form-check-label" for="ripTargetDifferent">
                             Rip a <strong>different</strong> release @(ripping ? "in parallel" : "instead") —
-                            <span class="text-muted">starts fresh; enter a new UPC.</span>
+                            <span class="text-muted">starts fresh with its own release.</span>
                         </label>
                     </div>
                 </div>
             </div>
         }
-        <div class="row g-3" style="max-width: 40rem;">
-            <div class="col-12">
-                <label class="form-label">Drive</label>
-                <select class="form-select" @bind="Session.DriveIndex" @bind:after="OnDriveChanged">
-                    @foreach (var d in _drives)
-                    {
-                        @if (_busyDrives.Contains(d.Index))
-                        {
-                            <option value="@d.Index" disabled>[@d.Index] @d.Name @d.Description (ripping)</option>
-                        }
-                        else
-                        {
-                            <option value="@d.Index">[@d.Index] @d.Name @d.Description</option>
-                        }
-                    }
-                </select>
-                @switch (_hashStatus)
-                {
-                    case HashStatus.Checking:
-                        <div class="form-text"><span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> Reading the disc…</div>
-                        break;
-                    case HashStatus.Matched:
-                        <div class="form-text text-success">
-                            ✓ Identified from disc: <strong>@HashMatchLabel</strong> — nothing to fill in.
-                            <a href="" class="ms-1" @onclick="CheckDiscHashAsync" @onclick:preventDefault>Re-check</a>
-                            @if (!_manualFields)
+        <div class="row g-3">
+            @foreach (var d in _driveBoard)
+            {
+                <div class="col-12 col-md-6 col-xl-4">
+                    <div class="card h-100">
+                        <div class="card-body py-2">
+                            <div class="d-flex align-items-baseline gap-2 mb-1">
+                                <span class="fw-semibold">@d.Name</span>
+                                @if (!string.IsNullOrEmpty(d.Description))
+                                {
+                                    <span class="text-muted small text-truncate">@d.Description</span>
+                                }
+                            </div>
+                            @switch (d.State)
                             {
-                                <a href="" class="ms-1 text-muted" @onclick="() => _manualFields = true" @onclick:preventDefault>Enter a UPC instead</a>
+                                case DriveDiscState.NoDisc:
+                                    <div class="text-muted small">Empty — insert a disc and it's scanned automatically.</div>
+                                    break;
+                                case DriveDiscState.Reading:
+                                    <div class="small">
+                                        <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                                        Reading the disc…
+                                    </div>
+                                    break;
+                                case DriveDiscState.Detected:
+                                    @if (d.MatchLabel is not null)
+                                    {
+                                        <div class="small text-success">✓ Identified: <strong>@d.MatchLabel</strong></div>
+                                    }
+                                    else
+                                    {
+                                        <div class="small text-muted">Disc detected.</div>
+                                    }
+                                    <button class="btn btn-primary btn-sm mt-1" @onclick="() => Monitor.RequestScan(d.Index)">Scan disc</button>
+                                    break;
+                                case DriveDiscState.Scanning:
+                                    <div class="small">
+                                        <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                                        @if (d.MatchLabel is not null)
+                                        {
+                                            <span>✓ <strong>@d.MatchLabel</strong> — reading titles with MakeMKV…</span>
+                                        }
+                                        else
+                                        {
+                                            <span>Reading titles with MakeMKV… this can take a minute.</span>
+                                        }
+                                    </div>
+                                    break;
+                                case DriveDiscState.Scanned when d.Scan is not null:
+                                    @if (d.Scan.Identified)
+                                    {
+                                        <div class="small text-success">
+                                            ✓ <strong>@(d.MatchLabel ?? d.Scan.DiscName)</strong> — identified, nothing to type.
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <div class="small">
+                                            <span class="badge bg-warning text-dark">Not in TheDiscDB</span>
+                                            <strong class="ms-1">@d.Scan.DiscName</strong>
+                                        </div>
+                                    }
+                                    <div class="d-flex gap-2 align-items-center mt-2 flex-wrap">
+                                        <button class="btn btn-primary btn-sm" @onclick="() => ReviewAsync(d)">Review &amp; rip</button>
+                                        <button class="btn btn-outline-secondary btn-sm" @onclick="() => EjectAsync(d.Index)">Eject</button>
+                                    </div>
+                                    @if (!d.Scan.Identified)
+                                    {
+                                        <div class="input-group input-group-sm mt-2" style="max-width: 18rem;">
+                                            <input class="form-control" placeholder="UPC, e.g. 032429244482"
+                                                   @bind="_upcInput[d.Index]" @bind:event="oninput" />
+                                            <button class="btn btn-outline-primary" disabled="@(!IsLikelyUpc(UpcFor(d.Index)))"
+                                                    @onclick="() => Monitor.RequestScan(d.Index, UpcFor(d.Index))">Re-scan</button>
+                                        </div>
+                                        <div class="form-text">Know the release? Enter the box's UPC barcode and re-scan to match it.</div>
+                                    }
+                                    break;
+                                case DriveDiscState.ScanFailed:
+                                    <div class="small text-danger">@d.Error</div>
+                                    <div class="d-flex gap-2 mt-1">
+                                        <button class="btn btn-outline-primary btn-sm" @onclick="() => Monitor.RequestScan(d.Index)">Retry</button>
+                                        <button class="btn btn-outline-secondary btn-sm" @onclick="() => EjectAsync(d.Index)">Eject</button>
+                                    </div>
+                                    break;
+                                case DriveDiscState.Ripping:
+                                    <div class="small">
+                                        <span class="badge bg-info">Ripping</span>
+                                        <span class="ms-1">track it on the <a href="jobs">Rips</a> page.</span>
+                                    </div>
+                                    break;
                             }
                         </div>
-                        break;
-                    case HashStatus.NotFound:
-                        <div class="form-text text-muted">
-                            Disc not recognized by its content — enter the UPC below.
-                            <a href="" class="ms-1" @onclick="CheckDiscHashAsync" @onclick:preventDefault>Re-check</a>
-                        </div>
-                        break;
-                    case HashStatus.NoDisc:
-                        <div class="form-text text-muted">
-                            Couldn't read a disc in this drive.
-                            <a href="" class="ms-1" @onclick="CheckDiscHashAsync" @onclick:preventDefault>Re-check</a>
-                        </div>
-                        break;
-                }
-            </div>
-            @if (ShowIdentityFields)
-            {
-            <div class="col-12">
-                <label class="form-label">
-                    UPC
-                    @if (HashMatched) { <span class="text-muted small">(optional)</span> }
-                    else { <span class="text-danger">*</span> }
-                </label>
-                <input class="form-control @(_upcInvalid ? "is-invalid" : "")" @bind="Session.Upc" @bind:event="oninput" @bind:after="OnUpcChanged"
-                       placeholder="e.g. 032429244482" />
-                @if (_upcInvalid)
-                {
-                    <div class="invalid-feedback">Enter the 12- or 13-digit UPC barcode from the box.</div>
-                }
-                @switch (_upcStatus)
-                {
-                    case UpcStatus.None:
-                        if (!_upcInvalid && !HashMatched)
-                        {
-                            <div class="form-text">A UPC is required when the disc isn't recognized by its content.</div>
-                        }
-                        break;
-                    case UpcStatus.Checking:
-                        <div class="form-text"><span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> Checking TheDiscDB…</div>
-                        break;
-                    case UpcStatus.Exists:
-                        <div class="form-text text-success">✓ In TheDiscDB — titles named automatically.</div>
-                        break;
-                    case UpcStatus.NotFound:
-                        <div class="form-text text-muted">
-                            Not in TheDiscDB — it'll rip to staging; name it and set TMDB ids on the
-                            <a href="contributions">Contributions</a> page afterwards.
-                        </div>
-                        break;
-                }
-            </div>
+                    </div>
+                </div>
             }
-            <div class="col-12">
-                <button class="btn btn-primary btn-lg" @onclick="() => Session.BeginScan()"
-                        disabled="@(!(HashMatched || UpcValid) || _busyDrives.Contains(Session.DriveIndex))">Scan disc</button>
-                @if (_busyDrives.Contains(Session.DriveIndex))
-                {
-                    <div class="form-text text-warning">The selected drive is busy ripping — pick another drive.</div>
-                }
-            </div>
         </div>
     }
-}
-else if (Session.Current == SessionState.Phase.Scanning)
-{
-    <div class="d-flex align-items-center gap-2">
-        <div class="spinner-border" role="status" aria-hidden="true"></div>
-        <span>Scanning disc @Session.DriveIndex … this can take a minute while MakeMKV reads the disc.</span>
-    </div>
 }
 else if (Session.Current == SessionState.Phase.Error)
 {
@@ -549,9 +547,10 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
 }
 
 @code {
-    private IReadOnlyList<OpticalDrive> _drives = [];
-    private HashSet<int> _busyDrives = [];
-    private System.Threading.Timer? _busyTimer;
+    // The drive board: the monitor's per-drive pipeline state (insertion → identify → auto-scan),
+    // shared across circuits. This page just renders it and adopts finished scans for review.
+    private IReadOnlyList<DriveStatus> _driveBoard = [];
+    private readonly Dictionary<int, string> _upcInput = [];
     private bool _showLibraryConfirm;
 
     // Continuing-set target choice: default to continuing the carried release. Picking "different" drops
@@ -586,78 +585,6 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
         return Session.RipSelectedAsync();
     }
 
-    private enum UpcStatus { None, Checking, Exists, NotFound }
-    private UpcStatus _upcStatus = UpcStatus.None;
-    private CancellationTokenSource? _upcCts;
-
-    // Live disc-identity pre-check: read the inserted disc's file structure (cheap — no MakeMKV scan),
-    // compute the DiscDB content hash, and look the release up directly. A match means zero typing:
-    // the catalogue supplies UPC/TMDB/ASIN, so none of the form fields are required.
-    private enum HashStatus { None, Checking, Matched, NotFound, NoDisc }
-    private HashStatus _hashStatus = HashStatus.None;
-    private ReleaseResult? _hashMatch;
-    private CancellationTokenSource? _hashCts;
-
-    private bool HashMatched => _hashStatus == HashStatus.Matched;
-
-    // Progressive disclosure: the identity fields (UPC, and TMDB/ASIN once the UPC misses) only
-    // appear when the disc couldn't be identified from its content — a recognized disc needs nothing
-    // typed at all. "Enter a UPC instead" reveals them anyway (e.g. to pick a different edition of
-    // the same disc); a fresh hash check resets that override.
-    private bool _manualFields;
-    private bool ShowIdentityFields =>
-        _manualFields || _hashStatus is HashStatus.None or HashStatus.NotFound or HashStatus.NoDisc;
-
-    private string HashMatchLabel =>
-        _hashMatch?.MediaItem is { } m
-            ? m.Year is { } y ? $"{m.Title} ({y})" : m.Title ?? ""
-            : "";
-
-    private Task OnDriveChanged() => CheckDiscHashAsync();
-
-    private async Task CheckDiscHashAsync()
-    {
-        _hashCts?.Cancel();
-        var cts = new CancellationTokenSource();
-        _hashCts = cts;
-        _hashStatus = HashStatus.Checking;
-        _hashMatch = null;
-        _manualFields = false;
-        await InvokeAsync(StateHasChanged);
-        try
-        {
-            var structure = await Drives.ReadDiscStructureAsync(Session.DriveIndex, cts.Token);
-            if (cts.Token.IsCancellationRequested) return;
-            if (structure is null || structure.Files.Count == 0)
-            {
-                _hashStatus = HashStatus.NoDisc;
-                return;
-            }
-            var hash = DiscContentHasher.ComputeHash(structure.Files);
-            var found = await DiscDb.GetByContentHashAsync(hash, cts.Token);
-            if (cts.Token.IsCancellationRequested) return;
-            _hashMatch = found;
-            _hashStatus = found is not null ? HashStatus.Matched : HashStatus.NotFound;
-        }
-        catch (OperationCanceledException) { /* superseded by a drive change / re-check */ }
-        catch
-        {
-            // Structure read failed (drive busy, unreadable disc) — same UX as no disc: fall back to UPC.
-            _hashStatus = HashStatus.NoDisc;
-        }
-        finally
-        {
-            if (!cts.Token.IsCancellationRequested) await InvokeAsync(StateHasChanged);
-        }
-    }
-
-    // A UPC is required to scan only when the disc wasn't identified by its content hash. A valid
-    // entry is a 12/13-digit barcode; show the invalid state only once the user has typed something.
-    // TMDB/ASIN entry lives on the Contributions page (a box set needs one TMDB id per movie, which
-    // a single scan-form field can't express).
-    private bool UpcValid => IsLikelyUpc((Session.Upc ?? "").Trim());
-    private bool _upcInvalid;
-
     private int KeptCount => Session.Result?.Titles.Count(t => Session.Keep.GetValueOrDefault(t.LocalIndex)) ?? 0;
 
     // The persisted title for a scanned local index, if this exact disc was ripped before (content-hash
@@ -666,63 +593,40 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
     private ReleaseTitle? PriorTitle(int localIndex) =>
         Session.CurrentDisc?.Titles.FirstOrDefault(t => t.Index == localIndex);
 
-    // Live "is this release already in TheDiscDB?" check as the user types a UPC. Purely informational now —
-    // it no longer gates any button. Debounced; each keystroke cancels the previous lookup; a network miss
-    // is treated as "not found".
-    private async Task OnUpcChanged()
-    {
-        _upcCts?.Cancel();
-        var upc = (Session.Upc ?? "").Trim();
-        if (!IsLikelyUpc(upc)) { _upcStatus = UpcStatus.None; _upcInvalid = upc.Length > 0; return; }
-        _upcInvalid = false;
-
-        var cts = new CancellationTokenSource();
-        _upcCts = cts;
-        _upcStatus = UpcStatus.Checking;
-        try
-        {
-            await Task.Delay(600, cts.Token);
-            var found = await DiscDb.GetByUpcAsync(upc, cts.Token);
-            if (cts.Token.IsCancellationRequested) return;
-            _upcStatus = found is not null ? UpcStatus.Exists : UpcStatus.NotFound;
-            await InvokeAsync(StateHasChanged);
-        }
-        catch (OperationCanceledException) { /* superseded by a newer keystroke */ }
-    }
-
     private static bool IsLikelyUpc(string upc) => upc.Length is 12 or 13 && upc.All(char.IsDigit);
 
-    protected override async Task OnInitializedAsync()
+    protected override void OnInitialized()
     {
         Session.Changed += OnSessionChanged;
-        _drives = await Drives.ListDrivesAsync();
-        RefreshBusyDrives();
-        // Kick off the disc-identity pre-check for the initially selected drive (fire-and-forget so
-        // the form renders immediately; the status line updates when the check lands).
-        if (_drives.Count > 0) _ = CheckDiscHashAsync();
-        // Light refresh so the drive dropdown un-disables as background rips finish.
-        _busyTimer = new System.Threading.Timer(_ => InvokeAsync(BusyTick), null, 2000, 2000);
+        Monitor.Changed += OnMonitorChanged;
+        RefreshBoard();
+        // Freshen the board right away — the background poll only comes around every few seconds,
+        // and the user may have just inserted a disc before opening the page.
+        _ = Monitor.PollOnceAsync();
     }
 
-    private void BusyTick()
+    private void RefreshBoard()
     {
-        var before = _busyDrives;
-        RefreshBusyDrives();
-        if (!_busyDrives.SetEquals(before)) StateHasChanged();
+        _driveBoard = Monitor.GetStatuses();
+        // Seed the per-drive UPC inputs so the indexer @bind never reads a missing key.
+        foreach (var d in _driveBoard) _upcInput.TryAdd(d.Index, "");
     }
 
-    private void RefreshBusyDrives()
+    private string UpcFor(int index) => _upcInput.GetValueOrDefault(index, "").Trim();
+
+    // Pull a finished monitor scan into this session and enter Review.
+    private Task ReviewAsync(DriveStatus d) =>
+        d.Scan is null ? Task.CompletedTask : Session.AdoptScanAsync(d.Index, d.Scan);
+
+    private async Task EjectAsync(int index)
     {
-        _busyDrives = Session.BusyDrives();
-        // Never leave the form pointed at a busy drive — hop to the first free one.
-        if (_busyDrives.Contains(Session.DriveIndex)
-            && _drives.FirstOrDefault(d => !_busyDrives.Contains(d.Index)) is { } free)
-        {
-            Session.DriveIndex = free.Index;
-        }
+        await Drives.EjectAsync(index);
+        _ = Monitor.PollOnceAsync();
     }
 
-    private void OnSessionChanged() => InvokeAsync(() => { RefreshBusyDrives(); StateHasChanged(); });
+    private void OnMonitorChanged() => InvokeAsync(() => { RefreshBoard(); StateHasChanged(); });
+
+    private void OnSessionChanged() => InvokeAsync(StateHasChanged);
 
     private void Toggle(int index, ChangeEventArgs e) => Session.Keep[index] = (bool)(e.Value ?? false);
 
@@ -780,10 +684,6 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
     public void Dispose()
     {
         Session.Changed -= OnSessionChanged;
-        _busyTimer?.Dispose();
-        _upcCts?.Cancel();
-        _upcCts?.Dispose();
-        _hashCts?.Cancel();
-        _hashCts?.Dispose();
+        Monitor.Changed -= OnMonitorChanged;
     }
 }
