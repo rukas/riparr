@@ -109,6 +109,12 @@ public static class DependencyInjection
         // Changed event; the hosted worker drives it on an interval.
         services.AddSingleton<DiscDbRecheckService>();
         services.AddHostedService<DiscDbRecheckWorker>();
+        // Disc-insertion monitor: detects a newly inserted disc on any drive, identifies it by
+        // content hash, and auto-runs the MakeMKV scan so the Review screen is a click away. The
+        // singleton holds the shared drive board; the worker polls it. Platform-agnostic (it works
+        // through IDriveService), so it runs in mock and degraded modes too.
+        services.AddSingleton<DriveMonitor>();
+        services.AddHostedService<DriveMonitorWorker>();
         return services;
     }
 }
