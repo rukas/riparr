@@ -44,8 +44,37 @@ public sealed partial class LinuxDriveService : IDriveService
 
         return nodes
             .OrderBy(n => n.Number)
-            .Select((n, i) => new OpticalDrive(i, n.Path, ReadModel(Path.GetFileName(n.Path))))
+            .Select((n, i) => new OpticalDrive(i, n.Path, ReadModel(Path.GetFileName(n.Path)), HasMedia(n.Path)))
             .ToList();
+    }
+
+    // Cheap media-presence probe: CDROM_DRIVE_STATUS returns CDS_DISC_OK only when a disc is loaded
+    // and ready. O_NONBLOCK keeps the open from blocking on an empty/spinning-up drive. When the
+    // ioctl is unavailable (permissions, exotic device) fall back to "is it mounted".
+    private static bool HasMedia(string device)
+    {
+        var fd = open(device, O_RDONLY | O_NONBLOCK);
+        if (fd >= 0)
+        {
+            try
+            {
+                var status = ioctl(fd, CDROM_DRIVE_STATUS, CDSL_CURRENT);
+                if (status >= 0) return status == CDS_DISC_OK;
+            }
+            finally
+            {
+                close(fd);
+            }
+        }
+
+        try
+        {
+            return LinuxMountTable.FindMountPoint(File.ReadAllText("/proc/mounts"), device) is not null;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static DiscStructure? ReadDiscStructure(int driveIndex)
@@ -122,6 +151,9 @@ public sealed partial class LinuxDriveService : IDriveService
     private const int O_RDONLY = 0x0000;
     private const int O_NONBLOCK = 0x0800;
     private const uint CDROMEJECT = 0x5309;
+    private const uint CDROM_DRIVE_STATUS = 0x5326;
+    private const int CDSL_CURRENT = int.MaxValue;
+    private const int CDS_DISC_OK = 4;
 
     [DllImport("libc", SetLastError = true)]
     private static extern int open([MarshalAs(UnmanagedType.LPStr)] string pathname, int flags);

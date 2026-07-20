@@ -4,6 +4,8 @@ namespace Riparr.Core.Models;
 /// An optical drive available to the host. <see cref="Index"/> is the position in the
 /// platform-sorted drive list (the value MakeMKV addresses as <c>disc:N</c>); <see cref="Name"/> is
 /// a human-facing identifier (a Windows drive letter like <c>D:</c> or a Linux node like
-/// <c>/dev/sr0</c>).
+/// <c>/dev/sr0</c>). <see cref="HasMedia"/> is the platform's cheap "is a disc loaded" probe
+/// (CIM <c>MediaLoaded</c> on Windows, the <c>CDROM_DRIVE_STATUS</c> ioctl on Linux) — it drives
+/// insertion detection without spinning the disc up for a read.
 /// </summary>
-public sealed record OpticalDrive(int Index, string Name, string? Description = null);
+public sealed record OpticalDrive(int Index, string Name, string? Description = null, bool HasMedia = false);
