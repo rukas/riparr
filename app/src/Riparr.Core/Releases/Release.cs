@@ -99,6 +99,12 @@ public sealed class Release
     /// library"); null if never promoted. Orthogonal to <see cref="Status"/>, like contribution readiness.</summary>
     public DateTimeOffset? PromotedAt { get; set; }
 
+    /// <summary>When the background DiscDB re-check found this previously-unidentified release in the
+    /// catalogue and applied its identity; null if it was never re-identified that way. Keeps the release
+    /// visible on /contributions after <see cref="Identified"/> flips (that page filters on unidentified)
+    /// and drives its "Identified — ready to promote" badge until the user promotes.</summary>
+    public DateTimeOffset? ReidentifiedAt { get; set; }
+
     /// <summary>A short label for lists (media title + year, falling back to the release/disc name).</summary>
     public string DisplayName =>
         !string.IsNullOrWhiteSpace(MediaTitle)
