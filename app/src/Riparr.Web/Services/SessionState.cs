@@ -29,9 +29,8 @@ namespace Riparr.Web.Services;
 /// </summary>
 public sealed class SessionState
 {
-    public enum Phase { Idle, Scanning, Review, Error, Contributing }
+    public enum Phase { Idle, Review, Error, Contributing }
 
-    private readonly ScanService _scanner;
     private readonly IRipJobQueue _queue;
     private readonly IRipJobStore _store;
     private readonly IReleaseStore _releases;
@@ -40,10 +39,9 @@ public sealed class SessionState
     private ReleaseDisc? _submittingDisc;
 
     public SessionState(
-        ScanService scanner, IRipJobQueue queue, IRipJobStore store, IReleaseStore releases,
+        IRipJobQueue queue, IRipJobStore store, IReleaseStore releases,
         IDiscDbContributionClient contrib, IOptionsMonitor<RiparrOptions> options)
     {
-        _scanner = scanner;
         _queue = queue;
         _store = store;
         _releases = releases;
@@ -63,7 +61,6 @@ public sealed class SessionState
 
     public Phase Current { get; private set; } = Phase.Idle;
     public int DriveIndex { get; set; }
-    public string Upc { get; set; } = "";
 
     public ScanResult? Result { get; private set; }
     public string? Error { get; private set; }
@@ -155,42 +152,20 @@ public sealed class SessionState
 
     // ---- Scan ---------------------------------------------------------------------------------------
 
-    /// <summary>Kick off a scan (fire-and-forget) so it isn't tied to the calling component's lifetime.</summary>
-    public void BeginScan()
+    /// <summary>
+    /// Adopt a monitor-produced scan for review — the drive board's "Review &amp; rip". Scanning itself
+    /// is owned by <see cref="DriveMonitor"/> (discs are scanned on insertion, server-wide); this pulls
+    /// a finished scan into the session: resolve/merge the release exactly as an interactive scan did,
+    /// seed the Review state, and enter Review.
+    /// </summary>
+    public async Task AdoptScanAsync(int driveIndex, ScanResult result)
     {
-        if (Current == Phase.Scanning) return;
-        // A UPC is required — Riparr is built around TheDiscDB. The scan form disables the button until a
-        // valid barcode is entered; guard here too so a scan can never start without one.
-        if (string.IsNullOrWhiteSpace(Upc))
-        {
-            Error = "A UPC is required to scan.";
-            Current = Phase.Error;
-            Notify();
-            return;
-        }
-        // A drive can't scan while it's ripping — the form disables busy drives, but guard
-        // server-side too (another circuit may have started a rip since the dropdown rendered).
-        if (IsDriveBusy(DriveIndex))
-        {
-            Error = $"Drive {DriveIndex} is busy ripping — pick another drive.";
-            Current = Phase.Error;
-            Notify();
-            return;
-        }
+        DriveIndex = driveIndex;
         RipStartedMessage = null;
-        Current = Phase.Scanning;
         Error = null;
-        Result = null;
-        Notify();
-        _ = RunScanAsync(DriveIndex, Upc?.Trim() ?? "");
-    }
-
-    private async Task RunScanAsync(int driveIndex, string upc)
-    {
+        Result = result;
         try
         {
-            var result = await _scanner.ScanAsync(driveIndex, upc);
-            Result = result;
             await ResolveReleaseForScanAsync(result);
             SeedReviewState(result);
             Current = Phase.Review;
@@ -305,7 +280,6 @@ public sealed class SessionState
     /// being merged into the one being ripped. Stays on the scan form; the running rip is untouched.</summary>
     public void StartDifferentRelease()
     {
-        Upc = "";
         CurrentRelease = null;
         CurrentDisc = null;
         PartOfSet = false;
@@ -945,7 +919,6 @@ public sealed class SessionState
     {
         Reset();
         CurrentRelease = release;
-        Upc = release.Upc ?? "";
         PartOfSet = !release.Identified;
         SetFolderName = release.MediaFolder;
         Notify();
@@ -964,12 +937,8 @@ public sealed class SessionState
         Notify();
     }
 
-    /// <summary>Start fresh for an unrelated disc: clear the UPC and the active release/set.</summary>
-    public void ScanAnother()
-    {
-        Upc = "";
-        Reset();
-    }
+    /// <summary>Start fresh for an unrelated disc: clear the active release/set.</summary>
+    public void ScanAnother() => Reset();
 
     /// <summary>Discard the just-scanned disc without ripping and return to the scan form. Mid-set (the
     /// release already has another disc or a ripped one), the release context is kept so the next disc can
