@@ -237,6 +237,76 @@ public class ReleaseScanMergerTests
     }
 
     [Fact]
+    public void RecheckModeAppliesCatalogNamesToRippedTitles()
+    {
+        // Ripped unidentified, user started a draft name on /contributions.
+        var release = new Release();
+        ReleaseScanMerger.Merge(release, Scan("H1", titles: Title(0)));
+        var ripped = release.Discs[0].Titles[0];
+        ripped.Included = true;
+        ripped.OutputFileName = "Staged Name";
+        ripped.DiscDbName = "My Draft Guess";
+        ripped.RipStatus = RipJobStatus.Completed;
+        ripped.OutputPath = @"C:\rips\title00.mkv";
+
+        // The background re-check finds the disc in DiscDB: catalogue naming must land even though
+        // the title is ripped (Scan mode would keep the draft), while rip outcomes are preserved.
+        ReleaseScanMerger.Merge(release,
+            Scan("H1", identified: true, mediaTitle: "Real Title", discCount: 1,
+                titles: Title(0, resolved: "Real Title (2001)", discDbName: "Feature", itemType: "MainMovie")),
+            ScanMergeMode.DiscDbRecheck);
+
+        var after = release.Discs[0].Titles[0];
+        Assert.True(release.Identified);
+        Assert.Equal("Real Title", release.MediaTitle);
+        Assert.Equal("Feature", after.DiscDbName);
+        Assert.Equal("MainMovie", after.Type);
+        Assert.True(after.Included);
+        Assert.Equal("Staged Name", after.OutputFileName);
+        Assert.Equal(RipJobStatus.Completed, after.RipStatus);
+        Assert.Equal(@"C:\rips\title00.mkv", after.OutputPath);
+    }
+
+    [Fact]
+    public void RecheckModeKeepsPriorNamingWhereCatalogIsSilent()
+    {
+        var release = new Release();
+        ReleaseScanMerger.Merge(release, Scan("H1", titles: Title(0)));
+        var ripped = release.Discs[0].Titles[0];
+        ripped.DiscDbName = "User Named Extra";
+        ripped.Type = "Featurette";
+        ripped.RipStatus = RipJobStatus.Completed;
+        ripped.OutputPath = @"C:\rips\title00.mkv";
+
+        // The catalogue has no name for this title (unmapped) — the user's naming survives the re-check.
+        ReleaseScanMerger.Merge(release,
+            Scan("H1", identified: true, discCount: 1, titles: Title(0, discDbName: null)),
+            ScanMergeMode.DiscDbRecheck);
+
+        var after = release.Discs[0].Titles[0];
+        Assert.Equal("User Named Extra", after.DiscDbName);
+        Assert.Equal("Featurette", after.Type);
+    }
+
+    [Fact]
+    public void ScanModeStillKeepsRippedTitleNamingOnIdentifiedReScan()
+    {
+        // Guard: the recheck exception must not leak into normal scans — a live identified re-scan of
+        // an already-ripped title keeps the prior naming exactly as before.
+        var release = new Release();
+        ReleaseScanMerger.Merge(release, Scan("H1", titles: Title(0)));
+        var ripped = release.Discs[0].Titles[0];
+        ripped.DiscDbName = "My Draft Guess";
+        ripped.RipStatus = RipJobStatus.Completed;
+        ripped.OutputPath = @"C:\rips\title00.mkv";
+
+        ReleaseScanMerger.Merge(release,
+            Scan("H1", identified: true, discCount: 1, titles: Title(0, discDbName: "Feature")));
+
+        Assert.Equal("My Draft Guess", release.Discs[0].Titles[0].DiscDbName);
+    }
+
+    [Fact]
     public void CanAcceptRejectsAForeignIdentifiedDisc()
     {
         var release = new Release { Identified = true, Upc = "111" };
