@@ -150,9 +150,14 @@
                                             <input class="form-control" placeholder="UPC, e.g. 032429244482"
                                                    @bind="_upcInput[d.Index]" @bind:event="oninput" />
                                             <button class="btn btn-outline-primary" disabled="@(!IsLikelyUpc(UpcFor(d.Index)))"
-                                                    @onclick="() => Monitor.RequestScan(d.Index, UpcFor(d.Index))">Re-scan</button>
+                                                    @onclick="() => Monitor.RequestScan(d.Index, UpcFor(d.Index))">Look up</button>
                                         </div>
-                                        <div class="form-text">Know the release? Enter the box's UPC barcode and re-scan to match it.</div>
+                                        <div class="form-text">
+                                            Enter the box's UPC to fetch the title, year, and cover from Amazon — so
+                                            it stages with real metadata even when TheDiscDB has nothing. It also
+                                            re-checks TheDiscDB by UPC, which occasionally matches a catalogued
+                                            release whose disc hash isn't recorded.
+                                        </div>
                                     }
                                     break;
                                 case DriveDiscState.ScanFailed:
