@@ -10,6 +10,20 @@ namespace Riparr.Core.Releases;
 /// <c>SessionState</c> so the merge rules are unit-testable (SessionState keeps only the lookup/persist
 /// orchestration). Pure + deterministic.
 /// </summary>
+/// <summary>How <see cref="ReleaseScanMerger.Merge"/> treats an already-ripped title's naming fields.</summary>
+public enum ScanMergeMode
+{
+    /// <summary>A live disc scan: a ripped title keeps its prior naming even on an identified scan,
+    /// so a re-scan can't churn names/inclusion under files already on disk.</summary>
+    Scan,
+
+    /// <summary>A background DiscDB re-check of a release whose titles were ripped unidentified:
+    /// the catalogue's per-title names must land on the ripped titles (that's the whole point), so
+    /// DiscDB naming wins wherever it has a name — while inclusion, output filenames, and rip
+    /// outcomes are still preserved.</summary>
+    DiscDbRecheck,
+}
+
 public static class ReleaseScanMerger
 {
     /// <summary>
@@ -33,7 +47,7 @@ public static class ReleaseScanMerger
 
     /// <summary>Apply a scan onto the release: fold in identity, add/update the disc keyed by content hash,
     /// assign its 1-based disc number, and (re)build its titles. Returns the affected disc.</summary>
-    public static ReleaseDisc Merge(Release release, ScanResult scan)
+    public static ReleaseDisc Merge(Release release, ScanResult scan, ScanMergeMode mode = ScanMergeMode.Scan)
     {
         ApplyScanIdentity(release, scan);
 
@@ -52,7 +66,7 @@ public static class ReleaseScanMerger
             disc = new ReleaseDisc();
             release.Discs.Add(disc);
         }
-        PopulateDisc(disc, scan, discNumber, existing);
+        PopulateDisc(disc, scan, discNumber, existing, mode);
         return disc;
     }
 
@@ -106,8 +120,11 @@ public static class ReleaseScanMerger
     // wipe naming the user did on /contributions. For an identified scan DiscDB is authoritative for those —
     // EXCEPT for a title that already produced a rip on disk: its prior inclusion/naming is kept too, so a
     // re-scan of an already-ripped disc can't "un-include" its titles and make a fully-ripped disc read
-    // back as not-ripped (DeriveDiscState only counts included titles).
-    private static void PopulateDisc(ReleaseDisc disc, ScanResult scan, int discNumber, bool existing)
+    // back as not-ripped (DeriveDiscState only counts included titles). In DiscDbRecheck mode the ripped
+    // exception is narrowed: inclusion/output filename/rip outcomes are still kept, but catalogue naming
+    // (DiscDbName/Type/Season/Episode) overrides wherever DiscDB has a name — otherwise a release ripped
+    // before it existed upstream could never pick up its names.
+    private static void PopulateDisc(ReleaseDisc disc, ScanResult scan, int discNumber, bool existing, ScanMergeMode mode)
     {
         var info = scan.DiscInfo;
         var local = info.Titles.ToDictionary(lt => lt.Index);
@@ -141,6 +158,8 @@ public static class ReleaseScanMerger
             var oldRipped = old is not null
                 && (old.RipStatus == RipJobStatus.Completed || !string.IsNullOrEmpty(old.OutputPath));
             var keepPrior = old is not null && (!scan.Identified || oldRipped);
+            var takeCatalogNames = !keepPrior
+                || (mode == ScanMergeMode.DiscDbRecheck && scan.Identified && !string.IsNullOrWhiteSpace(st.DiscDbName));
             return new ReleaseTitle
             {
                 Index = st.LocalIndex,
@@ -152,10 +171,10 @@ public static class ReleaseScanMerger
                 SegmentMap = lt?.SegmentMap ?? "",
                 Included = keepPrior ? old!.Included : st.SuggestedKeep,
                 OutputFileName = keepPrior ? old!.OutputFileName ?? st.ResolvedName : st.ResolvedName,
-                DiscDbName = keepPrior ? old!.DiscDbName : st.DiscDbName,
-                Type = keepPrior ? old!.Type : st.ItemType ?? "Extra",
-                Season = keepPrior ? old!.Season : st.Season,
-                Episode = keepPrior ? old!.Episode : st.Episode,
+                DiscDbName = takeCatalogNames ? st.DiscDbName : old!.DiscDbName,
+                Type = takeCatalogNames ? st.ItemType ?? "Extra" : old!.Type,
+                Season = takeCatalogNames ? st.Season : old!.Season,
+                Episode = takeCatalogNames ? st.Episode : old!.Episode,
                 RipStatus = old?.RipStatus ?? RipJobStatus.Queued,
                 Error = old?.Error,
                 OutputPath = old?.OutputPath,

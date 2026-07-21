@@ -1,0 +1,280 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Riparr.Core.Abstractions;
+using Riparr.Core.Configuration;
+using Riparr.Core.Hashing;
+using Riparr.Core.Models;
+using Riparr.Core.Util;
+
+namespace Riparr.Infrastructure.Services;
+
+/// <summary>
+/// Watches the optical drives for disc insertion and drives the per-drive pipeline the scan page's
+/// drive board renders: detect → identify (content-hash lookup, seconds) → full MakeMKV scan
+/// (minutes, auto when <c>Riparr:Monitor:AutoScan</c>) → a cached <see cref="ScanResult"/> ready to
+/// adopt into a session for review. Singleton so every circuit sees the same board and a disc is
+/// never scanned twice; <see cref="DriveMonitorWorker"/> drives <see cref="PollOnceAsync"/> on the
+/// configured interval. Drives with an active rip are left alone, and scans are serialized through
+/// one gate so two insertions don't run two MakeMKV scans at once (rips in other drives continue
+/// unaffected, as before).
+/// </summary>
+public sealed class DriveMonitor(
+    IDriveService drives,
+    IDiscDbClient discDb,
+    IRipJobStore jobs,
+    IServiceScopeFactory scopes,
+    IOptionsMonitor<RiparrOptions> options,
+    ILogger<DriveMonitor> logger)
+{
+    private readonly object _lock = new();
+    private readonly Dictionary<int, Slot> _slots = [];
+    private readonly SemaphoreSlim _scanGate = new(1, 1);
+
+    /// <summary>Grace period between media appearing and the first read, so a still-settling tray
+    /// doesn't produce a failed scan. Tests shorten it.</summary>
+    public TimeSpan SettleDelay { get; set; } = TimeSpan.FromSeconds(2);
+
+    private sealed class Slot
+    {
+        public required OpticalDrive Drive;
+        public DriveDiscState State = DriveDiscState.NoDisc;
+        public string? MatchLabel;
+        public ScanResult? Scan;
+        public string? Error;
+        public CancellationTokenSource? Cts;
+    }
+
+    /// <summary>Raised on any board change (insertion, state advance, scan done, removal).</summary>
+    public event Action? Changed;
+
+    private void Notify() => Changed?.Invoke();
+
+    /// <summary>The current drive board, ordered by drive index.</summary>
+    public IReadOnlyList<DriveStatus> GetStatuses()
+    {
+        lock (_lock)
+        {
+            return _slots.Values
+                .OrderBy(s => s.Drive.Index)
+                .Select(s => new DriveStatus(
+                    s.Drive.Index, s.Drive.Name, s.Drive.Description, s.State, s.MatchLabel, s.Scan, s.Error))
+                .ToList();
+        }
+    }
+
+    /// <summary>
+    /// One reconciliation pass: refresh the drive list, mark ripping drives, notice insertions and
+    /// removals, and kick the pipeline for newly inserted discs. Cheap — no disc is read here; reads
+    /// happen in the spawned pipeline tasks.
+    /// </summary>
+    public async Task PollOnceAsync(CancellationToken ct = default)
+    {
+        var list = await drives.ListDrivesAsync(ct);
+        var busy = BusyDriveIndices();
+        List<(Slot Slot, string? Upc)> toStart = [];
+        var changed = false;
+
+        lock (_lock)
+        {
+            // Drop slots whose drive disappeared (USB enclosure unplugged), cancelling their work.
+            foreach (var gone in _slots.Keys.Except(list.Select(d => d.Index)).ToList())
+            {
+                _slots[gone].Cts?.Cancel();
+                _slots.Remove(gone);
+                changed = true;
+            }
+
+            foreach (var drive in list)
+            {
+                if (!_slots.TryGetValue(drive.Index, out var slot))
+                {
+                    _slots[drive.Index] = slot = new Slot { Drive = drive };
+                    changed = true;
+                }
+                else if (slot.Drive != drive)
+                {
+                    slot.Drive = drive;
+                    changed = true;
+                }
+
+                if (busy.Contains(drive.Index))
+                {
+                    // A rip owns the drive: park the slot (keeping the scan it came from) and make
+                    // sure no pipeline is poking the disc mid-rip.
+                    if (slot.State != DriveDiscState.Ripping)
+                    {
+                        slot.Cts?.Cancel();
+                        slot.State = DriveDiscState.Ripping;
+                        changed = true;
+                    }
+                    continue;
+                }
+
+                if (!drive.HasMedia)
+                {
+                    if (slot.State != DriveDiscState.NoDisc)
+                    {
+                        slot.Cts?.Cancel();
+                        slot.State = DriveDiscState.NoDisc;
+                        slot.MatchLabel = null;
+                        slot.Scan = null;
+                        slot.Error = null;
+                        changed = true;
+                    }
+                    continue;
+                }
+
+                switch (slot.State)
+                {
+                    case DriveDiscState.NoDisc:
+                        // Insertion. (Also the startup case: a disc already sitting in the tray.)
+                        toStart.Add((slot, null));
+                        break;
+                    case DriveDiscState.Ripping:
+                        // Rip finished with the disc still in the tray: back to its scan if we have
+                        // one, else treat it as a fresh insertion.
+                        if (slot.Scan is not null) slot.State = DriveDiscState.Scanned;
+                        else toStart.Add((slot, null));
+                        changed = true;
+                        break;
+                }
+            }
+
+            foreach (var (slot, upc) in toStart) BeginPipelineLocked(slot, upc);
+        }
+
+        if (changed || toStart.Count > 0) Notify();
+    }
+
+    /// <summary>
+    /// Manually (re)start a drive's pipeline: the board's "Scan disc" button when auto-scan is off,
+    /// "Retry" after a failure, and "Re-scan with UPC" on an unidentified disc (the UPC feeds release
+    /// resolution). Ignored when the drive is empty, ripping, or already mid-pipeline.
+    /// </summary>
+    public void RequestScan(int driveIndex, string? upc = null)
+    {
+        lock (_lock)
+        {
+            if (!_slots.TryGetValue(driveIndex, out var slot)) return;
+            if (!slot.Drive.HasMedia || BusyDriveIndices().Contains(driveIndex)) return;
+            if (slot.State is DriveDiscState.Reading or DriveDiscState.Scanning) return;
+            BeginPipelineLocked(slot, upc, forceScan: true);
+        }
+        Notify();
+    }
+
+    private HashSet<int> BusyDriveIndices() =>
+        [.. jobs.GetAll()
+            .Where(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running)
+            .Select(j => j.DriveIndex)];
+
+    // Caller holds the lock. Marks the slot Reading and spawns the pipeline task. forceScan runs the
+    // full MakeMKV scan even when auto-scan is off (an explicit button press asked for it).
+    private void BeginPipelineLocked(Slot slot, string? upc, bool forceScan = false)
+    {
+        slot.Cts?.Cancel();
+        var cts = new CancellationTokenSource();
+        slot.Cts = cts;
+        slot.State = DriveDiscState.Reading;
+        slot.Scan = null;
+        slot.Error = null;
+        _ = RunPipelineAsync(slot, upc, forceScan, cts.Token);
+    }
+
+    // The per-disc pipeline: settle → quick identify → (auto) full scan. Any state it writes is
+    // guarded by the token so a cancelled run (disc ejected, superseded) never clobbers the slot.
+    private async Task RunPipelineAsync(Slot slot, string? upc, bool forceScan, CancellationToken ct)
+    {
+        var driveIndex = slot.Drive.Index;
+        try
+        {
+            await Task.Delay(SettleDelay, ct);
+
+            // Quick identify: structure read + content hash + DiscDB lookup. Seconds, no MakeMKV.
+            // Best-effort — an unreadable structure (audio CD, not-yet-mounted Docker disc) just
+            // means no early label; the MakeMKV scan below is still authoritative.
+            try
+            {
+                var structure = await drives.ReadDiscStructureAsync(driveIndex, ct);
+                if (structure is { Files.Count: > 0 })
+                {
+                    var hash = DiscContentHasher.ComputeHash(structure.Files);
+                    var found = await discDb.GetByContentHashAsync(hash, ct);
+                    if (found?.MediaItem is { } m)
+                    {
+                        SetState(slot, ct, s =>
+                            s.MatchLabel = m.Year is { } y ? $"{m.Title} ({y})" : m.Title);
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                logger.LogDebug(ex, "Quick identify failed for drive {Drive}", driveIndex);
+            }
+
+            if (!forceScan && !options.CurrentValue.Monitor.AutoScan)
+            {
+                SetState(slot, ct, s => s.State = DriveDiscState.Detected);
+                return;
+            }
+
+            await _scanGate.WaitAsync(ct);
+            try
+            {
+                SetState(slot, ct, s => s.State = DriveDiscState.Scanning);
+
+                // ScanService is scoped (it rides the per-circuit graph in the UI), so give this
+                // background scan its own scope.
+                using var scope = scopes.CreateScope();
+                var scanner = scope.ServiceProvider.GetRequiredService<ScanService>();
+                var result = await scanner.ScanAsync(driveIndex, upc, ct: ct);
+
+                SetState(slot, ct, s =>
+                {
+                    s.Scan = result;
+                    s.State = DriveDiscState.Scanned;
+                    s.MatchLabel = result.Identified
+                        ? result.Year is { } y ? $"{result.MediaTitle} ({y})" : result.MediaTitle
+                        : s.MatchLabel;
+                });
+                logger.LogInformation(
+                    "Auto-scanned disc in drive {Drive}: {Disc} ({Status})",
+                    driveIndex, result.MediaTitle ?? result.DiscName,
+                    result.Identified ? "identified" : "not in TheDiscDB");
+            }
+            finally
+            {
+                _scanGate.Release();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Disc ejected / drive re-polled / shutdown — the poll loop owns the slot's next state.
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Auto-scan failed for drive {Drive}", driveIndex);
+            SetState(slot, ct, s =>
+            {
+                s.State = DriveDiscState.ScanFailed;
+                s.Error = ErrorHintProvider.GetHint(ex) ?? ex.Message;
+            });
+        }
+    }
+
+    // Apply a mutation to the slot unless this pipeline run has been superseded, then notify.
+    private void SetState(Slot slot, CancellationToken ct, Action<Slot> mutate)
+    {
+        lock (_lock)
+        {
+            if (ct.IsCancellationRequested) return;
+            mutate(slot);
+        }
+        Notify();
+    }
+}
