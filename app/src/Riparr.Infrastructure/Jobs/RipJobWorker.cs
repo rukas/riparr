@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
+using Riparr.Core.Metadata;
 using Riparr.Core.Models;
 using Riparr.Core.Releases;
 using Riparr.Infrastructure.Io;
@@ -215,9 +216,19 @@ public sealed class RipJobWorker(
 
         try
         {
-            using var client = httpClientFactory.CreateClient();
-            client.Timeout = TimeSpan.FromSeconds(30);
-            var bytes = await client.GetByteArrayAsync(job.CoverUrl, ct);
+            // A user-uploaded cover rides inline as a data: URI (no http fetch); http(s) covers
+            // (Amazon/DiscDB) are downloaded.
+            byte[] bytes;
+            if (DataUri.TryDecodeBase64(job.CoverUrl, out var inline))
+            {
+                bytes = inline;
+            }
+            else
+            {
+                using var client = httpClientFactory.CreateClient();
+                client.Timeout = TimeSpan.FromSeconds(30);
+                bytes = await client.GetByteArrayAsync(job.CoverUrl, ct);
+            }
             await File.WriteAllBytesAsync(path, bytes, ct);
         }
         catch (Exception ex)

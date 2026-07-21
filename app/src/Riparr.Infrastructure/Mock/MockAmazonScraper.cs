@@ -11,4 +11,7 @@ public sealed class MockAmazonScraper : IAmazonScraper
 {
     public Task<AmazonMetadata?> LookupByUpcAsync(string upc, CancellationToken ct = default) =>
         Task.FromResult<AmazonMetadata?>(null);
+
+    public Task<AmazonMetadata?> LookupByAsinAsync(string asin, CancellationToken ct = default) =>
+        Task.FromResult<AmazonMetadata?>(null);
 }

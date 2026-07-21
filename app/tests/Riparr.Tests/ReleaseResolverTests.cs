@@ -148,6 +148,8 @@ public class ReleaseResolverTests
         public AmazonMetadata? Meta { get; init; }
         public Task<AmazonMetadata?> LookupByUpcAsync(string upc, CancellationToken ct = default) =>
             Task.FromResult(Meta);
+        public Task<AmazonMetadata?> LookupByAsinAsync(string asin, CancellationToken ct = default) =>
+            Task.FromResult(Meta);
     }
 
     private sealed class FakeDrives : IDriveService
