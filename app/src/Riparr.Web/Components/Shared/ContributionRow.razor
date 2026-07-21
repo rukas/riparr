@@ -690,22 +690,34 @@
 
     public void Dispose() => Promoter.Changed -= OnPromoterChanged;
 
-    // Remove the release from Riparr after a confirmation that spells out what happens: it only clears the
-    // entry from the Rips list — the ripped files on disk are never touched (that's "Remove disc").
+    // Remove the release from Riparr after a confirmation that spells out what happens. Before promoting,
+    // the ripped files are only in staging (_identify) with nothing else pointing at them, so discarding
+    // the release deletes them too rather than orphaning them. Once promoted, the files live in the library
+    // and are kept — only the Rips-list entry goes.
     private async Task ConfirmDeleteAsync(Release release)
     {
-        var filesNote = release.PromotedAt is not null
-            ? "Your library files are kept."
-            : "The ripped files in staging are left on disk.";
-        var prompt = $"Remove \"{release.DisplayName}\" from Riparr?\n\n"
-            + $"This only clears it from your Rips list — it does not delete any ripped files. {filesNote}";
+        var promoted = release.PromotedAt is not null;
+        var prompt = promoted
+            ? $"Remove \"{release.DisplayName}\" from Riparr?\n\n"
+                + "This only clears it from your Rips list — your library files are kept."
+            : $"Delete \"{release.DisplayName}\"?\n\n"
+                + "This removes it from Riparr and deletes its ripped files from the staging folder. This can't be undone.";
         if (!await JS.InvokeAsync<bool>("confirm", prompt))
             return;
 
         _error = null;
         try
         {
-            await ReleaseStore.DeleteAsync(release.Id);
+            if (promoted)
+            {
+                await ReleaseStore.DeleteAsync(release.Id);
+            }
+            else
+            {
+                var result = await Promoter.DeleteReleaseAsync(release.Id);
+                if (!result.Success)
+                    _error = $"Delete failed: {string.Join(" ", result.Errors)}";
+            }
             await NotifyChangedAsync();
         }
         catch (Exception ex) { _error = $"Delete failed: {ex.Message}"; }
