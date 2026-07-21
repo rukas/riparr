@@ -14,6 +14,7 @@
 @inject IRipJobQueue Queue
 @inject IReleaseStore ReleaseStore
 @inject SessionState Session
+@inject IJSRuntime JS
 
 <PageTitle>Riparr — Rips</PageTitle>
 
@@ -166,52 +167,21 @@ else
                             <StatusBadges Release="r" />
                         </Badges>
                         <Actions>
-                            @if (_confirmDelete == r.Id)
+                            @if (r.Status == ReleaseStatus.Partial && !r.RipComplete)
                             {
-                                <span class="text-danger small">Remove?</span>
-                                <button class="btn btn-danger btn-sm" @onclick="() => DeleteAsync(r.Id)">Yes</button>
-                                <button class="btn btn-outline-secondary btn-sm" @onclick="CancelDelete">No</button>
-                            }
-                            else
-                            {
-                                <button class="btn btn-outline-secondary btn-sm" @onclick="() => Toggle(r.Id)">
-                                    @(_expanded == r.Id ? "Hide" : "Details")
+                                <button class="btn btn-outline-primary btn-sm" @onclick="() => MarkCompleteAsync(r.Id)"
+                                        title="You've ripped the discs you want from this catalogued set — mark it done so it stops showing as still ripping and reads as a finished library item.">
+                                    Mark complete
                                 </button>
-                                <button class="btn btn-icon-danger btn-sm" @onclick="() => _confirmDelete = r.Id"
-                                        title="Remove" aria-label="Remove release">✕</button>
                             }
+                            <button class="btn btn-outline-secondary btn-sm" @onclick="() => Toggle(r.Id)">
+                                @(_expanded == r.Id ? "Hide" : "Details")
+                            </button>
+                            <button class="btn btn-icon-danger btn-sm" @onclick="() => ConfirmDeleteAsync(r)"
+                                    title="Remove" aria-label="Remove release">✕</button>
                         </Actions>
                         <Details>
-                            @foreach (var disc in r.Discs.OrderBy(d => d.DiscNumber))
-                            {
-                                <div class="small text-muted mt-1">
-                                    <strong>Disc @disc.DiscNumber — @disc.DiscName</strong>
-                                    <span class="badge bg-@DiscColor(disc.RipState) ms-1">@disc.RipState</span>
-                                    @if (!string.IsNullOrEmpty(disc.OutputDirectory)) { <code class="ms-1">@disc.OutputDirectory</code> }
-                                    <ul class="mb-0">
-                                        @foreach (var t in disc.Titles.Where(t => t.Included).OrderBy(t => t.Index))
-                                        {
-                                            <li>
-                                                @(t.OutputFileName ?? t.DiscDbName ?? $"Title {t.Index:00}").mkv
-                                                @if (t.RipStatus == RipJobStatus.Completed)
-                                                {
-                                                    <MediaLinks ReleaseId="r.Id" DiscNumber="disc.DiscNumber" TitleIndex="t.Index" OutputPath="@t.OutputPath" />
-                                                }
-                                                @if (!string.IsNullOrEmpty(t.Duration) || !string.IsNullOrEmpty(t.DisplaySize))
-                                                {
-                                                    <span class="text-muted">— @t.Duration@(string.IsNullOrEmpty(t.DisplaySize) ? "" : $", {t.DisplaySize}")</span>
-                                                }
-                                                <span class="badge bg-@StatusColor(t.RipStatus)">@t.RipStatus</span>
-                                                @if (!string.IsNullOrEmpty(t.Error)) { <span class="text-danger">— @t.Error</span> }
-                                                @if (!string.IsNullOrEmpty(t.TrackSummary))
-                                                {
-                                                    <div class="text-muted" style="font-size: .8em;">@t.TrackSummary</div>
-                                                }
-                                            </li>
-                                        }
-                                    </ul>
-                                </div>
-                            }
+                            <ReleaseDetails Release="r" />
                         </Details>
                     </MediaRow>
                 }
@@ -224,9 +194,9 @@ else
     private static readonly TimeSpan RecentWindow = TimeSpan.FromMinutes(15);
 
     private System.Threading.Timer? _timer;
+    private bool _disposed;
     private IReadOnlyList<Release>? _releases;
     private Guid? _expanded;
-    private Guid? _confirmDelete;
     private int _activeCount;
 
     protected override async Task OnInitializedAsync()
@@ -241,12 +211,26 @@ else
 
     private async Task Tick()
     {
-        // Whenever any rip finishes (not just the last of several parallel ones), the worker just
-        // wrote results back to a Release — reload so the resting sections pick up the change.
-        var now = ActiveCount();
-        if (now < _activeCount) await ReloadAsync();
-        _activeCount = now;
-        StateHasChanged();
+        // The timer keeps firing on a background thread through navigation and teardown, so a tick
+        // can land after this component is disposed. Bail before touching the renderer — the flag is
+        // set in Dispose, and both run on the Dispatcher, so this check can't race the disposal.
+        if (_disposed) return;
+        try
+        {
+            // Whenever any rip finishes (not just the last of several parallel ones), the worker just
+            // wrote results back to a Release — reload so the resting sections pick up the change.
+            var now = ActiveCount();
+            if (now < _activeCount) await ReloadAsync();
+            _activeCount = now;
+            StateHasChanged();
+        }
+        catch
+        {
+            // A background tick must never fault the circuit. An exception dispatched via the timer
+            // (a store read hiccuping, a render after disposal) would otherwise terminate the SignalR
+            // circuit, which silently breaks navigation until a full page reload. Skip this tick; the
+            // next one recovers — same stance as NavMenu's cosmetic badge refresh.
+        }
     }
 
     private int ActiveCount() =>
@@ -265,8 +249,9 @@ else
         [.. JobStore.GetAll().Where(j => j.Status == RipJobStatus.Running).Select(j => j.DriveIndex)];
 
     // A candidate is "completed" once there's nothing left to do with it in the Contributions section:
-    // its ripped files were promoted, or every disc has been submitted to TheDiscDB.
-    private static bool IsCompleted(Release r) => r.PromotedAt is not null || r.AllSubmitted;
+    // its ripped files were promoted, every disc has been submitted to TheDiscDB, or the user opted out of
+    // contributing it entirely.
+    private static bool IsCompleted(Release r) => r.PromotedAt is not null || r.AllSubmitted || r.ContributionSkipped;
 
     private void Cancel(RipJob job) => job.Cancellation.Cancel();
 
@@ -393,15 +378,28 @@ else
 
     private void Toggle(Guid id) => _expanded = _expanded == id ? null : id;
 
-    private async Task DeleteAsync(Guid id)
+    // Remove a release after a confirmation that explains what happens: it only clears the entry from the
+    // Rips list — the files already in the library are kept (identified rips are ripped straight there).
+    private async Task ConfirmDeleteAsync(Release r)
     {
-        await ReleaseStore.DeleteAsync(id);
+        var prompt = $"Remove \"{r.DisplayName}\" from Riparr?\n\n"
+            + "This only clears it from your Rips list — your library files are kept.";
+        if (!await JS.InvokeAsync<bool>("confirm", prompt))
+            return;
+
+        await ReleaseStore.DeleteAsync(r.Id);
         await ReloadAsync();
-        _confirmDelete = null;
-        if (_expanded == id) _expanded = null;
+        if (_expanded == r.Id) _expanded = null;
     }
 
-    private void CancelDelete() => _confirmDelete = null;
+    // "Mark complete": the user deliberately ripped only some discs of a catalogued multi-disc set (e.g. the
+    // 4K disc, skipping the Blu-ray). Record that so RecomputeStatus counts only the present discs — the
+    // release settles as Ripped ("Library") instead of sitting at a stuck "Ripping…".
+    private async Task MarkCompleteAsync(Guid id)
+    {
+        await ReleaseStore.UpdateAsync(id, fresh => fresh.RipComplete = true); // UpdateAsync recomputes status
+        await ReloadAsync();
+    }
 
     // A run of in-flight jobs rendered together: a standalone disc, or all discs of a multi-disc release.
     private sealed record ReleaseGroup(string? Title, int DiscCount, bool Grouped, List<RipJob> Items);
@@ -463,17 +461,9 @@ else
         _ => "secondary",
     };
 
-    private static string DiscColor(RipDiscState s) => s switch
-    {
-        RipDiscState.Ripped => "success",
-        RipDiscState.Ripping => "info",
-        RipDiscState.Failed => "danger",
-        RipDiscState.Partial => "warning",
-        _ => "secondary",
-    };
-
     public void Dispose()
     {
+        _disposed = true;
         Session.Changed -= OnSessionChanged;
         _timer?.Dispose();
     }

@@ -227,8 +227,65 @@ public class SqliteReleaseStoreTests : IDisposable
         Assert.Equal(@"C:\out\Test Movie (2020)", disc.OutputDirectory);
         Assert.All(disc.Titles, t => Assert.Equal(RipJobStatus.Completed, t.RipStatus));
         Assert.EndsWith("Trailer-trailer.mkv", disc.Titles[1].OutputPath);
-        // One disc of a 2-disc catalog ripped → release still in progress, not fully Ripped.
+        // One disc of a 2-disc catalog ripped, nothing in flight → partial, not a stuck "Ripping".
+        Assert.Equal(ReleaseStatus.Partial, release.Status);
+    }
+
+    [Fact]
+    public void RecomputeStatusRippingOnlyWhileADiscIsActivelyRipping()
+    {
+        var release = SampleRelease(); // CatalogDiscCount = 2, one disc present
+        release.Discs[0].RipState = RipDiscState.Ripping;
+        release.RecomputeStatus();
         Assert.Equal(ReleaseStatus.Ripping, release.Status);
+
+        // Once that disc finishes and nothing else is in flight, a still-incomplete set reads Partial —
+        // not a stuck "Ripping…".
+        release.Discs[0].RipState = RipDiscState.Ripped;
+        release.RecomputeStatus();
+        Assert.Equal(ReleaseStatus.Partial, release.Status);
+    }
+
+    [Fact]
+    public void MarkingRipCompleteCountsOnlyPresentDiscsAndSettlesRipped()
+    {
+        var release = SampleRelease(); // CatalogDiscCount = 2, one disc present
+        release.Discs[0].RipState = RipDiscState.Ripped;
+        release.RecomputeStatus();
+        Assert.Equal(ReleaseStatus.Partial, release.Status); // 1 of 2 catalogued discs
+
+        release.RipComplete = true;
+        release.RecomputeStatus();
+        Assert.Equal(ReleaseStatus.Ripped, release.Status); // the skipped disc no longer counts
+    }
+
+    [Fact]
+    public void MarkingRipCompleteStaysPartialWhenAPresentDiscFailed()
+    {
+        var release = SampleRelease();
+        release.Discs[0].RipState = RipDiscState.Failed;
+        release.RipComplete = true;
+        release.RecomputeStatus();
+
+        // Marking complete doesn't paper over a disc that actually failed to rip.
+        Assert.Equal(ReleaseStatus.Partial, release.Status);
+    }
+
+    [Fact]
+    public async Task RipCompleteRoundTripsAndHealsStoredStatusOnRead()
+    {
+        var store = NewStore();
+        var release = SampleRelease(contentHash: "H1");
+        release.Discs[0].RipState = RipDiscState.Ripped;
+        release.RipComplete = true;
+        release.Status = ReleaseStatus.Ripping; // deliberately stale, as an older DB would have stored
+        await store.UpsertAsync(release);
+
+        var loaded = await store.GetAsync(release.Id);
+        Assert.NotNull(loaded);
+        Assert.True(loaded!.RipComplete);
+        // Read recomputes: the stale "Ripping" heals to "Ripped" now that the present disc counts as all.
+        Assert.Equal(ReleaseStatus.Ripped, loaded.Status);
     }
 
     [Fact]
@@ -307,6 +364,19 @@ public class SqliteReleaseStoreTests : IDisposable
 
         Assert.Equal(ReleaseStatus.Ripped, release.Status);
         Assert.Equal(1, release.RippedDiscCount);
+    }
+
+    [Fact]
+    public async Task ContributionSkippedRoundTrips()
+    {
+        var store = NewStore();
+        var release = SampleRelease(contentHash: "H1");
+        Assert.False(release.ContributionSkipped); // default
+
+        release.ContributionSkipped = true;
+        await store.UpsertAsync(release);
+
+        Assert.True((await store.GetAsync(release.Id))!.ContributionSkipped);
     }
 
     [Fact]

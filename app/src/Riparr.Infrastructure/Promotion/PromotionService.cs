@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Riparr.Core.Abstractions;
@@ -18,8 +20,8 @@ public sealed record PromotionResult(
     IReadOnlyList<string> SkippedMissing,
     IReadOnlyList<string> Errors);
 
-/// <summary>Progress tick for a promote run: the file currently being moved and its position in the plan
-/// (<see cref="Current"/> of <see cref="Total"/>).</summary>
+/// <summary>Progress tick for a promote run: the destination (library-layout) file name currently being
+/// written and its position in the plan (<see cref="Current"/> of <see cref="Total"/>).</summary>
 public sealed record PromotionProgress(int Current, int Total, string FileName);
 
 /// <summary>Outcome of removing a single disc from a release. <see cref="ReleaseDeleted"/> is true when the
@@ -42,8 +44,59 @@ public sealed class PromotionService(
     IOptionsMonitor<RiparrOptions> options,
     ILogger<PromotionService> logger)
 {
+    // Releases with a promote currently in flight. The moves run on a detached Task.Run that outlives the
+    // UI component that started them, and that component is disposed + recreated whenever its release moves
+    // between the Rips page's sections (a background DiscDB re-check flipping it to "submitted") or the user
+    // navigates away and back — each time re-enabling the Promote button. Without this guard a second click
+    // starts a concurrent run over the same source files: the two loops race File.Move, so NonColliding
+    // writes " (2)" duplicates and one side throws "used by another process". Single-flight per release
+    // closes that race (the PromotedAt check below only catches an already-finished promote, not a live one).
+    private readonly ConcurrentDictionary<Guid, byte> _inFlight = new();
+
+    // Latest progress tick per in-flight release, so a UI that didn't start the promote (a row re-created
+    // after the user navigated away and back) can still show it copying. Cleared when the run ends.
+    private readonly ConcurrentDictionary<Guid, PromotionProgress> _progress = new();
+
+    /// <summary>Raised whenever a promote starts, ticks, or ends. The singleton service outlives the UI
+    /// component that started the run, so subscribers reflect an in-flight promote across navigation.</summary>
+    public event Action? Changed;
+
+    /// <summary>True while a promote for this release is running (started on any circuit).</summary>
+    public bool IsPromoting(Guid releaseId) => _inFlight.ContainsKey(releaseId);
+
+    /// <summary>The latest progress tick for an in-flight promote, or null when none is running.</summary>
+    public PromotionProgress? ProgressFor(Guid releaseId) =>
+        _progress.TryGetValue(releaseId, out var p) ? p : null;
+
     public async Task<PromotionResult> PromoteAsync(
         Guid releaseId, IProgress<PromotionProgress>? progress = null, CancellationToken ct = default)
+    {
+        if (!_inFlight.TryAdd(releaseId, 0))
+            return Fail("", "A promotion for this release is already in progress.");
+        Changed?.Invoke();
+
+        // Record each tick on the service (for any observing circuit) and forward it to the caller's sink.
+        // Runs inline on the move worker thread; ExecuteMoves guards the call so a throwing sink can't abort.
+        var tracking = new ForwardingProgress(p =>
+        {
+            _progress[releaseId] = p;
+            Changed?.Invoke();
+            progress?.Report(p);
+        });
+        try
+        {
+            return await PromoteCoreAsync(releaseId, tracking, ct);
+        }
+        finally
+        {
+            _inFlight.TryRemove(releaseId, out _);
+            _progress.TryRemove(releaseId, out _);
+            Changed?.Invoke();
+        }
+    }
+
+    private async Task<PromotionResult> PromoteCoreAsync(
+        Guid releaseId, IProgress<PromotionProgress>? progress, CancellationToken ct)
     {
         // Plan from the freshest stored copy — never a UI-passed one (same re-apply-your-own-intent
         // discipline as every other Release writer).
@@ -152,6 +205,28 @@ public sealed class PromotionService(
         return new DiscRemovalResult(errors.Count == 0, deleted, wasLastDisc, errors);
     }
 
+    /// <summary>
+    /// Delete a whole release and the ripped files it still has in the identify staging area — for
+    /// discarding a rip the user doesn't want to keep, contribute, or promote, so nothing is left orphaned
+    /// under <c>_identify</c>. Files that already live in the media library (outside the identify root) are
+    /// never touched. File deletes are best-effort and reported; the release record is removed regardless.
+    /// </summary>
+    public async Task<DiscRemovalResult> DeleteReleaseAsync(Guid releaseId, CancellationToken ct = default)
+    {
+        var release = await releases.GetAsync(releaseId, ct);
+        if (release is null)
+            return new DiscRemovalResult(false, 0, false, ["Release not found."]);
+
+        var identifyRoot = Path.GetFullPath(options.CurrentValue.Output.IdentifyPath);
+        var (deleted, errors) = await Task.Run(() => DeleteStagedFiles(release, identifyRoot), ct);
+        await releases.DeleteAsync(releaseId, ct);
+
+        logger.LogInformation(
+            "Deleted release {ReleaseId}: removed {Deleted} staged file(s), {Errors} error(s)",
+            releaseId, deleted, errors.Count);
+        return new DiscRemovalResult(errors.Count == 0, deleted, true, errors);
+    }
+
     // Delete a disc's ripped files (each included/ripped title's OutputPath), then tidy the directories
     // they lived in: an orphaned front.jpg (the only survivor) and the folder itself when it's now empty.
     // Empty-only guards mean a shared library folder that still holds other discs' files is left intact.
@@ -203,6 +278,78 @@ public sealed class PromotionService(
         return (deleted, errors);
     }
 
+    // Delete every ripped file of a release that still sits in the identify staging area, then tidy the
+    // folders they lived in (an orphaned front.jpg, then now-empty dirs, deepest first). The identify-root
+    // guard means a title already promoted into the library is left untouched, and the identify root itself
+    // is never removed.
+    private (int Deleted, List<string> Errors) DeleteStagedFiles(Release release, string identifyRoot)
+    {
+        var deleted = 0;
+        var errors = new List<string>();
+        var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void TrackDir(string? dir)
+        {
+            if (string.IsNullOrWhiteSpace(dir)) return;
+            var full = Path.GetFullPath(dir);
+            // Staging subfolders only — never the identify root itself.
+            if (PromotionPlanner.IsStaged(full, identifyRoot)
+                && !full.Equals(identifyRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                dirs.Add(full);
+            }
+        }
+
+        foreach (var disc in release.Discs)
+        {
+            TrackDir(disc.OutputDirectory);
+
+            var files = disc.Titles
+                .Select(t => t.OutputPath)
+                .Where(p => !string.IsNullOrWhiteSpace(p) && PromotionPlanner.IsStaged(p!, identifyRoot))
+                .Select(p => p!)
+                .Distinct(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var file in files)
+            {
+                try
+                {
+                    if (!File.Exists(file)) continue;
+                    TrackDir(Path.GetDirectoryName(file));
+                    File.Delete(file);
+                    deleted++;
+                }
+                catch (Exception ex)
+                {
+                    errors.Add($"{Path.GetFileName(file)}: {ex.Message}");
+                    logger.LogError(ex, "Delete-release: failed to delete {File}", file);
+                }
+            }
+        }
+
+        // A multi-disc set's shared folder empties out once its per-disc folders go — include the parents.
+        foreach (var dir in dirs.ToList())
+            TrackDir(Path.GetDirectoryName(dir));
+
+        // Deepest-first so child folders are gone before a parent is checked for emptiness.
+        foreach (var dir in dirs.OrderByDescending(d => d.Length))
+        {
+            TryDelete(() =>
+            {
+                if (!Directory.Exists(dir)) return;
+                var remaining = Directory.EnumerateFileSystemEntries(dir).ToList();
+                if (remaining is [var only] && string.Equals(Path.GetFileName(only), "front.jpg", StringComparison.OrdinalIgnoreCase))
+                {
+                    File.Delete(only);
+                    remaining = [];
+                }
+                if (remaining.Count == 0) Directory.Delete(dir);
+            }, dir);
+        }
+
+        return (deleted, errors);
+    }
+
     private (List<(int DiscNumber, int TitleIndex, string NewPath)> Moved, List<string> SkippedMissing, List<string> Errors)
         ExecuteMoves(PromotionPlan plan, IProgress<PromotionProgress>? progress)
     {
@@ -215,9 +362,32 @@ public sealed class PromotionService(
         foreach (var move in plan.Moves)
         {
             current++;
-            progress?.Report(new PromotionProgress(current, total, Path.GetFileName(move.SourcePath)));
+            // A progress sink bound to the Blazor circuit's sync context can throw on this worker thread
+            // once that circuit is torn down (the user navigated away mid-promote). Never let a cosmetic
+            // progress tick abort the move loop — a half-finished promote leaves files split across staging
+            // and the library. The moves themselves run to completion regardless of who's watching.
+            // Report the library-layout destination name (what the file becomes), not the staging source.
+            try { progress?.Report(new PromotionProgress(current, total, Path.GetFileName(move.DestinationPath))); }
+            catch { /* progress is advisory only */ }
+
             // Re-check at execution time — the plan's probe result may be stale.
-            if (!File.Exists(move.SourcePath))
+            var sourceExists = File.Exists(move.SourcePath);
+            var destExists = File.Exists(move.DestinationPath);
+
+            // Resume an interrupted promote without re-copying. If a prior run (killed before it could
+            // persist the new paths) already put this title at its destination, adopt it rather than making
+            // a " (2)" duplicate. Two cases: the source is already gone (a same-volume move completed), or
+            // the source is still around beside an identical destination (a cross-volume copy finished but
+            // its source delete / store update never ran).
+            if (destExists && (!sourceExists || SameExistingFile(move.SourcePath, move.DestinationPath)))
+            {
+                if (sourceExists)
+                    TryDelete(() => File.Delete(move.SourcePath), move.SourcePath);
+                moved.Add((move.DiscNumber, move.TitleIndex, move.DestinationPath));
+                continue;
+            }
+
+            if (!sourceExists)
             {
                 skippedMissing.Add(move.SourcePath);
                 continue;
@@ -225,7 +395,7 @@ public sealed class PromotionService(
             try
             {
                 // NonColliding + CreateDirectory make merging into an existing library folder from a
-                // previous rip of the same release just work.
+                // genuinely different previous rip just work (an identical one was adopted above).
                 var target = OutputPathBuilder.NonColliding(move.DestinationPath);
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 File.Move(move.SourcePath, target);
@@ -239,6 +409,36 @@ public sealed class PromotionService(
         }
 
         return (moved, skippedMissing, errors);
+    }
+
+    // Whether two existing files hold the same bytes: cheap length check first, then a full content hash
+    // (only reached when a destination file already exists — the uncommon merge / resume path). Any I/O
+    // error answers "not the same" so a copy is attempted rather than a source wrongly deleted.
+    private static bool SameExistingFile(string a, string b)
+    {
+        try
+        {
+            var infoA = new FileInfo(a);
+            var infoB = new FileInfo(b);
+            if (!infoA.Exists || !infoB.Exists || infoA.Length != infoB.Length)
+                return false;
+
+            using var streamA = File.OpenRead(a);
+            using var streamB = File.OpenRead(b);
+            return SHA256.HashData(streamA).AsSpan().SequenceEqual(SHA256.HashData(streamB));
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    // A synchronous IProgress whose Report runs inline on the caller (the move worker thread), unlike
+    // Progress&lt;T&gt; which posts to a captured sync context — so the service's own tracking never touches
+    // a Blazor circuit thread.
+    private sealed class ForwardingProgress(Action<PromotionProgress> report) : IProgress<PromotionProgress>
+    {
+        public void Report(PromotionProgress value) => report(value);
     }
 
     // Only after a fully successful promote: delete the excluded titles' staged files, carry the cover

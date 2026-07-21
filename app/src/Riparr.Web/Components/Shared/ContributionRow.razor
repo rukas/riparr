@@ -2,6 +2,7 @@
    promote / submit editor in its Details slot. Extracted from the old Contributions page so the
    merged Rips page can drop it into its "Contributions" section. Calls OnChanged after any store
    mutation so the host reloads its release list. *@
+@implements IDisposable
 @using System.IO
 @using Microsoft.Extensions.Options
 @using Riparr.Core.Abstractions
@@ -25,6 +26,13 @@
 <div class="mb-2" @key="Release.Id">
     @{
         var release = Release;
+        // No editing once it's catalogued in TheDiscDB or the user's own contribution has been imported —
+        // its metadata is canonical then. A non-editable row can't be expanded either.
+        var canEdit = !(release.Identified || release.AllImported);
+        // Add disc only while the release is still being assembled: editable, and not yet finalized into
+        // the library (promoting is a one-shot, so a disc added afterwards couldn't be promoted anyway).
+        var canAddDisc = canEdit && release.PromotedAt is null;
+        // Expandable either way: editable rows open the full editor, finalized rows a read-only breakdown.
         var isOpen = _open;
     }
     <MediaRow Title="@release.DisplayName" CoverUrl="@release.CoverUrl" DetailsOpen="isOpen">
@@ -32,20 +40,64 @@
             <span>@release.Discs.Count disc@(release.Discs.Count == 1 ? "" : "s") · @release.IncludedTitleCount titles</span>
         </Info>
         <Badges>
-            <StatusBadges Release="release" />
+            <StatusBadges Release="release" Promoting="Promoting" />
         </Badges>
         <Actions>
-            <button class="btn btn-sm btn-outline-secondary" @onclick="ToggleOpen">
-                @(isOpen ? "Collapse" : "Edit")
-            </button>
-            <button class="btn btn-sm btn-outline-primary" @onclick="() => AddDisc(release)"
-                    title="Insert the next disc, then scan it and add it to this release">
-                + Add disc
-            </button>
-            <button class="btn btn-sm btn-icon-danger" @onclick="() => DeleteReleaseAsync(release.Id)">Delete</button>
+            @* Editable rows get "Edit" (the full editor); finalized rows (in TheDiscDB / imported) get a
+               read-only "Details" view instead. Add disc is dropped once canonical or already promoted. *@
+            @if (canEdit)
+            {
+                <button class="btn btn-sm btn-outline-secondary" @onclick="ToggleOpen">
+                    @(isOpen ? "Collapse" : "Edit")
+                </button>
+            }
+            else
+            {
+                <button class="btn btn-sm btn-outline-secondary" @onclick="ToggleOpen">
+                    @(isOpen ? "Hide" : "Details")
+                </button>
+            }
+            @if (canAddDisc)
+            {
+                <button class="btn btn-sm btn-outline-primary" @onclick="() => AddDisc(release)"
+                        title="Insert the next disc, then scan it and add it to this release">
+                    + Add disc
+                </button>
+            }
+            @if (release.ContributionSkipped)
+            {
+                <button class="btn btn-sm btn-outline-secondary" @onclick="() => SetContributionSkippedAsync(release, false)"
+                        title="Reopen this for contributing to TheDiscDB — brings back the submit options.">
+                    Contribute after all
+                </button>
+            }
+            else if (!AnySubmitted(release))
+            {
+                <button class="btn btn-sm btn-outline-secondary" @onclick="() => SetContributionSkippedAsync(release, true)"
+                        title="You only wanted this in your library — mark it as not being contributed to TheDiscDB. It moves to the Library section and hides the submit options. Reversible.">
+                    Don't contribute
+                </button>
+            }
+            @* Delete (text) before promoting, ✕ (icon) after — both confirm and explain first. *@
+            @if (release.PromotedAt is null)
+            {
+                <button class="btn btn-sm btn-icon-danger" @onclick="() => ConfirmDeleteAsync(release)">Delete</button>
+            }
+            else
+            {
+                <button class="btn btn-sm btn-icon-danger" @onclick="() => ConfirmDeleteAsync(release)"
+                        title="Remove" aria-label="Remove release">✕</button>
+            }
         </Actions>
         <Details>
-            @{ var isSeries = release.IsSeries; }
+            @if (!canEdit)
+            {
+                @* Finalized (in TheDiscDB / imported): a read-only breakdown, matching the catalogued rows. *@
+                <ReleaseDetails Release="release" />
+            }
+            else
+            {
+                var isSeries = release.IsSeries;
             <div class="row g-2 mb-3" style="max-width: 48rem;">
                 <div class="col-6">
                     <label class="form-label form-label-sm text-muted mb-1">Title</label>
@@ -373,7 +425,8 @@
                                     </td>
                                 }
                                 <td class="text-center">
-                                    <input class="form-check-input" type="checkbox" @bind="title.Included"
+                                    <input class="form-check-input" type="checkbox" checked="@title.Included"
+                                           @onchange="e => SetIncluded(title, (bool)(e.Value ?? false))"
                                            title="@(title.Included ? "In the contribution — uncheck to exclude this title" : "Excluded — check to include it in the contribution")" />
                                 </td>
                                 <td class="text-center">
@@ -388,29 +441,41 @@
 
                 <div class="d-flex gap-2 mb-2">
                     <button class="btn btn-sm btn-primary" @onclick="() => SaveReleaseAsync(release)">Save</button>
-                    @if (disc.ContributeSubmitted)
+                    @* Submit affordances are hidden when the user opted out of contributing (Save + promote
+                       stay available). *@
+                    @if (!release.ContributionSkipped)
                     {
-                        <span class="text-success small align-self-center">
-                            @(disc.ContributionImported ? "Imported into TheDiscDB ✓" : "Submitted to TheDiscDB ✓")
-                        </span>
-                    }
-                    else if (!DiscTitlesNamed(disc))
-                    {
-                        <span class="text-muted small align-self-center">Name all titles to enable submit.</span>
-                    }
-                    else if (!Session.CanSubmitAutomatically)
-                    {
-                        @* Guided per-disc hand-off (no session cookie); auto mode uses the one
-                           release-level submit button below instead. *@
-                        <button class="btn btn-sm btn-success" @onclick="() => SubmitDiscAsync(release, disc.ContentHash)">
-                            Submit disc @disc.DiscNumber to TheDiscDB
-                        </button>
+                        @if (disc.ContributeSubmitted)
+                        {
+                            <span class="text-success small align-self-center">
+                                @(disc.ContributionImported ? "Imported into TheDiscDB ✓" : "Submitted to TheDiscDB ✓")
+                            </span>
+                        }
+                        else if (!DiscTitlesNamed(disc))
+                        {
+                            <span class="text-muted small align-self-center">Name all titles to enable submit.</span>
+                        }
+                        else if (!Session.CanSubmitAutomatically)
+                        {
+                            @* Guided per-disc hand-off (no session cookie); auto mode uses the one
+                               release-level submit button below instead. *@
+                            <button class="btn btn-sm btn-success" @onclick="() => SubmitDiscAsync(release, disc.ContentHash)">
+                                Submit disc @disc.DiscNumber to TheDiscDB
+                            </button>
+                        }
                     }
                 </div>
             }
 
+            @if (release.ContributionSkipped)
+            {
+                <div class="text-muted small mb-2">
+                    Not being contributed to TheDiscDB — use <strong>Contribute after all</strong> above to reopen it.
+                </div>
+            }
+
             @* Auto mode: one button submits the whole release (one contribution, all discs). *@
-            @if (Session.CanSubmitAutomatically && ReleaseReadyDiscs(release) is { Count: > 0 } readyDiscs)
+            @if (!release.ContributionSkipped && Session.CanSubmitAutomatically && ReleaseReadyDiscs(release) is { Count: > 0 } readyDiscs)
             {
                 var unsubmitted = readyDiscs.Count(d => !d.ContributeSubmitted);
                 <div class="d-flex gap-2 align-items-center mb-2">
@@ -443,21 +508,21 @@
                 @* Promote is independent of TheDiscDB submission: once the ripped titles are named,
                    the staged files can move into the library whether or not the user contributes. *@
                 var plan = BuildPlan(release);
-                var busy = _promoting;
+                var busy = Promoting;
                 <hr class="mt-3 mb-2" />
                 <div class="d-flex gap-2 align-items-center flex-wrap">
                     <button class="btn btn-sm btn-primary" disabled="@(!plan.CanPromote || busy)"
                             title="@(plan.CanPromote ? "Move the ripped files out of staging into the media library" : string.Join(" ", plan.Problems))"
                             @onclick="() => PromoteAsync(release)">
-                        @if (_promoting)
+                        @if (busy)
                         {
                             <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
                         }
                         Promote to library
                     </button>
-                    @if (_promoting && _promoteStatus is not null)
+                    @if (busy)
                     {
-                        <span class="text-muted small">@_promoteStatus</span>
+                        <span class="text-muted small">@PromoteStatus</span>
                     }
                     else
                     {
@@ -470,6 +535,7 @@
                 {
                     <div class="form-text mb-0">@string.Join(" ", plan.Problems)</div>
                 }
+            }
             }
             @if (_promoteMessage is not null)
             {
@@ -491,12 +557,19 @@
     [Parameter] public EventCallback OnChanged { get; set; }
 
     private bool _open;
-    private bool _promoting;
     private string? _promoteMessage;
-    private string? _promoteStatus;
     private string? _error;
 
     private void ToggleOpen() => _open = !_open;
+
+    // Contribute drives Library: nothing goes into the library that isn't being contributed, so dropping a
+    // title from the contribution drops it from the library promote too (the Library box is disabled until
+    // it's contributed again).
+    private static void SetIncluded(ReleaseTitle title, bool included)
+    {
+        title.Included = included;
+        if (!included) title.PromoteToLibrary = false;
+    }
 
     private Task NotifyChangedAsync() => OnChanged.InvokeAsync();
 
@@ -587,19 +660,12 @@
         await SaveReleaseAsync(release);
         if (_error is not null) return;
 
-        _promoting = true;
-        _promoteStatus = "Preparing…";
-        StateHasChanged();
         try
         {
-            // Surface which file is being moved (progress ticks arrive off the circuit thread).
-            var progress = new Progress<PromotionProgress>(p =>
-                InvokeAsync(() =>
-                {
-                    _promoteStatus = $"Copying {p.FileName} ({p.Current}/{p.Total})…";
-                    StateHasChanged();
-                }));
-            var result = await Promoter.PromoteAsync(release.Id, progress);
+            // The singleton service owns the run and broadcasts progress via its Changed event, so the
+            // in-flight state survives this component being disposed (navigating away, or the row moving
+            // between the Rips page's sections). A returning row reflects it through the same event.
+            var result = await Promoter.PromoteAsync(release.Id);
             if (result.Success)
             {
                 _promoteMessage = $"Moved {result.MovedCount} file(s) to {result.DestinationDirectory}."
@@ -616,24 +682,87 @@
         {
             _error = $"Promote failed: {ex.Message}";
         }
-        finally
-        {
-            _promoting = false;
-            _promoteStatus = null;
-        }
         // Refreshed OutputPaths make the play links re-check and follow the moved files.
         await NotifyChangedAsync();
     }
 
-    private async Task DeleteReleaseAsync(Guid id)
+    // Whether a promote for this release is running (on this circuit or another) — the button/spinner read
+    // this rather than a local flag, so it's correct on a row re-created after the user navigated away.
+    private bool Promoting => Promoter.IsPromoting(Release.Id);
+
+    private string PromoteStatus => Promoter.ProgressFor(Release.Id) is { } p
+        ? $"Copying {p.FileName} ({p.Current}/{p.Total})…"
+        : "Preparing…";
+
+    protected override void OnInitialized()
+    {
+        Promoter.Changed += OnPromoterChanged;
+        _wasPromoting = Promoting;
+    }
+
+    // Reflect promote start/tick/finish. When a run this row was showing ends, reload the host list so the
+    // release picks up its new paths / promoted state even if the component that started it is long gone.
+    private bool _wasPromoting;
+
+    private void OnPromoterChanged() => InvokeAsync(async () =>
+    {
+        var promoting = Promoting;
+        var justFinished = _wasPromoting && !promoting;
+        _wasPromoting = promoting;
+        StateHasChanged();
+        if (justFinished) await NotifyChangedAsync();
+    });
+
+    public void Dispose() => Promoter.Changed -= OnPromoterChanged;
+
+    // Remove the release from Riparr after a confirmation that spells out what happens. Before promoting,
+    // the ripped files are only in staging (_identify) with nothing else pointing at them, so discarding
+    // the release deletes them too rather than orphaning them. Once promoted, the files live in the library
+    // and are kept — only the Rips-list entry goes.
+    private async Task ConfirmDeleteAsync(Release release)
+    {
+        var promoted = release.PromotedAt is not null;
+        var prompt = promoted
+            ? $"Remove \"{release.DisplayName}\" from Riparr?\n\n"
+                + "This only clears it from your Rips list — your library files are kept."
+            : $"Delete \"{release.DisplayName}\"?\n\n"
+                + "This removes it from Riparr and deletes its ripped files from the staging folder. This can't be undone.";
+        if (!await JS.InvokeAsync<bool>("confirm", prompt))
+            return;
+
+        _error = null;
+        try
+        {
+            if (promoted)
+            {
+                await ReleaseStore.DeleteAsync(release.Id);
+            }
+            else
+            {
+                var result = await Promoter.DeleteReleaseAsync(release.Id);
+                if (!result.Success)
+                    _error = $"Delete failed: {string.Join(" ", result.Errors)}";
+            }
+            await NotifyChangedAsync();
+        }
+        catch (Exception ex) { _error = $"Delete failed: {ex.Message}"; }
+    }
+
+    // Whether contributing has already started for a disc of this release — once it has, "Don't contribute"
+    // no longer makes sense (use Reset submission instead).
+    private static bool AnySubmitted(Release release) => release.Discs.Any(d => d.ContributeSubmitted);
+
+    // Opt in/out of contributing this release to TheDiscDB. Skipping marks it done (moves to Library, hides
+    // the submit prompts); it stays fully editable and promotable, and the choice is reversible.
+    private async Task SetContributionSkippedAsync(Release release, bool skipped)
     {
         _error = null;
         try
         {
-            await ReleaseStore.DeleteAsync(id);
+            await ReleaseStore.UpdateAsync(release.Id, fresh => fresh.ContributionSkipped = skipped);
             await NotifyChangedAsync();
         }
-        catch (Exception ex) { _error = $"Delete failed: {ex.Message}"; }
+        catch (Exception ex) { _error = $"Could not update: {ex.Message}"; }
     }
 
     // Remove one disc from a release and delete its ripped files from disk (confirm first — it's
