@@ -98,17 +98,20 @@
 <section class="mb-5" style="max-width: 48rem;">
     <h2 id="scan" class="h3 border-bottom pb-1">1. Scan a disc</h2>
     <ol>
-        <li>Insert a disc and open the <a href="">Scan</a> page.</li>
-        <li>Pick the <strong>Drive</strong> if you have more than one.</li>
-        <li>Optionally type the <strong>UPC</strong> (the barcode on the box). As you type, Riparr checks
-            TheDiscDB and tells you whether the release is already known — a UPC makes identification much
-            more reliable, but it isn't required.</li>
-        <li>Click <strong>Scan disc</strong>. MakeMKV reads the disc (this can take a minute) while Riparr
-            hashes it and looks it up.</li>
+        <li>Insert a disc — that's it. Riparr notices the tray closing within seconds, identifies the
+            disc from its content hash, and starts the MakeMKV scan automatically. With several drives,
+            each gets its own card on the <a href="">Scan</a> page and they're handled independently.</li>
+        <li>When the card shows the scan is done, click <strong>Review &amp; rip</strong>.</li>
+        <li>If the disc wasn't in TheDiscDB, you can optionally type its <strong>UPC</strong> (the barcode
+            on the box) on the card and <strong>Look up</strong>. That pulls the title, year, and cover from
+            Amazon so the disc stages with real metadata for the Contributions page, and re-checks TheDiscDB
+            by UPC — which occasionally matches a catalogued release whose disc hash isn't recorded.</li>
     </ol>
     <p class="small text-muted mb-0">
-        You can navigate away while a scan runs — it continues in the background and the Rips page shows a
-        "scanning…" banner.
+        Scans run server-side, so they keep going (and start!) with no browser open — the drive board
+        just shows whatever state each drive is in when you look. Auto-scanning can be turned off with
+        <code>Riparr__Monitor__AutoScan=false</code>; detection then still labels the card and scanning
+        becomes a per-drive button.
     </p>
 </section>
 

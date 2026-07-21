@@ -31,18 +31,18 @@ public sealed class WindowsDriveService : IDriveService
 
     private static IReadOnlyList<OpticalDrive> ListDrives()
     {
-        var found = new List<(string Letter, string Caption)>();
-        using var searcher = new ManagementObjectSearcher("SELECT Drive, Caption FROM Win32_CDROMDrive");
+        var found = new List<(string Letter, string Caption, bool MediaLoaded)>();
+        using var searcher = new ManagementObjectSearcher("SELECT Drive, Caption, MediaLoaded FROM Win32_CDROMDrive");
         foreach (var o in searcher.Get())
         {
             using var mo = (ManagementObject)o;
             if (mo["Drive"] is not string letter || string.IsNullOrEmpty(letter)) continue;
-            found.Add((letter, mo["Caption"] as string ?? ""));
+            found.Add((letter, mo["Caption"] as string ?? "", mo["MediaLoaded"] is true));
         }
 
         return found
             .OrderBy(d => d.Letter, StringComparer.OrdinalIgnoreCase)
-            .Select((d, i) => new OpticalDrive(i, d.Letter, d.Caption))
+            .Select((d, i) => new OpticalDrive(i, d.Letter, d.Caption, d.MediaLoaded))
             .ToList();
     }
 
