@@ -265,8 +265,9 @@ else
         [.. JobStore.GetAll().Where(j => j.Status == RipJobStatus.Running).Select(j => j.DriveIndex)];
 
     // A candidate is "completed" once there's nothing left to do with it in the Contributions section:
-    // its ripped files were promoted, or every disc has been submitted to TheDiscDB.
-    private static bool IsCompleted(Release r) => r.PromotedAt is not null || r.AllSubmitted;
+    // its ripped files were promoted, every disc has been submitted to TheDiscDB, or the user opted out of
+    // contributing it entirely.
+    private static bool IsCompleted(Release r) => r.PromotedAt is not null || r.AllSubmitted || r.ContributionSkipped;
 
     private void Cancel(RipJob job) => job.Cancellation.Cancel();
 
