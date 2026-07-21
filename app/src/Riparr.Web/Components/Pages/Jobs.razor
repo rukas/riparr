@@ -174,6 +174,13 @@ else
                             }
                             else
                             {
+                                @if (r.Status == ReleaseStatus.Partial && !r.RipComplete)
+                                {
+                                    <button class="btn btn-outline-primary btn-sm" @onclick="() => MarkCompleteAsync(r.Id)"
+                                            title="You've ripped the discs you want from this catalogued set — mark it done so it stops showing as still ripping and reads as a finished library item.">
+                                        Mark complete
+                                    </button>
+                                }
                                 <button class="btn btn-outline-secondary btn-sm" @onclick="() => Toggle(r.Id)">
                                     @(_expanded == r.Id ? "Hide" : "Details")
                                 </button>
@@ -417,6 +424,15 @@ else
     }
 
     private void CancelDelete() => _confirmDelete = null;
+
+    // "Mark complete": the user deliberately ripped only some discs of a catalogued multi-disc set (e.g. the
+    // 4K disc, skipping the Blu-ray). Record that so RecomputeStatus counts only the present discs — the
+    // release settles as Ripped ("Library") instead of sitting at a stuck "Ripping…".
+    private async Task MarkCompleteAsync(Guid id)
+    {
+        await ReleaseStore.UpdateAsync(id, fresh => fresh.RipComplete = true); // UpdateAsync recomputes status
+        await ReloadAsync();
+    }
 
     // A run of in-flight jobs rendered together: a standalone disc, or all discs of a multi-disc release.
     private sealed record ReleaseGroup(string? Title, int DiscCount, bool Grouped, List<RipJob> Items);
