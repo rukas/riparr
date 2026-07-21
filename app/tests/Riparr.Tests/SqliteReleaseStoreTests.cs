@@ -367,6 +367,19 @@ public class SqliteReleaseStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task ContributionSkippedRoundTrips()
+    {
+        var store = NewStore();
+        var release = SampleRelease(contentHash: "H1");
+        Assert.False(release.ContributionSkipped); // default
+
+        release.ContributionSkipped = true;
+        await store.UpsertAsync(release);
+
+        Assert.True((await store.GetAsync(release.Id))!.ContributionSkipped);
+    }
+
+    [Fact]
     public void ContributionReadinessTracksUnnamedTitles()
     {
         var release = SampleRelease();
