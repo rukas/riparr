@@ -224,6 +224,7 @@ else
     private static readonly TimeSpan RecentWindow = TimeSpan.FromMinutes(15);
 
     private System.Threading.Timer? _timer;
+    private bool _disposed;
     private IReadOnlyList<Release>? _releases;
     private Guid? _expanded;
     private Guid? _confirmDelete;
@@ -241,12 +242,26 @@ else
 
     private async Task Tick()
     {
-        // Whenever any rip finishes (not just the last of several parallel ones), the worker just
-        // wrote results back to a Release — reload so the resting sections pick up the change.
-        var now = ActiveCount();
-        if (now < _activeCount) await ReloadAsync();
-        _activeCount = now;
-        StateHasChanged();
+        // The timer keeps firing on a background thread through navigation and teardown, so a tick
+        // can land after this component is disposed. Bail before touching the renderer — the flag is
+        // set in Dispose, and both run on the Dispatcher, so this check can't race the disposal.
+        if (_disposed) return;
+        try
+        {
+            // Whenever any rip finishes (not just the last of several parallel ones), the worker just
+            // wrote results back to a Release — reload so the resting sections pick up the change.
+            var now = ActiveCount();
+            if (now < _activeCount) await ReloadAsync();
+            _activeCount = now;
+            StateHasChanged();
+        }
+        catch
+        {
+            // A background tick must never fault the circuit. An exception dispatched via the timer
+            // (a store read hiccuping, a render after disposal) would otherwise terminate the SignalR
+            // circuit, which silently breaks navigation until a full page reload. Skip this tick; the
+            // next one recovers — same stance as NavMenu's cosmetic badge refresh.
+        }
     }
 
     private int ActiveCount() =>
@@ -474,6 +489,7 @@ else
 
     public void Dispose()
     {
+        _disposed = true;
         Session.Changed -= OnSessionChanged;
         _timer?.Dispose();
     }
