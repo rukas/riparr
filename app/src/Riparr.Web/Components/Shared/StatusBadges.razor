@@ -58,6 +58,7 @@
         if (r.AllImported) return ("Contributed by you", "success", "★");
         if (r.Identified) return ("In TheDiscDB", "success", null);
         if (r.AllSubmitted) return ("Submitted", "primary", null);
+        if (r.ContributionSkipped) return ("Not contributing", "muted", null);
         if (r.AllTitlesNamed) return ("Ready to submit", "info", null);
         var n = r.UnnamedTitleCount;
         return ($"{n} title{(n == 1 ? "" : "s")} to name", "warning", null);
