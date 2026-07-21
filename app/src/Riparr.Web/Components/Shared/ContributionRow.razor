@@ -33,7 +33,7 @@
             <span>@release.Discs.Count disc@(release.Discs.Count == 1 ? "" : "s") · @release.IncludedTitleCount titles</span>
         </Info>
         <Badges>
-            <StatusBadges Release="release" />
+            <StatusBadges Release="release" Promoting="Promoting" />
         </Badges>
         <Actions>
             <button class="btn btn-sm btn-outline-secondary" @onclick="ToggleOpen">
