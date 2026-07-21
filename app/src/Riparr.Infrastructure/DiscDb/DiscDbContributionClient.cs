@@ -394,12 +394,15 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
         _ => "Blu-ray",
     };
 
-    // releaseDate is a non-null DateTime! on the server. Prefer the parsed release date, fall back to
-    // Jan 1 of the release year, then Unix epoch — so createContribution never fails on a null date.
-    private static string ReleaseDateIso(string? releaseDate, int? year)
+    // releaseDate is a non-null DateTime! on the server, but only the calendar date matters. Prefer the
+    // parsed release date, fall back to Jan 1 of the release year, then Unix epoch — so createContribution
+    // never fails on a null date. Use the wall-clock date (d.Date), NOT ToUniversalTime: a date-only value
+    // like "2020-03-24" parses at local midnight, and converting that to UTC would shift the day in +offset
+    // zones (submitting 2020-03-23).
+    internal static string ReleaseDateIso(string? releaseDate, int? year)
     {
         if (DateTimeOffset.TryParse(releaseDate, out var d))
-            return d.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ");
+            return d.Date.ToString("yyyy-MM-ddTHH:mm:ssZ");
         if (year is int y && y > 0)
             return new DateTimeOffset(y, 1, 1, 0, 0, 0, TimeSpan.Zero).ToString("yyyy-MM-ddTHH:mm:ssZ");
         return DateTimeOffset.UnixEpoch.ToString("yyyy-MM-ddTHH:mm:ssZ");

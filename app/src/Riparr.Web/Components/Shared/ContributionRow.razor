@@ -58,6 +58,14 @@
                 </div>
                 <div class="col-2">
                     <label class="form-label form-label-sm text-muted mb-1"
+                           title="This disc's release date (not the film's year). Sent to TheDiscDB; leave blank and it defaults to Jan 1 of the year.">
+                        Release date
+                    </label>
+                    <input class="form-control form-control-sm" type="date" value="@ReleaseDateInput(release)"
+                           @onchange="e => release.ReleaseDate = string.IsNullOrWhiteSpace(e.Value?.ToString()) ? null : e.Value!.ToString()" />
+                </div>
+                <div class="col-2">
+                    <label class="form-label form-label-sm text-muted mb-1"
                            title="Movie or TV series. Guessed from the disc metadata — correct it if wrong; it controls the Season/Episode fields and the suggested disc slugs.">
                         Type
                     </label>
@@ -521,6 +529,8 @@
         fresh.CoverUrl = string.IsNullOrWhiteSpace(edited.CoverUrl) ? null : edited.CoverUrl.Trim();
         fresh.MediaType = edited.MediaType;
         fresh.IsBoxset = edited.IsBoxset;
+        // This disc's release date (yyyy-MM-dd from the date picker); blank clears it.
+        fresh.ReleaseDate = string.IsNullOrWhiteSpace(edited.ReleaseDate) ? null : edited.ReleaseDate.Trim();
         // TMDB id: blank clears it; an id or themoviedb.org URL is normalized to the bare id (a URL also
         // sets movie/series). Unparseable junk is ignored so we never store a bad externalId.
         if (string.IsNullOrWhiteSpace(edited.TmdbId))
@@ -884,6 +894,10 @@
         release.CoverUrl = null;
         _coverMessage = null;
     }
+
+    // The stored ReleaseDate (which may be a full ISO datetime from DiscDB) as yyyy-MM-dd for the date input.
+    private static string ReleaseDateInput(Release release) =>
+        DateTimeOffset.TryParse(release.ReleaseDate, out var d) ? d.ToString("yyyy-MM-dd") : "";
 
     // Convention-default slugs (matching TheDiscDb's catalogue) shown as placeholders while blank.
     private static string ReleaseSlugDefault(Release release) =>
