@@ -549,6 +549,59 @@ public class PromotionServiceTests : IDisposable
         Assert.Contains(missingDisc.Errors, e => e.Contains("Disc not found"));
     }
 
+    // Discarding an un-promoted release deletes its staged files (across all discs) and removes the now-empty
+    // staging folders, leaving nothing orphaned under _identify — and drops the release record.
+    [Fact]
+    public async Task DeleteReleaseRemovesStagedFilesAndRecord()
+    {
+        var (service, store) = NewService();
+        var release = TwoDiscStagedRelease();
+        var disc1Dir = release.Discs[0].OutputDirectory!;
+        var disc2Dir = release.Discs[1].OutputDirectory!;
+        await store.UpsertAsync(release);
+
+        var result = await service.DeleteReleaseAsync(release.Id);
+
+        Assert.True(result.Success);
+        Assert.Equal(3, result.DeletedFiles);       // d1t0 + d2t0 + d2t1
+        Assert.True(result.ReleaseDeleted);
+        Assert.False(Directory.Exists(disc1Dir));   // emptied staging folders removed
+        Assert.False(Directory.Exists(disc2Dir));
+        Assert.Null(await store.GetAsync(release.Id));
+    }
+
+    // The identify-root guard: files that already live in the library (a promoted release) are never deleted
+    // by a discard — only the record goes.
+    [Fact]
+    public async Task DeleteReleaseLeavesLibraryFilesUntouched()
+    {
+        Directory.CreateDirectory(MoviesRoot);
+        var libDir = Path.Combine(MoviesRoot, "Kept (2001)");
+        var libFile = StageFileIn(libDir, "Kept (2001).mkv"); // lives under Movies, not _identify
+        var (service, store) = NewService();
+        var release = new Release
+        {
+            MediaTitle = "Kept", Year = 2001, MediaType = "Movie", Identified = false,
+            PromotedAt = DateTimeOffset.UtcNow,
+            Discs =
+            [
+                new ReleaseDisc
+                {
+                    DiscNumber = 1, ContentHash = "H1", OutputDirectory = libDir,
+                    Titles = [ new ReleaseTitle { Index = 0, Included = true, RipStatus = RipJobStatus.Completed, OutputPath = libFile } ],
+                },
+            ],
+        };
+        await store.UpsertAsync(release);
+
+        var result = await service.DeleteReleaseAsync(release.Id);
+
+        Assert.True(result.Success);
+        Assert.Equal(0, result.DeletedFiles);       // nothing under _identify
+        Assert.True(File.Exists(libFile));          // library file kept
+        Assert.Null(await store.GetAsync(release.Id));
+    }
+
     // A synchronous IProgress sink whose Report body is supplied by the test — Report runs inline on the
     // caller (the move loop's worker thread), unlike Progress<T> which posts to a captured sync context.
     private sealed class DelegateProgress(Action<PromotionProgress> onReport) : IProgress<PromotionProgress>
