@@ -29,7 +29,7 @@ namespace Riparr.Web.Services;
 /// </summary>
 public sealed class SessionState
 {
-    public enum Phase { Idle, Review, Error, Contributing }
+    public enum Phase { Idle, Scanning, Review, Error, Contributing }
 
     private readonly IRipJobQueue _queue;
     private readonly IRipJobStore _store;
