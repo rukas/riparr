@@ -212,6 +212,85 @@ public class PromotionServiceTests : IDisposable
         Assert.NotNull((await store.GetAsync(release.Id))!.PromotedAt);
     }
 
+    // Progress reporting is advisory: a sink that throws (e.g. one bound to a Blazor circuit that's since
+    // been torn down because the user navigated away mid-promote) must not abort the move loop and leave
+    // files split across staging and the library.
+    [Fact]
+    public async Task ThrowingProgressSinkDoesNotAbortTheMoves()
+    {
+        Directory.CreateDirectory(MoviesRoot);
+        var (service, store) = NewService();
+        var release = StagedRelease();
+        await store.UpsertAsync(release);
+
+        var throwingProgress = new DelegateProgress(_ => throw new InvalidOperationException("sink is gone"));
+        var result = await service.PromoteAsync(release.Id, throwingProgress);
+
+        Assert.True(result.Success);
+        Assert.Equal(2, result.MovedCount);
+        var dest = Path.Combine(MoviesRoot, "This Is 40 (2012)");
+        Assert.True(File.Exists(Path.Combine(dest, "This Is 40 (2012).mkv")));
+        Assert.True(File.Exists(Path.Combine(dest, "Making Of-other.mkv")));
+        Assert.NotNull((await store.GetAsync(release.Id))!.PromotedAt);
+    }
+
+    // Two overlapping promotes of the same release must not race the same files (which is what produced the
+    // " (2)" duplicates). While one run is in flight, a second is rejected outright rather than run alongside.
+    [Fact]
+    public async Task ConcurrentPromoteOfSameReleaseIsRejected()
+    {
+        Directory.CreateDirectory(MoviesRoot);
+        var (service, store) = NewService();
+        var release = StagedRelease();
+        await store.UpsertAsync(release);
+
+        var firstIsInside = new TaskCompletionSource();
+        var releaseFirst = new TaskCompletionSource();
+        // Block the first run inside its move loop (at the first progress tick) so it holds the single-flight
+        // claim while we fire the second one.
+        var blockingProgress = new DelegateProgress(_ =>
+        {
+            firstIsInside.TrySetResult();
+            releaseFirst.Task.Wait();
+        });
+
+        var first = service.PromoteAsync(release.Id, blockingProgress);
+        await firstIsInside.Task;
+
+        var second = await service.PromoteAsync(release.Id);
+        Assert.False(second.Success);
+        Assert.Contains(second.Errors, e => e.Contains("already in progress"));
+
+        releaseFirst.SetResult();
+        var firstResult = await first;
+        Assert.True(firstResult.Success);
+        Assert.Equal(2, firstResult.MovedCount);
+
+        // Only one set of files landed — no " (2)" duplicate from a racing second run.
+        var dest = Path.Combine(MoviesRoot, "This Is 40 (2012)");
+        Assert.True(File.Exists(Path.Combine(dest, "This Is 40 (2012).mkv")));
+        Assert.False(File.Exists(Path.Combine(dest, "This Is 40 (2012) (2).mkv")));
+    }
+
+    // Once a run finishes it releases its claim, so a later, sequential promote of the same release still runs
+    // (guarding against a leaked claim that would wedge the release permanently).
+    [Fact]
+    public async Task SequentialPromoteAfterOneCompletesStillRuns()
+    {
+        Directory.CreateDirectory(MoviesRoot);
+        var (service, store) = NewService();
+        var release = StagedRelease();
+        await store.UpsertAsync(release);
+
+        var first = await service.PromoteAsync(release.Id);
+        Assert.True(first.Success);
+
+        // Already promoted now — the second is refused for that reason, not by a stuck in-flight claim.
+        var second = await service.PromoteAsync(release.Id);
+        Assert.False(second.Success);
+        Assert.Contains(second.Errors, e => e.Contains("already promoted"));
+    }
+
     [Fact]
     public async Task AlreadyPromotedReleaseRefusesToRunAgain()
     {
@@ -348,5 +427,12 @@ public class PromotionServiceTests : IDisposable
         var missingDisc = await service.RemoveDiscAsync(release.Id, "NOPE");
         Assert.False(missingDisc.Success);
         Assert.Contains(missingDisc.Errors, e => e.Contains("Disc not found"));
+    }
+
+    // A synchronous IProgress sink whose Report body is supplied by the test — Report runs inline on the
+    // caller (the move loop's worker thread), unlike Progress<T> which posts to a captured sync context.
+    private sealed class DelegateProgress(Action<PromotionProgress> onReport) : IProgress<PromotionProgress>
+    {
+        public void Report(PromotionProgress value) => onReport(value);
     }
 }
