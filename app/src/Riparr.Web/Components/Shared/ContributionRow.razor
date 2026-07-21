@@ -2,6 +2,7 @@
    promote / submit editor in its Details slot. Extracted from the old Contributions page so the
    merged Rips page can drop it into its "Contributions" section. Calls OnChanged after any store
    mutation so the host reloads its release list. *@
+@implements IDisposable
 @using System.IO
 @using Microsoft.Extensions.Options
 @using Riparr.Core.Abstractions
@@ -32,7 +33,7 @@
             <span>@release.Discs.Count disc@(release.Discs.Count == 1 ? "" : "s") · @release.IncludedTitleCount titles</span>
         </Info>
         <Badges>
-            <StatusBadges Release="release" />
+            <StatusBadges Release="release" Promoting="Promoting" />
         </Badges>
         <Actions>
             <button class="btn btn-sm btn-outline-secondary" @onclick="ToggleOpen">
@@ -443,21 +444,21 @@
                 @* Promote is independent of TheDiscDB submission: once the ripped titles are named,
                    the staged files can move into the library whether or not the user contributes. *@
                 var plan = BuildPlan(release);
-                var busy = _promoting;
+                var busy = Promoting;
                 <hr class="mt-3 mb-2" />
                 <div class="d-flex gap-2 align-items-center flex-wrap">
                     <button class="btn btn-sm btn-primary" disabled="@(!plan.CanPromote || busy)"
                             title="@(plan.CanPromote ? "Move the ripped files out of staging into the media library" : string.Join(" ", plan.Problems))"
                             @onclick="() => PromoteAsync(release)">
-                        @if (_promoting)
+                        @if (busy)
                         {
                             <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
                         }
                         Promote to library
                     </button>
-                    @if (_promoting && _promoteStatus is not null)
+                    @if (busy)
                     {
-                        <span class="text-muted small">@_promoteStatus</span>
+                        <span class="text-muted small">@PromoteStatus</span>
                     }
                     else
                     {
@@ -491,9 +492,7 @@
     [Parameter] public EventCallback OnChanged { get; set; }
 
     private bool _open;
-    private bool _promoting;
     private string? _promoteMessage;
-    private string? _promoteStatus;
     private string? _error;
 
     private void ToggleOpen() => _open = !_open;
@@ -587,19 +586,12 @@
         await SaveReleaseAsync(release);
         if (_error is not null) return;
 
-        _promoting = true;
-        _promoteStatus = "Preparing…";
-        StateHasChanged();
         try
         {
-            // Surface which file is being moved (progress ticks arrive off the circuit thread).
-            var progress = new Progress<PromotionProgress>(p =>
-                InvokeAsync(() =>
-                {
-                    _promoteStatus = $"Copying {p.FileName} ({p.Current}/{p.Total})…";
-                    StateHasChanged();
-                }));
-            var result = await Promoter.PromoteAsync(release.Id, progress);
+            // The singleton service owns the run and broadcasts progress via its Changed event, so the
+            // in-flight state survives this component being disposed (navigating away, or the row moving
+            // between the Rips page's sections). A returning row reflects it through the same event.
+            var result = await Promoter.PromoteAsync(release.Id);
             if (result.Success)
             {
                 _promoteMessage = $"Moved {result.MovedCount} file(s) to {result.DestinationDirectory}."
@@ -616,14 +608,38 @@
         {
             _error = $"Promote failed: {ex.Message}";
         }
-        finally
-        {
-            _promoting = false;
-            _promoteStatus = null;
-        }
         // Refreshed OutputPaths make the play links re-check and follow the moved files.
         await NotifyChangedAsync();
     }
+
+    // Whether a promote for this release is running (on this circuit or another) — the button/spinner read
+    // this rather than a local flag, so it's correct on a row re-created after the user navigated away.
+    private bool Promoting => Promoter.IsPromoting(Release.Id);
+
+    private string PromoteStatus => Promoter.ProgressFor(Release.Id) is { } p
+        ? $"Copying {p.FileName} ({p.Current}/{p.Total})…"
+        : "Preparing…";
+
+    protected override void OnInitialized()
+    {
+        Promoter.Changed += OnPromoterChanged;
+        _wasPromoting = Promoting;
+    }
+
+    // Reflect promote start/tick/finish. When a run this row was showing ends, reload the host list so the
+    // release picks up its new paths / promoted state even if the component that started it is long gone.
+    private bool _wasPromoting;
+
+    private void OnPromoterChanged() => InvokeAsync(async () =>
+    {
+        var promoting = Promoting;
+        var justFinished = _wasPromoting && !promoting;
+        _wasPromoting = promoting;
+        StateHasChanged();
+        if (justFinished) await NotifyChangedAsync();
+    });
+
+    public void Dispose() => Promoter.Changed -= OnPromoterChanged;
 
     private async Task DeleteReleaseAsync(Guid id)
     {
