@@ -73,6 +73,11 @@ public sealed class Release
     /// <summary>True when matched to a TheDiscDB release (Track A): we know the disc list + per-title names.</summary>
     public bool Identified { get; set; }
 
+    /// <summary>User opted out of contributing this unmatched release to TheDiscDB. It's treated as a
+    /// finished item (moves to the Library section, submit prompts hidden) even though it was never
+    /// submitted — the "I just want it in my library" case. Reversible.</summary>
+    public bool ContributionSkipped { get; set; }
+
     /// <summary>User-asserted on /contributions: this unmatched release is a box set (multiple
     /// different movies). Promote then gives each movie its own library folder, derived from the
     /// MainMovie names + per-title <see cref="ReleaseTitle.MovieYear"/> / <see cref="ReleaseTitle.MovieName"/>.</summary>

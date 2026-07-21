@@ -43,6 +43,20 @@
                     title="Insert the next disc, then scan it and add it to this release">
                 + Add disc
             </button>
+            @if (release.ContributionSkipped)
+            {
+                <button class="btn btn-sm btn-outline-secondary" @onclick="() => SetContributionSkippedAsync(release, false)"
+                        title="Reopen this for contributing to TheDiscDB — brings back the submit options.">
+                    Contribute after all
+                </button>
+            }
+            else if (!AnySubmitted(release))
+            {
+                <button class="btn btn-sm btn-outline-secondary" @onclick="() => SetContributionSkippedAsync(release, true)"
+                        title="You only wanted this in your library — mark it as not being contributed to TheDiscDB. It moves to the Library section and hides the submit options. Reversible.">
+                    Don't contribute
+                </button>
+            }
             <button class="btn btn-sm btn-icon-danger" @onclick="() => DeleteReleaseAsync(release.Id)">Delete</button>
         </Actions>
         <Details>
@@ -389,29 +403,41 @@
 
                 <div class="d-flex gap-2 mb-2">
                     <button class="btn btn-sm btn-primary" @onclick="() => SaveReleaseAsync(release)">Save</button>
-                    @if (disc.ContributeSubmitted)
+                    @* Submit affordances are hidden when the user opted out of contributing (Save + promote
+                       stay available). *@
+                    @if (!release.ContributionSkipped)
                     {
-                        <span class="text-success small align-self-center">
-                            @(disc.ContributionImported ? "Imported into TheDiscDB ✓" : "Submitted to TheDiscDB ✓")
-                        </span>
-                    }
-                    else if (!DiscTitlesNamed(disc))
-                    {
-                        <span class="text-muted small align-self-center">Name all titles to enable submit.</span>
-                    }
-                    else if (!Session.CanSubmitAutomatically)
-                    {
-                        @* Guided per-disc hand-off (no session cookie); auto mode uses the one
-                           release-level submit button below instead. *@
-                        <button class="btn btn-sm btn-success" @onclick="() => SubmitDiscAsync(release, disc.ContentHash)">
-                            Submit disc @disc.DiscNumber to TheDiscDB
-                        </button>
+                        @if (disc.ContributeSubmitted)
+                        {
+                            <span class="text-success small align-self-center">
+                                @(disc.ContributionImported ? "Imported into TheDiscDB ✓" : "Submitted to TheDiscDB ✓")
+                            </span>
+                        }
+                        else if (!DiscTitlesNamed(disc))
+                        {
+                            <span class="text-muted small align-self-center">Name all titles to enable submit.</span>
+                        }
+                        else if (!Session.CanSubmitAutomatically)
+                        {
+                            @* Guided per-disc hand-off (no session cookie); auto mode uses the one
+                               release-level submit button below instead. *@
+                            <button class="btn btn-sm btn-success" @onclick="() => SubmitDiscAsync(release, disc.ContentHash)">
+                                Submit disc @disc.DiscNumber to TheDiscDB
+                            </button>
+                        }
                     }
                 </div>
             }
 
+            @if (release.ContributionSkipped)
+            {
+                <div class="text-muted small mb-2">
+                    Not being contributed to TheDiscDB — use <strong>Contribute after all</strong> above to reopen it.
+                </div>
+            }
+
             @* Auto mode: one button submits the whole release (one contribution, all discs). *@
-            @if (Session.CanSubmitAutomatically && ReleaseReadyDiscs(release) is { Count: > 0 } readyDiscs)
+            @if (!release.ContributionSkipped && Session.CanSubmitAutomatically && ReleaseReadyDiscs(release) is { Count: > 0 } readyDiscs)
             {
                 var unsubmitted = readyDiscs.Count(d => !d.ContributeSubmitted);
                 <div class="d-flex gap-2 align-items-center mb-2">
@@ -650,6 +676,23 @@
             await NotifyChangedAsync();
         }
         catch (Exception ex) { _error = $"Delete failed: {ex.Message}"; }
+    }
+
+    // Whether contributing has already started for a disc of this release — once it has, "Don't contribute"
+    // no longer makes sense (use Reset submission instead).
+    private static bool AnySubmitted(Release release) => release.Discs.Any(d => d.ContributeSubmitted);
+
+    // Opt in/out of contributing this release to TheDiscDB. Skipping marks it done (moves to Library, hides
+    // the submit prompts); it stays fully editable and promotable, and the choice is reversible.
+    private async Task SetContributionSkippedAsync(Release release, bool skipped)
+    {
+        _error = null;
+        try
+        {
+            await ReleaseStore.UpdateAsync(release.Id, fresh => fresh.ContributionSkipped = skipped);
+            await NotifyChangedAsync();
+        }
+        catch (Exception ex) { _error = $"Could not update: {ex.Message}"; }
     }
 
     // Remove one disc from a release and delete its ripped files from disk (confirm first — it's
