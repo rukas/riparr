@@ -32,7 +32,8 @@
         // Add disc only while the release is still being assembled: editable, and not yet finalized into
         // the library (promoting is a one-shot, so a disc added afterwards couldn't be promoted anyway).
         var canAddDisc = canEdit && release.PromotedAt is null;
-        var isOpen = _open && canEdit;
+        // Expandable either way: editable rows open the full editor, finalized rows a read-only breakdown.
+        var isOpen = _open;
     }
     <MediaRow Title="@release.DisplayName" CoverUrl="@release.CoverUrl" DetailsOpen="isOpen">
         <Info>
@@ -42,12 +43,18 @@
             <StatusBadges Release="release" Promoting="Promoting" />
         </Badges>
         <Actions>
-            @* Edit is dropped once the metadata is canonical (in TheDiscDB, or the user's own contribution
-               was imported); Add disc is dropped once it's canonical or already promoted. *@
+            @* Editable rows get "Edit" (the full editor); finalized rows (in TheDiscDB / imported) get a
+               read-only "Details" view instead. Add disc is dropped once canonical or already promoted. *@
             @if (canEdit)
             {
                 <button class="btn btn-sm btn-outline-secondary" @onclick="ToggleOpen">
                     @(isOpen ? "Collapse" : "Edit")
+                </button>
+            }
+            else
+            {
+                <button class="btn btn-sm btn-outline-secondary" @onclick="ToggleOpen">
+                    @(isOpen ? "Hide" : "Details")
                 </button>
             }
             @if (canAddDisc)
@@ -83,7 +90,14 @@
             }
         </Actions>
         <Details>
-            @{ var isSeries = release.IsSeries; }
+            @if (!canEdit)
+            {
+                @* Finalized (in TheDiscDB / imported): a read-only breakdown, matching the catalogued rows. *@
+                <ReleaseDetails Release="release" />
+            }
+            else
+            {
+                var isSeries = release.IsSeries;
             <div class="row g-2 mb-3" style="max-width: 48rem;">
                 <div class="col-6">
                     <label class="form-label form-label-sm text-muted mb-1">Title</label>
@@ -520,6 +534,7 @@
                 {
                     <div class="form-text mb-0">@string.Join(" ", plan.Problems)</div>
                 }
+            }
             }
             @if (_promoteMessage is not null)
             {
