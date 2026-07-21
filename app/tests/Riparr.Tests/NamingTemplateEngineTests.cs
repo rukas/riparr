@@ -56,4 +56,20 @@ public class NamingTemplateEngineTests
     {
         Assert.Equal("A", Render("A{Nonexistent}"));
     }
+
+    [Fact]
+    public void EmptyYearDropsTheLiteralParentheses()
+    {
+        // Unmatched disc whose year is unknown (Amazon found the title but no year): "Title ()" → "Title".
+        Assert.Equal("The Greatest Showman",
+            Render("{Movie Title} ({Release Year})",
+                ("Movie Title", "The Greatest Showman"), ("Release Year", "")));
+        Assert.Equal("The Greatest Showman",
+            Render("{Movie Title} ({Release Year})",
+                ("Movie Title", "The Greatest Showman"), ("Release Year", null)));
+        // The parens still render when the year is present.
+        Assert.Equal("The Greatest Showman (2017)",
+            Render("{Movie Title} ({Release Year})",
+                ("Movie Title", "The Greatest Showman"), ("Release Year", "2017")));
+    }
 }

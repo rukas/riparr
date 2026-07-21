@@ -1,0 +1,59 @@
+@* Read-only per-disc / per-title breakdown of a release: output files, play links, durations, sizes,
+   and rip status. Shared by the Library section's catalogued rows and finished-contribution rows so both
+   expand to the same view. *@
+@using Riparr.Core.Models
+@using Riparr.Core.Releases
+@using Riparr.Web.Components.Pages
+
+@foreach (var disc in Release.Discs.OrderBy(d => d.DiscNumber))
+{
+    <div class="small text-muted mt-1">
+        <strong>Disc @disc.DiscNumber — @disc.DiscName</strong>
+        <span class="badge bg-@DiscColor(disc.RipState) ms-1">@disc.RipState</span>
+        @if (!string.IsNullOrEmpty(disc.OutputDirectory)) { <code class="ms-1">@disc.OutputDirectory</code> }
+        <ul class="mb-0">
+            @foreach (var t in disc.Titles.Where(t => t.Included).OrderBy(t => t.Index))
+            {
+                <li>
+                    @(t.OutputFileName ?? t.DiscDbName ?? $"Title {t.Index:00}").mkv
+                    @if (t.RipStatus == RipJobStatus.Completed)
+                    {
+                        <MediaLinks ReleaseId="Release.Id" DiscNumber="disc.DiscNumber" TitleIndex="t.Index" OutputPath="@t.OutputPath" />
+                    }
+                    @if (!string.IsNullOrEmpty(t.Duration) || !string.IsNullOrEmpty(t.DisplaySize))
+                    {
+                        <span class="text-muted">— @t.Duration@(string.IsNullOrEmpty(t.DisplaySize) ? "" : $", {t.DisplaySize}")</span>
+                    }
+                    <span class="badge bg-@StatusColor(t.RipStatus)">@t.RipStatus</span>
+                    @if (!string.IsNullOrEmpty(t.Error)) { <span class="text-danger">— @t.Error</span> }
+                    @if (!string.IsNullOrEmpty(t.TrackSummary))
+                    {
+                        <div class="text-muted" style="font-size: .8em;">@t.TrackSummary</div>
+                    }
+                </li>
+            }
+        </ul>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public Release Release { get; set; } = default!;
+
+    private static string StatusColor(RipJobStatus s) => s switch
+    {
+        RipJobStatus.Completed => "success",
+        RipJobStatus.Failed => "danger",
+        RipJobStatus.Running => "info",
+        RipJobStatus.Canceled => "secondary",
+        _ => "secondary",
+    };
+
+    private static string DiscColor(RipDiscState s) => s switch
+    {
+        RipDiscState.Ripped => "success",
+        RipDiscState.Ripping => "info",
+        RipDiscState.Failed => "danger",
+        RipDiscState.Partial => "warning",
+        _ => "secondary",
+    };
+}
