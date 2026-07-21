@@ -111,6 +111,12 @@ public sealed class SqliteReleaseStore : IReleaseStore
         alterReidentified.CommandText = "ALTER TABLE releases ADD COLUMN ReidentifiedAt TEXT;";
         try { alterReidentified.ExecuteNonQuery(); }
         catch (SqliteException) { /* duplicate column name — schema already current */ }
+
+        // Same for ContributionSkipped (user opted out of contributing; NULL reads as false).
+        using var alterSkipped = conn.CreateCommand();
+        alterSkipped.CommandText = "ALTER TABLE releases ADD COLUMN ContributionSkipped INTEGER;";
+        try { alterSkipped.ExecuteNonQuery(); }
+        catch (SqliteException) { /* duplicate column name — schema already current */ }
     }
 
     public async Task UpsertAsync(Release release, CancellationToken ct = default)
@@ -156,11 +162,11 @@ public sealed class SqliteReleaseStore : IReleaseStore
             INSERT OR REPLACE INTO releases
                 (Id, MediaTitle, Year, Upc, Asin, RegionCode, Locale, ReleaseTitle, ReleaseSlug, ReleaseDate,
                  CoverUrl, Source, MediaType, Identified, MediaFolder, CatalogDiscCount, Status, CreatedAt, UpdatedAt, DiscsJson,
-                 PromotedAt, TmdbId, IsBoxset, BoxsetContributionId, ReidentifiedAt)
+                 PromotedAt, TmdbId, IsBoxset, BoxsetContributionId, ReidentifiedAt, ContributionSkipped)
             VALUES
                 ($id, $title, $year, $upc, $asin, $region, $locale, $relTitle, $relSlug, $relDate,
                  $cover, $source, $mediaType, $identified, $folder, $catalogCount, $status, $created, $updated, $discs,
-                 $promotedAt, $tmdbId, $isBoxset, $boxsetContributionId, $reidentifiedAt);
+                 $promotedAt, $tmdbId, $isBoxset, $boxsetContributionId, $reidentifiedAt, $contributionSkipped);
             """;
         cmd.Parameters.AddWithValue("$id", release.Id.ToString());
         cmd.Parameters.AddWithValue("$title", (object?)release.MediaTitle ?? DBNull.Value);
@@ -187,6 +193,7 @@ public sealed class SqliteReleaseStore : IReleaseStore
         cmd.Parameters.AddWithValue("$isBoxset", release.IsBoxset ? 1 : 0);
         cmd.Parameters.AddWithValue("$boxsetContributionId", (object?)release.BoxsetContributionId ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$reidentifiedAt", (object?)release.ReidentifiedAt?.ToString("O") ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$contributionSkipped", release.ContributionSkipped ? 1 : 0);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
@@ -266,7 +273,7 @@ public sealed class SqliteReleaseStore : IReleaseStore
     private const string Columns =
         "Id, MediaTitle, Year, Upc, Asin, RegionCode, Locale, ReleaseTitle, ReleaseSlug, ReleaseDate, " +
         "CoverUrl, Source, Identified, MediaFolder, CatalogDiscCount, Status, CreatedAt, UpdatedAt, DiscsJson, " +
-        "MediaType, PromotedAt, TmdbId, IsBoxset, BoxsetContributionId, ReidentifiedAt";
+        "MediaType, PromotedAt, TmdbId, IsBoxset, BoxsetContributionId, ReidentifiedAt, ContributionSkipped";
 
     // Read by column name (not ordinal): adding a column or reordering the SELECT list can no longer
     // silently shift every field and corrupt the mapping — a wrong/missing name throws instead.
@@ -305,6 +312,7 @@ public sealed class SqliteReleaseStore : IReleaseStore
             IsBoxset = Int("IsBoxset") == 1,
             BoxsetContributionId = Str("BoxsetContributionId"),
             ReidentifiedAt = Date("ReidentifiedAt"),
+            ContributionSkipped = Int("ContributionSkipped") == 1,
         };
     }
 
