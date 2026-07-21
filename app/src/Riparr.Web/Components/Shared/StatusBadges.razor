@@ -70,7 +70,7 @@
         if (failed) return ("Rip failed", "danger", null);
         // A promote copies staged files into the library — surface it while it runs (the release is still
         // marked un-promoted until the copy fully lands, so it would otherwise read "Staging").
-        if (promoting) return ("Copying…", "info", null);
+        if (promoting) return ("Copying to library", "info", null);
         if (ripping) return ("Ripping…", "info", null);
         if (r.Identified)
         {
