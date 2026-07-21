@@ -38,6 +38,19 @@ public class MediaNamerTests
     }
 
     [Fact]
+    public void MovieFolderDropsEmptyYearParens()
+    {
+        // Unmatched disc where the year is unknown (Amazon found the title only): the folder is just the
+        // title, not "The Greatest Showman ()".
+        var r = new ReleaseResult
+        {
+            Source = ReleaseSource.Amazon,
+            MediaItem = new DiscDbMediaItem { Title = "The Greatest Showman", Year = null, Type = "Movie" },
+        };
+        Assert.Equal("The Greatest Showman", MediaNamer.GetMediaFolderName(r, "", Defaults));
+    }
+
+    [Fact]
     public void MovieWithEditionTagged()
     {
         var r = Movie();
