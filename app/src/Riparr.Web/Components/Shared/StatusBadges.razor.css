@@ -1,0 +1,68 @@
+/* Two label/value rows: a small caps dimension label + a tinted pill with a colour dot.
+   Colours come from Bootstrap 5.3's theme-aware tokens so the chips restyle in dark mode. */
+
+.statuses {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+
+.status {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.status__label {
+    min-width: 5.5rem;
+    font-size: 0.66rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--bs-secondary-color);
+}
+
+.status__chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.15rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    line-height: 1.25;
+    white-space: nowrap;
+    background: var(--chip-bg);
+    color: var(--chip-fg);
+}
+
+.status__chip::before {
+    content: "";
+    width: 0.45rem;
+    height: 0.45rem;
+    border-radius: 50%;
+    background: var(--chip-dot);
+    flex: 0 0 auto;
+}
+
+/* When a chip carries a glyph (e.g. the ★ for the user's own contribution) the glyph replaces the dot. */
+.status__chip--icon::before {
+    display: none;
+}
+
+.status__glyph {
+    font-size: 0.82rem;
+    line-height: 1;
+    color: var(--chip-dot);
+}
+
+.status__chip--success { --chip-bg: var(--bs-success-bg-subtle);   --chip-fg: var(--bs-success-text-emphasis);   --chip-dot: var(--bs-success); }
+.status__chip--info    { --chip-bg: var(--bs-info-bg-subtle);      --chip-fg: var(--bs-info-text-emphasis);      --chip-dot: var(--bs-info); }
+.status__chip--warning { --chip-bg: var(--bs-warning-bg-subtle);   --chip-fg: var(--bs-warning-text-emphasis);   --chip-dot: var(--bs-warning); }
+.status__chip--danger  { --chip-bg: var(--bs-danger-bg-subtle);    --chip-fg: var(--bs-danger-text-emphasis);    --chip-dot: var(--bs-danger); }
+.status__chip--primary { --chip-bg: var(--rip-accent-subtle);      --chip-fg: var(--bs-link-color);              --chip-dot: var(--rip-accent); }
+.status__chip--muted   { --chip-bg: var(--bs-secondary-bg-subtle); --chip-fg: var(--bs-secondary-color);         --chip-dot: var(--bs-secondary-color); }
+
+@media (max-width: 575.98px) {
+    .status__label { min-width: 0; }
+}
