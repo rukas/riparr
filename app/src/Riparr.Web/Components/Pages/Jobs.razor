@@ -14,6 +14,7 @@
 @inject IRipJobQueue Queue
 @inject IReleaseStore ReleaseStore
 @inject SessionState Session
+@inject IJSRuntime JS
 
 <PageTitle>Riparr — Rips</PageTitle>
 
@@ -166,27 +167,18 @@ else
                             <StatusBadges Release="r" />
                         </Badges>
                         <Actions>
-                            @if (_confirmDelete == r.Id)
+                            @if (r.Status == ReleaseStatus.Partial && !r.RipComplete)
                             {
-                                <span class="text-danger small">Remove?</span>
-                                <button class="btn btn-danger btn-sm" @onclick="() => DeleteAsync(r.Id)">Yes</button>
-                                <button class="btn btn-outline-secondary btn-sm" @onclick="CancelDelete">No</button>
-                            }
-                            else
-                            {
-                                @if (r.Status == ReleaseStatus.Partial && !r.RipComplete)
-                                {
-                                    <button class="btn btn-outline-primary btn-sm" @onclick="() => MarkCompleteAsync(r.Id)"
-                                            title="You've ripped the discs you want from this catalogued set — mark it done so it stops showing as still ripping and reads as a finished library item.">
-                                        Mark complete
-                                    </button>
-                                }
-                                <button class="btn btn-outline-secondary btn-sm" @onclick="() => Toggle(r.Id)">
-                                    @(_expanded == r.Id ? "Hide" : "Details")
+                                <button class="btn btn-outline-primary btn-sm" @onclick="() => MarkCompleteAsync(r.Id)"
+                                        title="You've ripped the discs you want from this catalogued set — mark it done so it stops showing as still ripping and reads as a finished library item.">
+                                    Mark complete
                                 </button>
-                                <button class="btn btn-icon-danger btn-sm" @onclick="() => _confirmDelete = r.Id"
-                                        title="Remove" aria-label="Remove release">✕</button>
                             }
+                            <button class="btn btn-outline-secondary btn-sm" @onclick="() => Toggle(r.Id)">
+                                @(_expanded == r.Id ? "Hide" : "Details")
+                            </button>
+                            <button class="btn btn-icon-danger btn-sm" @onclick="() => ConfirmDeleteAsync(r)"
+                                    title="Remove" aria-label="Remove release">✕</button>
                         </Actions>
                         <Details>
                             @foreach (var disc in r.Discs.OrderBy(d => d.DiscNumber))
@@ -234,7 +226,6 @@ else
     private bool _disposed;
     private IReadOnlyList<Release>? _releases;
     private Guid? _expanded;
-    private Guid? _confirmDelete;
     private int _activeCount;
 
     protected override async Task OnInitializedAsync()
@@ -416,15 +407,19 @@ else
 
     private void Toggle(Guid id) => _expanded = _expanded == id ? null : id;
 
-    private async Task DeleteAsync(Guid id)
+    // Remove a release after a confirmation that explains what happens: it only clears the entry from the
+    // Rips list — the files already in the library are kept (identified rips are ripped straight there).
+    private async Task ConfirmDeleteAsync(Release r)
     {
-        await ReleaseStore.DeleteAsync(id);
-        await ReloadAsync();
-        _confirmDelete = null;
-        if (_expanded == id) _expanded = null;
-    }
+        var prompt = $"Remove \"{r.DisplayName}\" from Riparr?\n\n"
+            + "This only clears it from your Rips list — your library files are kept.";
+        if (!await JS.InvokeAsync<bool>("confirm", prompt))
+            return;
 
-    private void CancelDelete() => _confirmDelete = null;
+        await ReleaseStore.DeleteAsync(r.Id);
+        await ReloadAsync();
+        if (_expanded == r.Id) _expanded = null;
+    }
 
     // "Mark complete": the user deliberately ripped only some discs of a catalogued multi-disc set (e.g. the
     // 4K disc, skipping the Blu-ray). Record that so RecomputeStatus counts only the present discs — the

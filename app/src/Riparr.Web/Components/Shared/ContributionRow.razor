@@ -26,7 +26,10 @@
 <div class="mb-2" @key="Release.Id">
     @{
         var release = Release;
-        var isOpen = _open;
+        // No editing once it's catalogued in TheDiscDB or the user's own contribution has been imported —
+        // its metadata is canonical then. A non-editable row can't be expanded either.
+        var canEdit = !(release.Identified || release.AllImported);
+        var isOpen = _open && canEdit;
     }
     <MediaRow Title="@release.DisplayName" CoverUrl="@release.CoverUrl" DetailsOpen="isOpen">
         <Info>
@@ -36,18 +39,18 @@
             <StatusBadges Release="release" Promoting="Promoting" />
         </Badges>
         <Actions>
-            @* Once promoted, the release is finalized in the library — no more editing its titles/metadata
-               or adding discs to it. *@
-            @if (release.PromotedAt is null)
+            @* Edit is dropped once the metadata is canonical (in TheDiscDB, or the user's own contribution
+               was imported) — nothing left to edit. Add disc stays. *@
+            @if (canEdit)
             {
                 <button class="btn btn-sm btn-outline-secondary" @onclick="ToggleOpen">
                     @(isOpen ? "Collapse" : "Edit")
                 </button>
-                <button class="btn btn-sm btn-outline-primary" @onclick="() => AddDisc(release)"
-                        title="Insert the next disc, then scan it and add it to this release">
-                    + Add disc
-                </button>
             }
+            <button class="btn btn-sm btn-outline-primary" @onclick="() => AddDisc(release)"
+                    title="Insert the next disc, then scan it and add it to this release">
+                + Add disc
+            </button>
             @if (release.ContributionSkipped)
             {
                 <button class="btn btn-sm btn-outline-secondary" @onclick="() => SetContributionSkippedAsync(release, false)"
@@ -62,7 +65,16 @@
                     Don't contribute
                 </button>
             }
-            <button class="btn btn-sm btn-icon-danger" @onclick="() => DeleteReleaseAsync(release.Id)">Delete</button>
+            @* Delete (text) before promoting, ✕ (icon) after — both confirm and explain first. *@
+            @if (release.PromotedAt is null)
+            {
+                <button class="btn btn-sm btn-icon-danger" @onclick="() => ConfirmDeleteAsync(release)">Delete</button>
+            }
+            else
+            {
+                <button class="btn btn-sm btn-icon-danger" @onclick="() => ConfirmDeleteAsync(release)"
+                        title="Remove" aria-label="Remove release">✕</button>
+            }
         </Actions>
         <Details>
             @{ var isSeries = release.IsSeries; }
@@ -672,12 +684,22 @@
 
     public void Dispose() => Promoter.Changed -= OnPromoterChanged;
 
-    private async Task DeleteReleaseAsync(Guid id)
+    // Remove the release from Riparr after a confirmation that spells out what happens: it only clears the
+    // entry from the Rips list — the ripped files on disk are never touched (that's "Remove disc").
+    private async Task ConfirmDeleteAsync(Release release)
     {
+        var filesNote = release.PromotedAt is not null
+            ? "Your library files are kept."
+            : "The ripped files in staging are left on disk.";
+        var prompt = $"Remove \"{release.DisplayName}\" from Riparr?\n\n"
+            + $"This only clears it from your Rips list — it does not delete any ripped files. {filesNote}";
+        if (!await JS.InvokeAsync<bool>("confirm", prompt))
+            return;
+
         _error = null;
         try
         {
-            await ReleaseStore.DeleteAsync(id);
+            await ReleaseStore.DeleteAsync(release.Id);
             await NotifyChangedAsync();
         }
         catch (Exception ex) { _error = $"Delete failed: {ex.Message}"; }
