@@ -37,13 +37,16 @@
     /// <summary>The most recent rip failed — Location reads "Rip failed".</summary>
     [Parameter] public bool Failed { get; set; }
 
+    /// <summary>A promote (staging → library copy) is in flight — Location reads "Copying…".</summary>
+    [Parameter] public bool Promoting { get; set; }
+
     private (string Text, string Tone, string? Icon) _contribution;
     private (string Text, string Tone, string? Icon) _location;
 
     protected override void OnParametersSet()
     {
         _contribution = ContributionStatus(Release);
-        _location = LocationStatus(Release, Ripping, Failed);
+        _location = LocationStatus(Release, Ripping, Failed, Promoting);
     }
 
     // Contribution — the TheDiscDB workflow state. Two ways a release ends up in the database: the user
@@ -55,6 +58,7 @@
         if (r.AllImported) return ("Contributed by you", "success", "★");
         if (r.Identified) return ("In TheDiscDB", "success", null);
         if (r.AllSubmitted) return ("Submitted", "primary", null);
+        if (r.ContributionSkipped) return ("Not contributing", "muted", null);
         if (r.AllTitlesNamed) return ("Ready to submit", "info", null);
         var n = r.UnnamedTitleCount;
         return ($"{n} title{(n == 1 ? "" : "s")} to name", "warning", null);
@@ -62,9 +66,12 @@
 
     // Location — where the files are. Identified rips go straight to the library; unmatched rips sit in
     // the identify staging area until they're promoted into the library.
-    private static (string Text, string Tone, string? Icon) LocationStatus(Release r, bool ripping, bool failed)
+    private static (string Text, string Tone, string? Icon) LocationStatus(Release r, bool ripping, bool failed, bool promoting)
     {
         if (failed) return ("Rip failed", "danger", null);
+        // A promote copies staged files into the library — surface it while it runs (the release is still
+        // marked un-promoted until the copy fully lands, so it would otherwise read "Staging").
+        if (promoting) return ("Copying to library", "info", null);
         if (ripping) return ("Ripping…", "info", null);
         if (r.Identified)
         {

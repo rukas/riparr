@@ -9,7 +9,9 @@ namespace Riparr.Core.Naming;
 /// supplied dictionary, supports <c>{Token:00}</c> numeric zero-padding, and Radarr-style optional
 /// groups — any brace group that itself contains a nested token (e.g. <c>{ - {Episode Title}}</c>)
 /// renders empty when all of its inner tokens resolve empty, so a missing value never leaves a
-/// dangling separator. Unknown tokens render empty. A final pass collapses repeated whitespace.
+/// dangling separator. Unknown tokens render empty. Final passes drop parentheses left empty by a
+/// missing token (e.g. an unknown year in <c>Title ({Release Year})</c> → <c>Title</c>, not
+/// <c>Title ()</c>) and collapse repeated whitespace.
 /// </summary>
 public static partial class NamingTemplateEngine
 {
@@ -18,6 +20,10 @@ public static partial class NamingTemplateEngine
         // Own the case-insensitivity contract rather than depending on the caller's dictionary comparer.
         var lookup = new Dictionary<string, string?>(tokens, StringComparer.OrdinalIgnoreCase);
         var (text, _) = RenderInternal(format ?? "", lookup);
+        // The stock formats wrap the year in literal parens (`{Movie Title} ({Release Year})`); when the
+        // year is unknown (e.g. an Amazon lookup that only found the title) the token renders empty and
+        // leaves a bare "()". Drop it — same "no dangling separator" intent as the optional groups above.
+        text = EmptyParens().Replace(text, "");
         return CollapseWhitespace().Replace(text, " ").Trim();
     }
 
@@ -105,4 +111,8 @@ public static partial class NamingTemplateEngine
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex CollapseWhitespace();
+
+    // A parenthesised group left empty (optionally with whitespace) once its token resolved to nothing.
+    [GeneratedRegex(@"\(\s*\)")]
+    private static partial Regex EmptyParens();
 }
