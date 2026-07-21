@@ -175,10 +175,10 @@ public class ContributionPlanBuilderTests
     public void SlugifyLowercasesAndHyphenates(string input, string expected) =>
         Assert.Equal(expected, ContributionPlanBuilder.Slugify(input));
 
-    // ---- Convention slugs (TheDiscDb discussion #59) ---------------------------------------
+    // ---- Convention slugs (matching TheDiscDb's real catalogue) ----------------------------
 
     [Theory]
-    [InlineData("Blu-ray", "bd")]
+    [InlineData("Blu-ray", "blu-ray")]  // full word — the catalogue's dominant form, not the "bd" code
     [InlineData("4K UHD", "4k")]
     [InlineData("DVD", "dvd")]
     [InlineData("HD DVD", "hd-dvd")] // unknown format falls back to the plain slug
@@ -187,21 +187,20 @@ public class ContributionPlanBuilderTests
         Assert.Equal(expected, ContributionPlanBuilder.FormatCode(input));
 
     [Theory]
-    [InlineData("Blu-ray", 1, 1, 6, "bd-s01d01")]  // TV: disctype-sXXdYY
-    [InlineData("DVD", 3, 12, 24, "dvd-s03d12")]
-    [InlineData("4K UHD", null, 1, 1, "4k")]        // movie, single disc: bare code
-    [InlineData("Blu-ray", null, 2, 3, "bd-d02")]   // movie, multi-disc: keep slugs unique
-    public void BuildDiscSlugFollowsConvention(string format, int? season, int discNumber, int discCount, string expected) =>
-        Assert.Equal(expected, ContributionPlanBuilder.BuildDiscSlug(format, season, discNumber, discCount));
+    [InlineData("4K UHD", 1, "4k")]        // first disc of a format: bare token
+    [InlineData("Blu-ray", 1, "blu-ray")]
+    [InlineData("Blu-ray", 2, "blu-ray-2")] // further discs of the same format: -2, -3, …
+    [InlineData("DVD", 3, "dvd-3")]
+    public void BuildDiscSlugFollowsConvention(string format, int ordinalWithinFormat, string expected) =>
+        Assert.Equal(expected, ContributionPlanBuilder.BuildDiscSlug(format, ordinalWithinFormat));
 
     [Theory]
-    [InlineData(2010, "Blu-ray", "en-gb", null, "2010-bd-gb")]  // year-disctype-countrycode
-    [InlineData(2016, "4K UHD", null, "US", "2016-4k-us")]      // 2-letter region code as country
-    [InlineData(2016, "4K UHD", null, "A", "2016-4k")]          // Blu-ray region letter isn't a country
-    [InlineData(2012, "DVD", "en", "1", "2012-dvd")]            // no region subtag, DVD region digit
-    [InlineData(null, "Blu-ray", "en-us", null, "blu-ray")]     // no year -> old bare-format fallback
-    public void BuildReleaseSlugFollowsConvention(int? year, string format, string? locale, string? regionCode, string expected) =>
-        Assert.Equal(expected, ContributionPlanBuilder.BuildReleaseSlug(year, format, locale, regionCode));
+    [InlineData(2010, "Blu-ray", "2010-blu-ray")]   // year-format, no country code
+    [InlineData(2016, "4K UHD", "2016-4k")]
+    [InlineData(2012, "DVD", "2012-dvd")]
+    [InlineData(null, "Blu-ray", "blu-ray")]        // no year -> bare-format fallback
+    public void BuildReleaseSlugFollowsConvention(int? year, string format, string expected) =>
+        Assert.Equal(expected, ContributionPlanBuilder.BuildReleaseSlug(year, format));
 
     [Fact]
     public void DiscSeasonAgreesAcrossIncludedTitlesIgnoringSeasonlessExtras()
@@ -235,37 +234,41 @@ public class ContributionPlanBuilderTests
 
         var plan = ContributionPlanBuilder.BuildFromRelease(release, disc, BaseUrl);
 
-        Assert.Equal("2012-bd-us", plan.ReleaseSlug); // year + format code + locale country
-        Assert.Equal("bd-s01d01", plan.DiscSlug);     // TV disc: disctype-sXXdYY
+        Assert.Equal("2012-blu-ray", plan.ReleaseSlug); // year + full-word format, no country
+        Assert.Equal("blu-ray", plan.DiscSlug);         // first (only) Blu-ray disc: bare token
     }
 
     [Theory]
-    [InlineData(null, true)]            // blank = "use the default", never warns
+    [InlineData(null, true)]                     // blank = "use the default", never warns
     [InlineData("  ", true)]
-    [InlineData("2010-bd-uk", true)]
-    [InlineData("2016-4k", true)]       // country unknown is fine
-    [InlineData("2012-dvd-us", true)]
-    [InlineData("blu-ray", false)]      // old bare-format shape
-    [InlineData("2010-bluray-uk", false)]
-    [InlineData("dune-part-two-4k", false)]
+    [InlineData("2016-blu-ray", true)]           // the catalogue's dominant form
+    [InlineData("2020-4k", true)]
+    [InlineData("2019-criterion-blu-ray", true)] // edition between year and format
+    [InlineData("2022-4k-steelbook", true)]      // format need not be last
+    [InlineData("2010-bd-uk", true)]             // legacy #59 form still recognized
+    [InlineData("blu-ray", false)]               // no leading year
+    [InlineData("2010-10th-anniversary-edition", false)] // no format token
+    [InlineData("dune-part-two-4k", false)]      // no leading year
     public void IsConventionReleaseSlugWarnsOnUnconventionalShapes(string? slug, bool expected) =>
         Assert.Equal(expected, ContributionPlanBuilder.IsConventionReleaseSlug(slug));
 
     [Theory]
     [InlineData(null, true)]
-    [InlineData("bd", true)]
+    [InlineData("blu-ray", true)]       // the catalogue's dominant form
+    [InlineData("blu-ray-2", true)]     // further disc of the same format
     [InlineData("4k", true)]
-    [InlineData("bd-s01d01", true)]
-    [InlineData("dvd-s10d03", true)]
+    [InlineData("dvd", true)]
+    [InlineData("bd", true)]            // legacy short code still recognized
+    [InlineData("bd-s01d01", true)]     // legacy #59 TV form
+    [InlineData("BD-S01D01", true)]     // and case-insensitively
     [InlineData("bd-d02", true)]
-    [InlineData("blu-ray", false)]
-    [InlineData("bd-s1d1", false)]      // convention zero-pads
+    [InlineData("bd-s1d1", false)]      // #59 form zero-pads
     [InlineData("disc-1", false)]
     public void IsConventionDiscSlugWarnsOnUnconventionalShapes(string? slug, bool expected) =>
         Assert.Equal(expected, ContributionPlanBuilder.IsConventionDiscSlug(slug));
 
     [Fact]
-    public void DiscSlugSeasonFormIsGatedOnSeriesMediaType()
+    public void DiscSlugIsFormatBasedRegardlessOfMediaTypeOrSeason()
     {
         var disc = new ReleaseDisc
         {
@@ -274,16 +277,26 @@ public class ContributionPlanBuilderTests
         };
         var release = SampleReleaseWith(disc);
 
-        // An explicit Movie never gets the sXXdYY form, even with stray Season values.
-        release.MediaType = "Movie";
-        Assert.Equal("bd", ContributionPlanBuilder.BuildFromRelease(release, disc, BaseUrl).DiscSlug);
+        // The catalogue slugs discs by format, not season — a TV disc is "blu-ray", never "blu-ray-s01d01".
+        foreach (var mediaType in new string?[] { "Movie", "Series", null })
+        {
+            release.MediaType = mediaType;
+            Assert.Equal("blu-ray", ContributionPlanBuilder.BuildFromRelease(release, disc, BaseUrl).DiscSlug);
+        }
+    }
 
-        release.MediaType = "Series";
-        Assert.Equal("bd-s01d01", ContributionPlanBuilder.BuildFromRelease(release, disc, BaseUrl).DiscSlug);
+    [Fact]
+    public void DiscSlugNumbersFurtherDiscsOfTheSameFormat()
+    {
+        var bd1 = new ReleaseDisc { DiscNumber = 1, ContentHash = "A", Format = "Blu-ray", Slug = "" };
+        var bd2 = new ReleaseDisc { DiscNumber = 2, ContentHash = "B", Format = "Blu-ray", Slug = "" };
+        var uhd = new ReleaseDisc { DiscNumber = 3, ContentHash = "C", Format = "4K UHD", Slug = "" };
+        var release = SampleReleaseWith(bd1);
+        release.Discs = [bd1, bd2, uhd];
 
-        // Pre-MediaType rows: seasons present => treated as TV (keeps the old behavior).
-        release.MediaType = null;
-        Assert.Equal("bd-s01d01", ContributionPlanBuilder.BuildFromRelease(release, disc, BaseUrl).DiscSlug);
+        Assert.Equal("blu-ray", ContributionPlanBuilder.BuildFromRelease(release, bd1, BaseUrl).DiscSlug);
+        Assert.Equal("blu-ray-2", ContributionPlanBuilder.BuildFromRelease(release, bd2, BaseUrl).DiscSlug);
+        Assert.Equal("4k", ContributionPlanBuilder.BuildFromRelease(release, uhd, BaseUrl).DiscSlug); // own format stays bare
     }
 
     [Fact]
@@ -324,16 +337,16 @@ public class ContributionPlanBuilderTests
     [Fact]
     public void BuildFromReleaseTreatsLegacyAutoSlugAsBlank()
     {
-        // Older builds stored Slugify(format) ("blu-ray") on every disc; that's not user input, so the
-        // convention default wins over it.
+        // Older builds stored Slugify(format) ("4k-uhd") on every disc; that's not user input, so the
+        // convention default ("4k") wins over it.
         var disc = new ReleaseDisc
         {
-            DiscNumber = 1, ContentHash = "X", Format = "Blu-ray", Slug = "blu-ray",
+            DiscNumber = 1, ContentHash = "X", Format = "4K UHD", Slug = "4k-uhd",
             Titles = [new ReleaseTitle { Index = 0, DiscDbName = "Feature", Included = true }],
         };
 
         var plan = ContributionPlanBuilder.BuildFromRelease(SampleReleaseWith(disc), disc, BaseUrl);
 
-        Assert.Equal("bd", plan.DiscSlug);
+        Assert.Equal("4k", plan.DiscSlug);
     }
 }

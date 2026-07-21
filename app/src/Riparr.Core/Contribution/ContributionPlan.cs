@@ -108,16 +108,14 @@ public static partial class ContributionPlanBuilder
             ReleaseTitle: Releases.LabelRelease.IsSyntheticTitle(release.ReleaseTitle) ? null : release.ReleaseTitle,
             ReleaseSlug: !string.IsNullOrWhiteSpace(release.ReleaseSlug)
                 ? release.ReleaseSlug
-                : BuildReleaseSlug(release.Year, disc.Format, release.Locale, release.RegionCode),
+                : BuildReleaseSlug(release.Year, disc.Format),
             ReleaseDate: release.ReleaseDate,
             CoverUrl: release.CoverUrl,
             DiscName: !string.IsNullOrWhiteSpace(disc.DiscName) ? disc.DiscName : $"Disc {disc.DiscNumber}",
             DiscFormat: disc.Format,
             DiscSlug: !string.IsNullOrWhiteSpace(disc.Slug) && !IsLegacyAutoSlug(disc.Slug)
                 ? disc.Slug
-                // Season-shaped slugs are for TV only — a movie disc with stray Season values still
-                // gets the movie form (bd / bd-d02).
-                : BuildDiscSlug(disc.Format, release.IsSeries ? DiscSeason(disc) : null, disc.DiscNumber, release.DiscCount),
+                : BuildDiscSlug(disc.Format, SameFormatOrdinal(release, disc)),
             ContentHash: disc.ContentHash,
             Items: items,
             SummaryText: BuildSummary(items),
@@ -204,43 +202,48 @@ public static partial class ContributionPlanBuilder
         return NonAlphaNumeric().Replace(value.ToLowerInvariant(), "-").Trim('-');
     }
 
-    /// <summary>TheDiscDb's disc-type abbreviation per discussion #59: "Blu-ray" → "bd",
+    /// <summary>The disc-format token TheDiscDb's real catalogue uses in slugs: "Blu-ray" → "blu-ray"
+    /// (the full word — the "bd" short code discussion #59 proposed appears in under 1% of releases),
     /// "4K UHD" → "4k", "DVD" → "dvd". Unknown formats fall back to <see cref="Slugify"/>.</summary>
     public static string FormatCode(string? format) => format?.Trim().ToLowerInvariant() switch
     {
-        "blu-ray" or "bluray" or "bd" => "bd",
+        "blu-ray" or "bluray" or "bd" => "blu-ray",
         "4k uhd" or "4k" or "uhd" => "4k",
         "dvd" => "dvd",
         _ => Slugify(format),
     };
 
     /// <summary>
-    /// Convention disc slug (discussion #59): a TV disc is <c>{code}-sXXdYY</c> (e.g. <c>bd-s01d01</c>);
-    /// a disc without a season is the bare format code — with a <c>-dYY</c> suffix in a multi-disc set,
-    /// since disc slugs must stay unique within the release.
+    /// Convention disc slug, matching the catalogue: the bare format token for the first disc of a format
+    /// (<c>blu-ray</c>, <c>4k</c>, <c>dvd</c>), then <c>-2</c>, <c>-3</c>, … for each further disc of the
+    /// same format (disc slugs must stay unique within the release). <paramref name="ordinalWithinFormat"/>
+    /// is the disc's 1-based position among same-format discs — see <see cref="SameFormatOrdinal"/>.
     /// </summary>
-    public static string BuildDiscSlug(string? format, int? season, int discNumber, int discCount)
+    public static string BuildDiscSlug(string? format, int ordinalWithinFormat)
     {
         var code = FormatCode(format);
         if (code.Length == 0) return "";
-        return season is int s ? $"{code}-s{s:00}d{discNumber:00}"
-            : discCount > 1 ? $"{code}-d{discNumber:00}"
-            : code;
+        return ordinalWithinFormat > 1 ? $"{code}-{ordinalWithinFormat}" : code;
+    }
+
+    /// <summary>The disc's 1-based position among the release's discs of the same format (by
+    /// <see cref="FormatCode"/>), ordered by disc number — so three Blu-rays slug as blu-ray / blu-ray-2 /
+    /// blu-ray-3, while a 4K + Blu-ray release keeps each disc's slug bare (4k, blu-ray).</summary>
+    public static int SameFormatOrdinal(Releases.Release release, Releases.ReleaseDisc disc)
+    {
+        var code = FormatCode(disc.Format);
+        return release.Discs.Count(d => FormatCode(d.Format) == code && d.DiscNumber < disc.DiscNumber) + 1;
     }
 
     /// <summary>
-    /// Convention release slug (discussion #59): <c>{year}-{code}-{country}</c> (e.g. <c>2010-bd-us</c>),
-    /// dropping the parts that aren't known — the country comes from the locale's region subtag
-    /// ("en-us" → "us") or a two-letter region code. Without a year (nothing convention-shaped is
-    /// possible) this falls back to the bare format slug, matching the old default.
+    /// Convention release slug, matching the catalogue: <c>{year}-{format}</c> (e.g. <c>2016-blu-ray</c>,
+    /// <c>2020-4k</c>). No country code — real slugs almost never carry one (~1%). Without a year (nothing
+    /// convention-shaped is possible) this falls back to the bare format slug, matching the old default.
     /// </summary>
-    public static string BuildReleaseSlug(int? year, string? format, string? locale, string? regionCode)
+    public static string BuildReleaseSlug(int? year, string? format)
     {
         if (year is not int y) return Slugify(format);
-        var parts = new List<string> { y.ToString() };
-        if (FormatCode(format) is { Length: > 0 } code) parts.Add(code);
-        if (CountryCode(locale, regionCode) is { } country) parts.Add(country);
-        return string.Join('-', parts);
+        return FormatCode(format) is { Length: > 0 } code ? $"{y}-{code}" : y.ToString();
     }
 
     /// <summary>The disc's single season when every included title that has one agrees; else null
@@ -259,37 +262,31 @@ public static partial class ContributionPlanBuilder
     /// stamped on every disc. Treated as "no user value" so those discs pick up the new defaults.</summary>
     public static bool IsLegacyAutoSlug(string? slug) => slug is "blu-ray" or "4k-uhd" or "dvd";
 
-    /// <summary>Whether a release slug matches the discussion #59 convention
-    /// (<c>year-disctype[-countrycode]</c>, e.g. <c>2010-bd-uk</c>). Advisory only — the site accepts
-    /// any slug, so the UI warns on a mismatch rather than blocking. Blank passes (default derives).</summary>
-    public static bool IsConventionReleaseSlug(string? slug) =>
-        string.IsNullOrWhiteSpace(slug) || ConventionReleaseSlug().IsMatch(slug.Trim());
+    /// <summary>Whether a release slug looks convention-shaped for the catalogue: it starts with the release
+    /// year and names the disc format somewhere (an edition may sit between, e.g.
+    /// <c>2019-criterion-blu-ray</c>, <c>2022-4k-steelbook</c>). Advisory only — the site accepts any slug,
+    /// so the UI warns on a mismatch rather than blocking. Blank passes (the default derives one).</summary>
+    public static bool IsConventionReleaseSlug(string? slug)
+    {
+        if (string.IsNullOrWhiteSpace(slug)) return true;
+        var s = slug.Trim();
+        return LeadingYear().IsMatch(s) && FormatToken().IsMatch(s);
+    }
 
-    /// <summary>Whether a disc slug matches the discussion #59 convention (<c>bd-s01d01</c> for TV,
-    /// <c>bd-d02</c> / bare <c>bd</c>/<c>4k</c>/<c>dvd</c> otherwise). Advisory only; blank passes.</summary>
+    /// <summary>Whether a disc slug looks convention-shaped: a format token (<c>blu-ray</c>/<c>4k</c>/
+    /// <c>dvd</c>, or the legacy <c>bd</c>), optionally suffixed with a disc ordinal (<c>-2</c>) or the
+    /// discussion-#59 TV form (<c>-s01d01</c>/<c>-d02</c>). Advisory only; blank passes.</summary>
     public static bool IsConventionDiscSlug(string? slug) =>
         string.IsNullOrWhiteSpace(slug) || ConventionDiscSlug().IsMatch(slug.Trim());
 
-    [GeneratedRegex(@"^\d{4}-(bd|4k|dvd)(-[a-z]{2})?$")]
-    private static partial Regex ConventionReleaseSlug();
+    [GeneratedRegex(@"^\d{4}-")]
+    private static partial Regex LeadingYear();
 
-    [GeneratedRegex(@"^(bd|4k|dvd)(-s\d{2}d\d{2}|-d\d{2})?$")]
+    [GeneratedRegex(@"(^|-)(blu-ray|bluray|bd|4k|uhd|dvd)(-|$)", RegexOptions.IgnoreCase)]
+    private static partial Regex FormatToken();
+
+    [GeneratedRegex(@"^(blu-ray|bluray|bd|4k|uhd|dvd)(-\d+|-s\d{2}d\d{2}|-d\d{2})?$", RegexOptions.IgnoreCase)]
     private static partial Regex ConventionDiscSlug();
-
-    // "en-us"/"en_US" → "us"; else a bare two-letter region code ("US") — Blu-ray letters ("A") and
-    // DVD digits ("1") don't qualify. Null when no country can be derived.
-    private static string? CountryCode(string? locale, string? regionCode)
-    {
-        var subtags = locale?.Split('-', '_') ?? [];
-        if (subtags.Length > 1
-            && subtags[^1] is { Length: 2 } region && region.All(char.IsAsciiLetter))
-        {
-            return region.ToLowerInvariant();
-        }
-        return regionCode?.Trim() is { Length: 2 } rc && rc.All(char.IsAsciiLetter)
-            ? rc.ToLowerInvariant()
-            : null;
-    }
 
     [GeneratedRegex(@"[^a-z0-9]+")]
     private static partial Regex NonAlphaNumeric();

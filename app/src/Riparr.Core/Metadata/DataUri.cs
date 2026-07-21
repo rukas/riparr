@@ -13,9 +13,18 @@ public static class DataUri
     /// <c>false</c> for a normal URL, a non-base64 data URI, or malformed base64 — so callers fall back to
     /// treating the value as a downloadable URL.
     /// </summary>
-    public static bool TryDecodeBase64(string? uri, out byte[] bytes)
+    public static bool TryDecodeBase64(string? uri, out byte[] bytes) =>
+        TryDecodeBase64(uri, out bytes, out _);
+
+    /// <summary>
+    /// As <see cref="TryDecodeBase64(string?, out byte[])"/>, also returning the declared media type (e.g.
+    /// <c>image/jpeg</c>), defaulting to <c>application/octet-stream</c> when the URI omits it — for callers
+    /// that re-upload the bytes and need a content type.
+    /// </summary>
+    public static bool TryDecodeBase64(string? uri, out byte[] bytes, out string mediaType)
     {
         bytes = [];
+        mediaType = "application/octet-stream";
         if (string.IsNullOrEmpty(uri) || !uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
             return false;
 
@@ -23,7 +32,13 @@ public static class DataUri
         if (comma < 0) return false;
         // The metadata segment (between "data:" and the comma) must declare base64; a plain-text data URI
         // isn't image bytes we can write.
-        if (!uri[..comma].Contains("base64", StringComparison.OrdinalIgnoreCase)) return false;
+        var meta = uri[5..comma]; // skip the "data:" prefix
+        if (!meta.Contains("base64", StringComparison.OrdinalIgnoreCase)) return false;
+
+        // The media type is everything before the first ";" parameter (e.g. "image/jpeg;base64" → "image/jpeg").
+        var semi = meta.IndexOf(';');
+        var declared = semi >= 0 ? meta[..semi] : meta;
+        if (declared.Length > 0) mediaType = declared;
 
         try
         {
