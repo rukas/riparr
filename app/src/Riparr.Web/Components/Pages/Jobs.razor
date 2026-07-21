@@ -1,4 +1,7 @@
 @page "/jobs"
+@* /contributions kept so old bookmarks + the TheDiscDB hand-off (which enters the Contributing
+   phase and expects to stay put) resolve to this now-merged page. *@
+@page "/contributions"
 @rendermode InteractiveServer
 @implements IDisposable
 @using Riparr.Core.Abstractions
@@ -11,152 +14,210 @@
 @inject IRipJobQueue Queue
 @inject IReleaseStore ReleaseStore
 @inject SessionState Session
-@inject NavigationManager Nav
 
 <PageTitle>Riparr — Rips</PageTitle>
 
-<PageHeader Title="Rips" Subtitle="Rips in flight and everything you've ripped.">
-    <Actions>
-        <a class="btn btn-primary btn-sm" href="">Scan a disc</a>
-    </Actions>
-</PageHeader>
-
-<h2 class="h4">Active</h2>
-@{
-    var active = JobStore.GetAll()
-        .Where(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running)
-        .ToList();
-}
-@if (active.Count == 0)
+@if (Session.Current == SessionState.Phase.Contributing && Session.Contribution is not null)
 {
-    <EmptyState Message="No rips in flight.">
-        <Icon>💿</Icon>
-    </EmptyState>
+    @* The TheDiscDB hand-off takes over the whole page (it was previously hosted on /contributions). *@
+    <ContributionPanel />
 }
 else
 {
-    @foreach (var g in GroupByRelease(active))
+    <PageHeader Title="Rips" Subtitle="Rips in flight and everything you've ripped.">
+        <Actions>
+            <a class="btn btn-primary btn-sm" href="">Scan a disc</a>
+        </Actions>
+    </PageHeader>
+
+    @if (Session.Current == SessionState.Phase.Scanning)
     {
-        @if (g.Grouped)
+        <div class="alert alert-info d-flex align-items-center gap-2">
+            <div class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></div>
+            <span>Scanning disc @Session.DriveIndex … <a href="">back to scan</a></span>
+        </div>
+    }
+
+    @if (_releases is null)
+    {
+        <p><em>Loading…</em></p>
+    }
+    else
+    {
+        // One pass over the job store drives the Active section; the resting sections read the
+        // release store. A release is "active" (shown only under Active) while any of its discs is
+        // ripping OR one failed within the recent window — so nothing appears in two sections.
+        var areaJobs = ActiveAreaJobs();
+        var releasesById = _releases.ToDictionary(r => r.Id);
+        var activeIds = areaJobs
+            .Where(j => j.ReleaseId is { } id && releasesById.ContainsKey(id))
+            .Select(j => j.ReleaseId!.Value)
+            .ToHashSet();
+        var activeCards = BuildActiveCards(areaJobs, releasesById);
+
+        // Contributions holds only unmatched releases that still need work (naming / submit / promote).
+        var contributions = _releases
+            .Where(r => !r.Identified && !IsCompleted(r) && !activeIds.Contains(r.Id))
+            .OrderByDescending(r => r.UpdatedAt)
+            .ToList();
+        // Library holds everything that's done: identified releases (ripped straight to the library)
+        // plus completed contributions (promoted and/or submitted upstream).
+        var library = _releases
+            .Where(r => (r.Identified || IsCompleted(r)) && !activeIds.Contains(r.Id))
+            .OrderByDescending(r => r.PromotedAt ?? r.UpdatedAt)
+            .ToList();
+
+        @if (activeCards.Count == 0 && contributions.Count == 0 && library.Count == 0)
         {
-            <div class="fw-semibold mb-1"><strong>@g.Title</strong> — @g.DiscCount discs</div>
+            <EmptyState Message="Nothing ripped yet — scan a disc to get started.">
+                <Icon>💿</Icon>
+                <Cta><a class="btn btn-primary btn-sm" href="">Scan a disc</a></Cta>
+            </EmptyState>
         }
-        @foreach (var j in g.Items)
+
+        @* ── Active ─────────────────────────────────────────────────────────── *@
+        @if (activeCards.Count > 0)
         {
-            @JobCard((j, g.Grouped, g.DiscCount))
+            <h2 class="h4">Active</h2>
+            <div class="release-list">
+                @foreach (var card in activeCards)
+                {
+                    var anyInflight = card.Jobs.Any(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running);
+                    var anyFailed = card.Jobs.Any(j => j.Status == RipJobStatus.Failed);
+                    var running = card.Jobs.FirstOrDefault(j => j.Status == RipJobStatus.Running);
+                    <MediaRow Title="@card.Title" CoverUrl="@card.CoverUrl" DetailsOpen="true" @key="card.Key">
+                        <Info>
+                            @if (running is not null)
+                            {
+                                <span>Ripping@(running.DiscNumber is { } dn ? $" disc {dn}" : "") — @JobOverall(running)%</span>
+                            }
+                            else if (anyInflight)
+                            {
+                                <span>Queued</span>
+                            }
+                            else
+                            {
+                                <span>Rip failed</span>
+                            }
+                        </Info>
+                        <Badges>
+                            @if (card.Release is { } rel)
+                            {
+                                <StatusBadges Release="rel" Ripping="anyInflight" Failed="@(!anyInflight && anyFailed)" />
+                            }
+                            else if (anyInflight)
+                            {
+                                <span class="badge bg-info">Ripping</span>
+                            }
+                            else if (anyFailed)
+                            {
+                                <span class="badge bg-danger">Failed</span>
+                            }
+                        </Badges>
+                        <Details>
+                            @foreach (var j in card.Jobs)
+                            {
+                                var grouped = card.Jobs.Count > 1 || j.DiscCount > 1;
+                                var discCount = Math.Max(j.DiscCount, card.Jobs.Count);
+                                @JobBlock((j, grouped, discCount))
+                            }
+                        </Details>
+                    </MediaRow>
+                }
+            </div>
+        }
+
+        @* ── Contributions ─────────────────────────────────────────────────── *@
+        @if (contributions.Count > 0)
+        {
+            <h2 class="h4 mt-4 d-flex align-items-center gap-2">
+                Contributions <span class="badge bg-secondary rounded-pill">@contributions.Count</span>
+            </h2>
+            <p class="text-muted small mb-2">
+                Releases that aren't in TheDiscDB: name the ripped titles, promote them into your library, and optionally submit the release upstream.
+            </p>
+            @foreach (var release in contributions)
+            {
+                <ContributionRow Release="release" OnChanged="ReloadAsync" @key="release.Id" />
+            }
+        }
+
+        @* ── Library ───────────────────────────────────────────────────────── *@
+        @if (library.Count > 0)
+        {
+            <h2 class="h4 mt-4">Library</h2>
+            <div class="release-list">
+                @foreach (var r in library)
+                {
+                    @if (!r.Identified)
+                    {
+                        @* A completed contribution — keep its editor so it can still be re-promoted,
+                           resubmitted, or corrected even after it's landed in the library. *@
+                        <ContributionRow Release="r" OnChanged="ReloadAsync" @key="r.Id" />
+                        continue;
+                    }
+                    <MediaRow Title="@r.DisplayName" CoverUrl="@r.CoverUrl" DetailsOpen="@(_expanded == r.Id)" @key="r.Id">
+                        <Info>
+                            <span title="@r.UpdatedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm")">@RelativeTime.Ago(r.UpdatedAt)</span>
+                            <span aria-hidden="true">·</span>
+                            <span>@r.RippedDiscCount/@r.DiscCount disc@(r.DiscCount == 1 ? "" : "s")</span>
+                        </Info>
+                        <Badges>
+                            <StatusBadges Release="r" />
+                        </Badges>
+                        <Actions>
+                            @if (_confirmDelete == r.Id)
+                            {
+                                <span class="text-danger small">Remove?</span>
+                                <button class="btn btn-danger btn-sm" @onclick="() => DeleteAsync(r.Id)">Yes</button>
+                                <button class="btn btn-outline-secondary btn-sm" @onclick="CancelDelete">No</button>
+                            }
+                            else
+                            {
+                                <button class="btn btn-outline-secondary btn-sm" @onclick="() => Toggle(r.Id)">
+                                    @(_expanded == r.Id ? "Hide" : "Details")
+                                </button>
+                                <button class="btn btn-icon-danger btn-sm" @onclick="() => _confirmDelete = r.Id"
+                                        title="Remove" aria-label="Remove release">✕</button>
+                            }
+                        </Actions>
+                        <Details>
+                            @foreach (var disc in r.Discs.OrderBy(d => d.DiscNumber))
+                            {
+                                <div class="small text-muted mt-1">
+                                    <strong>Disc @disc.DiscNumber — @disc.DiscName</strong>
+                                    <span class="badge bg-@DiscColor(disc.RipState) ms-1">@disc.RipState</span>
+                                    @if (!string.IsNullOrEmpty(disc.OutputDirectory)) { <code class="ms-1">@disc.OutputDirectory</code> }
+                                    <ul class="mb-0">
+                                        @foreach (var t in disc.Titles.Where(t => t.Included).OrderBy(t => t.Index))
+                                        {
+                                            <li>
+                                                @(t.OutputFileName ?? t.DiscDbName ?? $"Title {t.Index:00}").mkv
+                                                @if (t.RipStatus == RipJobStatus.Completed)
+                                                {
+                                                    <MediaLinks ReleaseId="r.Id" DiscNumber="disc.DiscNumber" TitleIndex="t.Index" OutputPath="@t.OutputPath" />
+                                                }
+                                                @if (!string.IsNullOrEmpty(t.Duration) || !string.IsNullOrEmpty(t.DisplaySize))
+                                                {
+                                                    <span class="text-muted">— @t.Duration@(string.IsNullOrEmpty(t.DisplaySize) ? "" : $", {t.DisplaySize}")</span>
+                                                }
+                                                <span class="badge bg-@StatusColor(t.RipStatus)">@t.RipStatus</span>
+                                                @if (!string.IsNullOrEmpty(t.Error)) { <span class="text-danger">— @t.Error</span> }
+                                                @if (!string.IsNullOrEmpty(t.TrackSummary))
+                                                {
+                                                    <div class="text-muted" style="font-size: .8em;">@t.TrackSummary</div>
+                                                }
+                                            </li>
+                                        }
+                                    </ul>
+                                </div>
+                            }
+                        </Details>
+                    </MediaRow>
+                }
+            </div>
         }
     }
-}
-
-@{
-    var recent = JobStore.GetAll()
-        .Where(j => j.Status is RipJobStatus.Completed or RipJobStatus.Failed or RipJobStatus.Canceled
-                    && j.CompletedAt is { } done && DateTimeOffset.UtcNow - done < RecentWindow)
-        .ToList();
-}
-@if (recent.Count > 0)
-{
-    <h2 class="h4 mt-4">Recent</h2>
-    @foreach (var j in recent)
-    {
-        @JobCard((j, false, j.DiscCount))
-    }
-}
-
-<h2 class="h4 mt-4">Releases</h2>
-@if (_releases is null)
-{
-    <p><em>Loading…</em></p>
-}
-else if (_releases.Count == 0)
-{
-    <EmptyState Message="Nothing ripped yet — scan a disc to get started.">
-        <Icon>💿</Icon>
-        <Cta><a class="btn btn-primary btn-sm" href="">Scan a disc</a></Cta>
-    </EmptyState>
-}
-else
-{
-    <div class="release-list">
-        @foreach (var r in _releases)
-        {
-            <MediaRow Title="@r.DisplayName" CoverUrl="@r.CoverUrl" DetailsOpen="@(_expanded == r.Id)">
-                <Info>
-                    <span title="@r.UpdatedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm")">@RelativeTime.Ago(r.UpdatedAt)</span>
-                    <span aria-hidden="true">·</span>
-                    <span>@r.RippedDiscCount/@r.DiscCount disc@(r.DiscCount == 1 ? "" : "s")</span>
-                </Info>
-                <Badges>
-                    @* The persisted status only updates when a rip finishes — while a job for this
-                       release is in flight, show the live state instead of a stale "Scanned". *@
-                    @if (ActiveReleaseIds().Contains(r.Id))
-                    {
-                        <span class="badge bg-info">Ripping</span>
-                    }
-                    else
-                    {
-                        <span class="badge bg-@ReleaseColor(r.Status)">@r.Status</span>
-                    }
-                    @if (!r.Identified) { <span class="badge bg-warning text-dark">Unmatched</span> }
-                    @if (r.AllImported) { <span class="badge bg-success">Imported</span> }
-                    else if (r.AllSubmitted) { <span class="badge bg-primary">Contributed</span> }
-                </Badges>
-                <Actions>
-                    @if (_confirmDelete == r.Id)
-                    {
-                        <span class="text-danger small">Remove?</span>
-                        <button class="btn btn-danger btn-sm" @onclick="() => DeleteAsync(r.Id)">Yes</button>
-                        <button class="btn btn-outline-secondary btn-sm" @onclick="CancelDelete">No</button>
-                    }
-                    else
-                    {
-                        <button class="btn btn-outline-secondary btn-sm" @onclick="() => Toggle(r.Id)">
-                            @(_expanded == r.Id ? "Hide" : "Details")
-                        </button>
-                        @if (!r.Identified)
-                        {
-                            <button class="btn btn-outline-primary btn-sm" @onclick="() => ContributeAsync(r.Id)"
-                                    title="Contribute to TheDiscDB">Contribute</button>
-                        }
-                        <button class="btn btn-icon-danger btn-sm" @onclick="() => _confirmDelete = r.Id"
-                                title="Remove" aria-label="Remove release">✕</button>
-                    }
-                </Actions>
-                <Details>
-                    @foreach (var disc in r.Discs.OrderBy(d => d.DiscNumber))
-                    {
-                            <div class="small text-muted mt-1">
-                                <strong>Disc @disc.DiscNumber — @disc.DiscName</strong>
-                                <span class="badge bg-@DiscColor(disc.RipState) ms-1">@disc.RipState</span>
-                                @if (!string.IsNullOrEmpty(disc.OutputDirectory)) { <code class="ms-1">@disc.OutputDirectory</code> }
-                                <ul class="mb-0">
-                                    @foreach (var t in disc.Titles.Where(t => t.Included).OrderBy(t => t.Index))
-                                    {
-                                        <li>
-                                            @(t.OutputFileName ?? t.DiscDbName ?? $"Title {t.Index:00}").mkv
-                                            @if (t.RipStatus == RipJobStatus.Completed)
-                                            {
-                                                <MediaLinks ReleaseId="r.Id" DiscNumber="disc.DiscNumber" TitleIndex="t.Index" OutputPath="@t.OutputPath" />
-                                            }
-                                            @if (!string.IsNullOrEmpty(t.Duration) || !string.IsNullOrEmpty(t.DisplaySize))
-                                            {
-                                                <span class="text-muted">— @t.Duration@(string.IsNullOrEmpty(t.DisplaySize) ? "" : $", {t.DisplaySize}")</span>
-                                            }
-                                            <span class="badge bg-@StatusColor(t.RipStatus)">@t.RipStatus</span>
-                                            @if (!string.IsNullOrEmpty(t.Error)) { <span class="text-danger">— @t.Error</span> }
-                                            @if (!string.IsNullOrEmpty(t.TrackSummary))
-                                            {
-                                                <div class="text-muted" style="font-size: .8em;">@t.TrackSummary</div>
-                                            }
-                                        </li>
-                                    }
-                                </ul>
-                            </div>
-                        }
-                </Details>
-            </MediaRow>
-        }
-    </div>
 }
 
 @code {
@@ -171,17 +232,19 @@ else
     protected override async Task OnInitializedAsync()
     {
         Session.Changed += OnSessionChanged;
-        _releases = await ReleaseStore.GetAllAsync();
+        await ReloadAsync();
         _activeCount = ActiveCount();
         _timer = new System.Threading.Timer(_ => InvokeAsync(Tick), null, 1000, 1000);
     }
 
+    private async Task ReloadAsync() => _releases = await ReleaseStore.GetAllAsync();
+
     private async Task Tick()
     {
         // Whenever any rip finishes (not just the last of several parallel ones), the worker just
-        // wrote results back to a Release — reload.
+        // wrote results back to a Release — reload so the resting sections pick up the change.
         var now = ActiveCount();
-        if (now < _activeCount) _releases = await ReleaseStore.GetAllAsync();
+        if (now < _activeCount) await ReloadAsync();
         _activeCount = now;
         StateHasChanged();
     }
@@ -189,15 +252,21 @@ else
     private int ActiveCount() =>
         JobStore.GetAll().Count(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running);
 
+    // Jobs the Active section renders: everything in flight, plus anything that failed recently enough
+    // to still warrant a Retry. Completed/canceled jobs fall through to the release's resting section.
+    private List<RipJob> ActiveAreaJobs() => JobStore.GetAll()
+        .Where(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running
+                    || (j.Status == RipJobStatus.Failed
+                        && j.CompletedAt is { } done && DateTimeOffset.UtcNow - done < RecentWindow))
+        .ToList();
+
     // Drives currently mid-rip — a queued job on one of these is waiting its turn.
     private HashSet<int> RunningDrives() =>
         [.. JobStore.GetAll().Where(j => j.Status == RipJobStatus.Running).Select(j => j.DriveIndex)];
 
-    // Releases with an in-flight (queued/running) rip job.
-    private HashSet<Guid> ActiveReleaseIds() =>
-        [.. JobStore.GetAll()
-            .Where(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running && j.ReleaseId is not null)
-            .Select(j => j.ReleaseId!.Value)];
+    // A candidate is "completed" once there's nothing left to do with it in the Contributions section:
+    // its ripped files were promoted, or every disc has been submitted to TheDiscDB.
+    private static bool IsCompleted(Release r) => r.PromotedAt is not null || r.AllSubmitted;
 
     private void Cancel(RipJob job) => job.Cancellation.Cancel();
 
@@ -219,89 +288,115 @@ else
         return (int)Math.Round((CompletedCount(job) + running) / job.Titles.Count * 100);
     }
 
-    // One rip job rendered in full: header, progress (while running), per-title table, actions.
-    private RenderFragment JobCard((RipJob Job, bool Grouped, int DiscCount) ctx) => __builder =>
+    // One in-flight/recently-failed rip, rendered inside a release row's Details: header, progress
+    // (while running), per-title table, output dir. This is the old JobCard minus its outer card
+    // wrapper — active rips now read as MediaRows like everything else.
+    private RenderFragment JobBlock((RipJob Job, bool Grouped, int DiscCount) ctx) => __builder =>
     {
         var j = ctx.Job;
         // The group knows the freshest disc count — a first-disc job's own snapshot may say 1.
         var discCount = Math.Max(ctx.DiscCount, j.DiscCount);
         var terminal = j.Status is RipJobStatus.Completed or RipJobStatus.Failed or RipJobStatus.Canceled;
-        <div class="card mb-3" style="max-width: 44rem;">
-            <div class="card-body">
-                <div class="d-flex align-items-center gap-2 flex-wrap">
-                    <strong>@j.DiscName</strong>
-                    @DiscBadge(ctx.Grouped || discCount > 1, j.DiscNumber, discCount)
-                    <span class="badge bg-@StatusColor(j.Status)">@j.Status</span>
-                    <span class="text-muted small">drive @j.DriveIndex · @j.CreatedAt.LocalDateTime.ToString("HH:mm:ss")</span>
-                    @if (!terminal)
-                    {
-                        <button class="btn btn-outline-danger btn-sm ms-auto" @onclick="() => Cancel(j)">Cancel</button>
-                    }
-                    else if (j.Status == RipJobStatus.Failed)
-                    {
-                        <button class="btn btn-warning btn-sm ms-auto" @onclick="() => RetryAsync(j)">Retry failed</button>
-                    }
-                </div>
-
-                @if (j.Status == RipJobStatus.Queued && RunningDrives().Contains(j.DriveIndex))
+        <div class="mt-2 pt-2 border-top">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <strong>@j.DiscName</strong>
+                @DiscBadge(ctx.Grouped || discCount > 1, j.DiscNumber, discCount)
+                <span class="badge bg-@StatusColor(j.Status)">@j.Status</span>
+                <span class="text-muted small">drive @j.DriveIndex · @j.CreatedAt.LocalDateTime.ToString("HH:mm:ss")</span>
+                @if (!terminal)
                 {
-                    <div class="text-muted small mt-1">Queued — waiting for drive @j.DriveIndex</div>
+                    <button class="btn btn-outline-danger btn-sm ms-auto" @onclick="() => Cancel(j)">Cancel</button>
                 }
-                else if (j.Status is RipJobStatus.Queued or RipJobStatus.Running)
+                else if (j.Status == RipJobStatus.Failed)
                 {
-                    <div class="mt-2">
-                        <label class="form-label mb-1 small">Overall (@CompletedCount(j)/@j.Titles.Count titles)</label>
-                        <div class="progress mb-2"><div class="progress-bar" style="width:@(JobOverall(j))%">@(JobOverall(j))%</div></div>
-                        <label class="form-label mb-1 small">@(j.Progress?.CurrentOp ?? "Starting…")</label>
-                        <div class="progress"><div class="progress-bar bg-info" style="width:@(j.Progress?.CurrentTitlePercent ?? 0)%">
-                            @(j.Progress?.CurrentTitlePercent ?? 0)%</div></div>
-                    </div>
+                    <button class="btn btn-warning btn-sm ms-auto" @onclick="() => RetryAsync(j)">Retry failed</button>
                 }
-
-                <table class="table table-sm mt-2 mb-1">
-                    <thead>
-                        <tr><th style="width:3rem;">#</th><th>Output file</th><th>Length</th><th>Size</th><th>Status</th><th></th></tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var t in j.Titles)
-                        {
-                            <tr>
-                                <td>@t.TitleIndex</td>
-                                <td>@(t.OutputFileName).mkv</td>
-                                <td class="text-nowrap">@t.Duration</td>
-                                <td class="text-nowrap">@t.DisplaySize</td>
-                                <td><span class="badge bg-@StatusColor(t.Status)">@t.Status</span></td>
-                                <td class="text-danger small">
-                                    @if (t.Status == RipJobStatus.Failed)
-                                    {
-                                        <div>@t.Error</div>
-                                        @if (ErrorHintProvider.GetHint(t.Error) is { } hint) { <div><em>@hint</em></div> }
-                                    }
-                                </td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-                <div class="small text-muted"><strong>Output:</strong> <code>@j.OutputDirectory</code></div>
             </div>
+
+            @if (j.Status == RipJobStatus.Queued && RunningDrives().Contains(j.DriveIndex))
+            {
+                <div class="text-muted small mt-1">Queued — waiting for drive @j.DriveIndex</div>
+            }
+            else if (j.Status is RipJobStatus.Queued or RipJobStatus.Running)
+            {
+                <div class="mt-2">
+                    <label class="form-label mb-1 small">Overall (@CompletedCount(j)/@j.Titles.Count titles)</label>
+                    <div class="progress mb-2"><div class="progress-bar" style="width:@(JobOverall(j))%">@(JobOverall(j))%</div></div>
+                    <label class="form-label mb-1 small">@(j.Progress?.CurrentOp ?? "Starting…")</label>
+                    <div class="progress"><div class="progress-bar bg-info" style="width:@(j.Progress?.CurrentTitlePercent ?? 0)%">
+                        @(j.Progress?.CurrentTitlePercent ?? 0)%</div></div>
+                </div>
+            }
+
+            <table class="table table-sm mt-2 mb-1">
+                <thead>
+                    <tr><th style="width:3rem;">#</th><th>Output file</th><th>Length</th><th>Size</th><th>Status</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var t in j.Titles)
+                    {
+                        <tr>
+                            <td>@t.TitleIndex</td>
+                            <td>@(t.OutputFileName).mkv</td>
+                            <td class="text-nowrap">@t.Duration</td>
+                            <td class="text-nowrap">@t.DisplaySize</td>
+                            <td><span class="badge bg-@StatusColor(t.Status)">@t.Status</span></td>
+                            <td class="text-danger small">
+                                @if (t.Status == RipJobStatus.Failed)
+                                {
+                                    <div>@t.Error</div>
+                                    @if (ErrorHintProvider.GetHint(t.Error) is { } hint) { <div><em>@hint</em></div> }
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <div class="small text-muted"><strong>Output:</strong> <code>@j.OutputDirectory</code></div>
         </div>
     };
+
+    // One row in the Active section: a release (or an orphan job group) plus the in-flight/failed jobs
+    // that belong to it. Keyed off the release id when known, else the job group's release key.
+    private sealed record ActiveCard(string Key, string Title, string? CoverUrl, Release? Release, List<RipJob> Jobs);
+
+    private List<ActiveCard> BuildActiveCards(List<RipJob> areaJobs, Dictionary<Guid, Release> releasesById)
+    {
+        var cards = new List<ActiveCard>();
+
+        // Jobs whose release is loaded → one card per release, discs ordered.
+        foreach (var g in areaJobs
+                     .Where(j => j.ReleaseId is { } id && releasesById.ContainsKey(id))
+                     .GroupBy(j => j.ReleaseId!.Value))
+        {
+            var rel = releasesById[g.Key];
+            cards.Add(new ActiveCard(
+                rel.Id.ToString(), rel.DisplayName, rel.CoverUrl, rel,
+                g.OrderBy(j => j.DiscNumber ?? 0).ToList()));
+        }
+
+        // Orphan jobs (no loaded release, e.g. a rip started in another tab before this list reloaded)
+        // still surface — grouped the same way standalone jobs always were.
+        var orphans = areaJobs.Where(j => j.ReleaseId is not { } id || !releasesById.ContainsKey(id));
+        foreach (var grp in GroupByRelease(orphans))
+        {
+            var first = grp.Items[0];
+            cards.Add(new ActiveCard(
+                first.ReleaseKey ?? first.Id.ToString(),
+                grp.Title ?? first.ReleaseTitle ?? first.DiscName,
+                first.CoverUrl, null, grp.Items));
+        }
+        return cards;
+    }
 
     private void OnSessionChanged() => InvokeAsync(StateHasChanged);
 
     private void Toggle(Guid id) => _expanded = _expanded == id ? null : id;
 
-    private async Task ContributeAsync(Guid id)
-    {
-        // Open the hand-off on the Contributions page so the nav highlights Contributions (not Scan).
-        await Session.ContributeFromReleaseAsync(id);
-        Nav.NavigateTo("/contributions");
-    }
-
     private async Task DeleteAsync(Guid id)
     {
         await ReleaseStore.DeleteAsync(id);
-        _releases = await ReleaseStore.GetAllAsync();
+        await ReloadAsync();
         _confirmDelete = null;
         if (_expanded == id) _expanded = null;
     }
@@ -365,14 +460,6 @@ else
         RipJobStatus.Failed => "danger",
         RipJobStatus.Running => "info",
         RipJobStatus.Canceled => "secondary",
-        _ => "secondary",
-    };
-
-    private static string ReleaseColor(ReleaseStatus s) => s switch
-    {
-        ReleaseStatus.Ripped => "success",
-        ReleaseStatus.Ripping => "info",
-        ReleaseStatus.Partial => "warning",
         _ => "secondary",
     };
 
