@@ -885,16 +885,12 @@
         _coverMessage = null;
     }
 
-    // Convention-default slugs (discussion #59) shown as placeholders while the stored value is blank.
+    // Convention-default slugs (matching TheDiscDb's catalogue) shown as placeholders while blank.
     private static string ReleaseSlugDefault(Release release) =>
-        ContributionPlanBuilder.BuildReleaseSlug(
-            release.Year, release.Discs.FirstOrDefault()?.Format, release.Locale, release.RegionCode);
+        ContributionPlanBuilder.BuildReleaseSlug(release.Year, release.Discs.FirstOrDefault()?.Format);
 
     private static string DiscSlugDefault(Release release, ReleaseDisc disc) =>
-        ContributionPlanBuilder.BuildDiscSlug(
-            disc.Format,
-            release.IsSeries ? ContributionPlanBuilder.DiscSeason(disc) : null,
-            disc.DiscNumber, release.DiscCount);
+        ContributionPlanBuilder.BuildDiscSlug(disc.Format, ContributionPlanBuilder.SameFormatOrdinal(release, disc));
 
     // Type-aware naming suggestion (placeholder) + rule (tooltip), matching how the DiscDB catalogue
     // names titles: exact movie title (+ cut in parens when a disc has several), bare episode title,
