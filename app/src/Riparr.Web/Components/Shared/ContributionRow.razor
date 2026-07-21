@@ -126,7 +126,7 @@
                 }
                 <div class="col-4">
                     <label class="form-label form-label-sm text-muted mb-1"
-                           title="TheDiscDB release slug (year-format-country). Leave blank to use the suggested default.">
+                           title="TheDiscDB release slug (year-format, e.g. 2016-blu-ray). Leave blank to use the suggested default.">
                         Release slug
                     </label>
                     <input class="form-control form-control-sm @(ContributionPlanBuilder.IsConventionReleaseSlug(release.ReleaseSlug) ? "" : "border-warning")"
@@ -134,7 +134,7 @@
                     @if (!ContributionPlanBuilder.IsConventionReleaseSlug(release.ReleaseSlug))
                     {
                         <div class="form-text text-warning mt-1 mb-0">
-                            Unusual slug — convention is <code>year-format-country</code>, e.g. <code>2010-bd-us</code>
+                            Unusual slug — convention is <code>year-format</code>, e.g. <code>2016-blu-ray</code>
                         </div>
                     }
                 </div>
@@ -192,9 +192,9 @@
             <details class="text-muted small mb-3">
                 <summary>TheDiscDB naming conventions</summary>
                 <ul class="mb-0 mt-1">
-                    <li><strong>Release slug:</strong> <code>year-format-country</code>, e.g. <code>2010-bd-uk</code> — becomes part of the release URL. Leave blank to use the suggested default.</li>
-                    <li><strong>Disc slug:</strong> <code>format-sXXdYY</code> for TV discs (<code>bd-s01d01</code> = season 1, disc 1); just the format code for movies.</li>
-                    <li><strong>Format codes:</strong> <code>bd</code> (Blu-ray), <code>4k</code> (4K UHD), <code>dvd</code>.</li>
+                    <li><strong>Release slug:</strong> <code>year-format</code>, e.g. <code>2016-blu-ray</code> — becomes part of the release URL. Leave blank to use the suggested default.</li>
+                    <li><strong>Disc slug:</strong> the format token (<code>blu-ray</code>, <code>4k</code>, <code>dvd</code>), with <code>-2</code>, <code>-3</code> for further discs of the same format (<code>blu-ray</code>, <code>blu-ray-2</code>).</li>
+                    <li><strong>Format codes:</strong> <code>blu-ray</code> (Blu-ray), <code>4k</code> (4K UHD), <code>dvd</code>.</li>
                     <li><strong>Main feature:</strong> the movie's exact title, e.g. <code>Blade Runner</code>. If the disc has more than one cut, append the cut in parentheses: <code>Kingdom of Heaven (Director's Cut)</code>, <code>… (Theatrical)</code>, <code>… (Extended Edition)</code>. This never leaks into your library filenames — when ripping a multi-cut disc, Riparr lifts the parenthetical into a Plex <code>{edition-…}</code> tag and keeps the movie title clean (e.g. <code>This Is 40 (2012) {edition-Unrated}.mkv</code>).</li>
                     <li><strong>TV episode:</strong> just the episode's title, e.g. <code>Currahee</code> — no show name or SxxExx prefix; set the Season and Episode fields instead.</li>
                     <li><strong>Extras:</strong> the name shown in the disc menu, in Title Case, e.g. <code>Introduction by Ridley Scott</code>, <code>Deleted &amp; Extended Scenes</code>, <code>Trailers &amp; TV Spots</code>.</li>
@@ -234,10 +234,10 @@
                     <input class="form-control form-control-sm @(ContributionPlanBuilder.IsConventionDiscSlug(disc.Slug) ? "" : "border-warning")"
                            style="max-width: 8rem;" @bind="disc.Slug"
                            placeholder="@DiscSlugDefault(release, disc)"
-                           title="TheDiscDB disc slug (e.g. bd-s01d01). Leave blank to use the suggested default." />
+                           title="TheDiscDB disc slug (e.g. blu-ray, or blu-ray-2 for a second disc). Leave blank to use the suggested default." />
                     @if (!ContributionPlanBuilder.IsConventionDiscSlug(disc.Slug))
                     {
-                        <span class="text-warning" title="Unusual slug — convention is format-sXXdYY for TV (bd-s01d01), or bd / 4k / dvd for movies">⚠</span>
+                        <span class="text-warning" title="Unusual slug — convention is blu-ray / 4k / dvd, with -2, -3 for further discs of the same format">⚠</span>
                     }
                     @if (DiscBadge(disc) is { } b) { <span class="badge bg-@b.Color">@b.Text</span> }
                     <button class="btn btn-sm btn-outline-danger ms-auto text-nowrap"
