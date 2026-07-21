@@ -62,6 +62,34 @@ public sealed partial class AmazonScraper(HttpClient http, ILogger<AmazonScraper
         }
     }
 
+    public async Task<AmazonMetadata?> LookupByAsinAsync(string asin, CancellationToken ct = default)
+    {
+        // Direct product-page scrape — skips the UPC search step. Same failure modes and logging as the
+        // UPC path so a CAPTCHA wall vs a genuinely dead ASIN stays distinguishable in the logs.
+        if (string.IsNullOrWhiteSpace(asin)) return null;
+        asin = asin.Trim();
+
+        try
+        {
+            var productContent = await GetPageAsync($"https://www.amazon.com/dp/{asin}", ct);
+            return ScrapeMetadata(asin, productContent);
+        }
+        catch (OperationCanceledException)
+        {
+            throw; // caller cancellation is not a scrape failure
+        }
+        catch (InvalidOperationException ex)
+        {
+            logger.LogWarning(ex, "Amazon lookup for ASIN {Asin} was blocked or returned an error.", asin);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Amazon lookup for ASIN {Asin} failed unexpectedly.", asin);
+            return null;
+        }
+    }
+
     private async Task<string> GetPageAsync(string url, CancellationToken ct)
     {
         using var resp = await http.GetAsync(url, ct);
