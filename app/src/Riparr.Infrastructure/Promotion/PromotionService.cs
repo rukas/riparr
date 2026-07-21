@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Riparr.Core.Abstractions;
@@ -42,8 +43,32 @@ public sealed class PromotionService(
     IOptionsMonitor<RiparrOptions> options,
     ILogger<PromotionService> logger)
 {
+    // Releases with a promote currently in flight. The moves run on a detached Task.Run that outlives the
+    // UI component that started them, and that component is disposed + recreated whenever its release moves
+    // between the Rips page's sections (a background DiscDB re-check flipping it to "submitted") or the user
+    // navigates away and back — each time re-enabling the Promote button. Without this guard a second click
+    // starts a concurrent run over the same source files: the two loops race File.Move, so NonColliding
+    // writes " (2)" duplicates and one side throws "used by another process". Single-flight per release
+    // closes that race (the PromotedAt check below only catches an already-finished promote, not a live one).
+    private readonly ConcurrentDictionary<Guid, byte> _inFlight = new();
+
     public async Task<PromotionResult> PromoteAsync(
         Guid releaseId, IProgress<PromotionProgress>? progress = null, CancellationToken ct = default)
+    {
+        if (!_inFlight.TryAdd(releaseId, 0))
+            return Fail("", "A promotion for this release is already in progress.");
+        try
+        {
+            return await PromoteCoreAsync(releaseId, progress, ct);
+        }
+        finally
+        {
+            _inFlight.TryRemove(releaseId, out _);
+        }
+    }
+
+    private async Task<PromotionResult> PromoteCoreAsync(
+        Guid releaseId, IProgress<PromotionProgress>? progress, CancellationToken ct)
     {
         // Plan from the freshest stored copy — never a UI-passed one (same re-apply-your-own-intent
         // discipline as every other Release writer).
@@ -215,7 +240,12 @@ public sealed class PromotionService(
         foreach (var move in plan.Moves)
         {
             current++;
-            progress?.Report(new PromotionProgress(current, total, Path.GetFileName(move.SourcePath)));
+            // A progress sink bound to the Blazor circuit's sync context can throw on this worker thread
+            // once that circuit is torn down (the user navigated away mid-promote). Never let a cosmetic
+            // progress tick abort the move loop — a half-finished promote leaves files split across staging
+            // and the library. The moves themselves run to completion regardless of who's watching.
+            try { progress?.Report(new PromotionProgress(current, total, Path.GetFileName(move.SourcePath))); }
+            catch { /* progress is advisory only */ }
             // Re-check at execution time — the plan's probe result may be stale.
             if (!File.Exists(move.SourcePath))
             {
