@@ -36,13 +36,18 @@
             <StatusBadges Release="release" Promoting="Promoting" />
         </Badges>
         <Actions>
-            <button class="btn btn-sm btn-outline-secondary" @onclick="ToggleOpen">
-                @(isOpen ? "Collapse" : "Edit")
-            </button>
-            <button class="btn btn-sm btn-outline-primary" @onclick="() => AddDisc(release)"
-                    title="Insert the next disc, then scan it and add it to this release">
-                + Add disc
-            </button>
+            @* Once promoted, the release is finalized in the library — no more editing its titles/metadata
+               or adding discs to it. *@
+            @if (release.PromotedAt is null)
+            {
+                <button class="btn btn-sm btn-outline-secondary" @onclick="ToggleOpen">
+                    @(isOpen ? "Collapse" : "Edit")
+                </button>
+                <button class="btn btn-sm btn-outline-primary" @onclick="() => AddDisc(release)"
+                        title="Insert the next disc, then scan it and add it to this release">
+                    + Add disc
+                </button>
+            }
             @if (release.ContributionSkipped)
             {
                 <button class="btn btn-sm btn-outline-secondary" @onclick="() => SetContributionSkippedAsync(release, false)"
