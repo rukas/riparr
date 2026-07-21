@@ -91,6 +91,12 @@ public sealed class Release
 
     public List<ReleaseDisc> Discs { get; set; } = [];
 
+    /// <summary>User asserted on the Rips page that they're done ripping this release even though not every
+    /// catalogued disc was inserted (e.g. they only wanted the 4K disc of a Blu-ray + 4K set). Once set,
+    /// <see cref="RecomputeStatus"/> counts only the discs actually present instead of <see cref="DiscCount"/>,
+    /// so the release reads as fully "Ripped" rather than sitting in progress forever.</summary>
+    public bool RipComplete { get; set; }
+
     public ReleaseStatus Status { get; set; } = ReleaseStatus.Scanned;
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
@@ -160,20 +166,32 @@ public sealed class Release
     }
 
     /// <summary>Recompute <see cref="Status"/> from the discs' rip states. Call after any rip update.
-    /// "Ripped" requires every <em>catalogued</em> disc (see <see cref="DiscCount"/>), so a matched
-    /// multi-disc release stays in progress until the discs the user hasn't inserted are also done.</summary>
+    /// "Ripped" normally requires every <em>catalogued</em> disc (see <see cref="DiscCount"/>), so a matched
+    /// multi-disc release stays in progress until the discs the user hasn't inserted are also done — unless
+    /// <see cref="RipComplete"/> is set, which counts only the discs actually present.</summary>
     public void RecomputeStatus()
     {
         if (Discs.Count == 0 || Discs.All(d => d.RipState == RipDiscState.NotRipped))
+        {
             Status = ReleaseStatus.Scanned;
-        else if (RippedDiscCount >= DiscCount && Discs.All(d => d.RipState == RipDiscState.Ripped))
+            return;
+        }
+        // A disc actively ripping is the only true "Ripping" — check it before deciding done vs. partial.
+        if (Discs.Any(d => d.RipState == RipDiscState.Ripping))
+        {
+            Status = ReleaseStatus.Ripping;
+            return;
+        }
+        // How many discs we expect ripped: the catalogued count normally, or just the ones present once the
+        // user has marked the release complete (the discs they skipped aren't coming).
+        var expected = RipComplete ? Discs.Count : DiscCount;
+        if (RippedDiscCount >= expected && Discs.All(d => d.RipState == RipDiscState.Ripped))
             Status = ReleaseStatus.Ripped;
-        else if (Discs.Any(d => d.RipState == RipDiscState.Ripping))
-            Status = ReleaseStatus.Ripping;
-        else if (Discs.Any(d => d.RipState is RipDiscState.Failed or RipDiscState.Partial))
-            Status = ReleaseStatus.Partial;
         else
-            Status = ReleaseStatus.Ripping;
+            // Some discs ripped, the rest failed/partial or simply not inserted, and nothing is in flight —
+            // that's a partial rip, not an active one. (This used to fall through to "Ripping", which left a
+            // stuck "Ripping…" on a release the user had stopped ripping.)
+            Status = ReleaseStatus.Partial;
     }
 
     private static RipDiscState DeriveDiscState(List<ReleaseTitle> titles)
