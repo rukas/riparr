@@ -19,8 +19,8 @@ public sealed record PromotionResult(
     IReadOnlyList<string> SkippedMissing,
     IReadOnlyList<string> Errors);
 
-/// <summary>Progress tick for a promote run: the file currently being moved and its position in the plan
-/// (<see cref="Current"/> of <see cref="Total"/>).</summary>
+/// <summary>Progress tick for a promote run: the destination (library-layout) file name currently being
+/// written and its position in the plan (<see cref="Current"/> of <see cref="Total"/>).</summary>
 public sealed record PromotionProgress(int Current, int Total, string FileName);
 
 /// <summary>Outcome of removing a single disc from a release. <see cref="ReleaseDeleted"/> is true when the
@@ -244,7 +244,8 @@ public sealed class PromotionService(
             // once that circuit is torn down (the user navigated away mid-promote). Never let a cosmetic
             // progress tick abort the move loop — a half-finished promote leaves files split across staging
             // and the library. The moves themselves run to completion regardless of who's watching.
-            try { progress?.Report(new PromotionProgress(current, total, Path.GetFileName(move.SourcePath))); }
+            // Report the library-layout destination name (what the file becomes), not the staging source.
+            try { progress?.Report(new PromotionProgress(current, total, Path.GetFileName(move.DestinationPath))); }
             catch { /* progress is advisory only */ }
             // Re-check at execution time — the plan's probe result may be stale.
             if (!File.Exists(move.SourcePath))

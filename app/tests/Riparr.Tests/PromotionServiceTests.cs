@@ -234,6 +234,29 @@ public class PromotionServiceTests : IDisposable
         Assert.NotNull((await store.GetAsync(release.Id))!.PromotedAt);
     }
 
+    // Progress ticks name the library-layout destination file (what the file becomes), not the staging
+    // source (e.g. "title01 (1_35_15, 1 seg).mkv") that means nothing to the user.
+    [Fact]
+    public async Task ProgressReportsDestinationFileNames()
+    {
+        Directory.CreateDirectory(MoviesRoot);
+        var (service, store) = NewService();
+        var release = StagedRelease();
+        await store.UpsertAsync(release);
+
+        var reported = new List<string>();
+        var progress = new DelegateProgress(p => { lock (reported) reported.Add(p.FileName); });
+
+        var result = await service.PromoteAsync(release.Id, progress);
+
+        Assert.True(result.Success);
+        Assert.Contains("This Is 40 (2012).mkv", reported);
+        Assert.Contains("Making Of-other.mkv", reported);
+        // Never the staging source names.
+        Assert.DoesNotContain("title00.mkv", reported);
+        Assert.DoesNotContain("title01.mkv", reported);
+    }
+
     // Two overlapping promotes of the same release must not race the same files (which is what produced the
     // " (2)" duplicates). While one run is in flight, a second is rejected outright rather than run alongside.
     [Fact]
