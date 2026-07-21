@@ -29,6 +29,9 @@
         // No editing once it's catalogued in TheDiscDB or the user's own contribution has been imported —
         // its metadata is canonical then. A non-editable row can't be expanded either.
         var canEdit = !(release.Identified || release.AllImported);
+        // Add disc only while the release is still being assembled: editable, and not yet finalized into
+        // the library (promoting is a one-shot, so a disc added afterwards couldn't be promoted anyway).
+        var canAddDisc = canEdit && release.PromotedAt is null;
         var isOpen = _open && canEdit;
     }
     <MediaRow Title="@release.DisplayName" CoverUrl="@release.CoverUrl" DetailsOpen="isOpen">
@@ -40,17 +43,20 @@
         </Badges>
         <Actions>
             @* Edit is dropped once the metadata is canonical (in TheDiscDB, or the user's own contribution
-               was imported) — nothing left to edit. Add disc stays. *@
+               was imported); Add disc is dropped once it's canonical or already promoted. *@
             @if (canEdit)
             {
                 <button class="btn btn-sm btn-outline-secondary" @onclick="ToggleOpen">
                     @(isOpen ? "Collapse" : "Edit")
                 </button>
             }
-            <button class="btn btn-sm btn-outline-primary" @onclick="() => AddDisc(release)"
-                    title="Insert the next disc, then scan it and add it to this release">
-                + Add disc
-            </button>
+            @if (canAddDisc)
+            {
+                <button class="btn btn-sm btn-outline-primary" @onclick="() => AddDisc(release)"
+                        title="Insert the next disc, then scan it and add it to this release">
+                    + Add disc
+                </button>
+            }
             @if (release.ContributionSkipped)
             {
                 <button class="btn btn-sm btn-outline-secondary" @onclick="() => SetContributionSkippedAsync(release, false)"
