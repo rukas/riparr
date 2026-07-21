@@ -1,3 +1,7 @@
+@using Riparr.Core.Abstractions
+@using Riparr.Infrastructure.Services
+@implements IDisposable
+
 <div class="top-row ps-3 navbar navbar-dark">
     <div class="container-fluid">
         <a class="navbar-brand d-flex align-items-center gap-2" href="">
@@ -29,6 +33,13 @@
         <div class="nav-item px-3">
             <NavLink class="nav-link" href="jobs">
                 <span class="bi bi-film-nav-menu" aria-hidden="true"></span> Rips
+                @if (_reidentifiedCount > 0)
+                {
+                    <span class="badge bg-info text-dark rounded-pill ms-auto"
+                          title="@_reidentifiedCount release@(_reidentifiedCount == 1 ? " was" : "s were") found in TheDiscDB by the background re-check — ready to promote">
+                        @_reidentifiedCount
+                    </span>
+                }
             </NavLink>
         </div>
 
@@ -70,10 +81,14 @@
     private const string Version = "v0.0.0-dev";
 
     [Inject] private IWebHostEnvironment Env { get; set; } = default!;
+    [Inject] private IReleaseStore ReleaseStore { get; set; } = default!;
+    [Inject] private DiscDbRecheckService Recheck { get; set; } = default!;
+    [Inject] private NavigationManager Nav { get; set; } = default!;
 
     private string? _logoPath;
+    private int _reidentifiedCount;
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
         // First logo file present in wwwroot wins; none → placeholder mark renders instead.
         foreach (var candidate in new[] { "logo.svg", "logo.png" })
@@ -84,6 +99,42 @@
                 break;
             }
         }
+
+        Recheck.Changed += OnRecheckChanged;
+        // Also refresh on navigation so the badge clears once the user promotes and moves on
+        // (promotion itself raises no event; the layout otherwise renders once per circuit).
+        Nav.LocationChanged += OnLocationChanged;
+        await RefreshReidentifiedCountAsync();
+    }
+
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
+        OnRecheckChanged();
+
+    // Releases the background DiscDB re-check identified that are still waiting to be promoted —
+    // the one state a user can't otherwise see without visiting /contributions.
+    private async Task RefreshReidentifiedCountAsync()
+    {
+        try
+        {
+            _reidentifiedCount = (await ReleaseStore.GetAllAsync())
+                .Count(r => r.ReidentifiedAt is not null && r.PromotedAt is null);
+        }
+        catch
+        {
+            // The badge is cosmetic — never let a store hiccup break the nav.
+        }
+    }
+
+    private void OnRecheckChanged() => InvokeAsync(async () =>
+    {
+        await RefreshReidentifiedCountAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        Recheck.Changed -= OnRecheckChanged;
+        Nav.LocationChanged -= OnLocationChanged;
     }
 }
 

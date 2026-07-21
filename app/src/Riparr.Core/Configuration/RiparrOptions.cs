@@ -14,6 +14,7 @@ public sealed class RiparrOptions
     public NamingOptions Naming { get; set; } = new();
     public ContributionOptions Contribution { get; set; } = new();
     public TrackSelectionOptions Tracks { get; set; } = new();
+    public MonitorOptions Monitor { get; set; } = new();
     public MockOptions Mock { get; set; } = new();
 
     /// <summary>
@@ -67,6 +68,14 @@ public sealed class DiscDbOptions
 {
     public string ApiUrl { get; set; } = "https://thediscdb.com/graphql/";
     public string ImageBaseUrl { get; set; } = "https://thediscdb.com/images/";
+
+    /// <summary>Periodically re-query TheDiscDB for unidentified releases' content hashes, so a disc
+    /// somebody contributes after we ripped it still picks up its catalogue names automatically.</summary>
+    public bool RecheckEnabled { get; set; } = true;
+
+    /// <summary>Hours between scheduled re-checks. Clamped to ≥ 1; keep it generous — TheDiscDB is a
+    /// small community service, and a new contribution appearing is a rare event.</summary>
+    public int RecheckIntervalHours { get; set; } = 12;
 }
 
 /// <summary>
@@ -103,6 +112,27 @@ public sealed class ContributionOptions
 
     /// <summary>When the browser extension successfully pushed a session cookie last.</summary>
     public DateTimeOffset? CookieLastSyncedAt { get; set; }
+}
+
+/// <summary>
+/// Disc-insertion monitoring. When enabled, a background worker polls the optical drives, and a
+/// newly inserted disc is identified (content-hash lookup against TheDiscDB) and — with
+/// <see cref="AutoScan"/> — immediately scanned with MakeMKV, so the Review screen is one click
+/// away by the time the user reaches the browser. Works per drive, so multi-drive hosts can have
+/// several discs detected/scanned/ripping at once.
+/// </summary>
+public sealed class MonitorOptions
+{
+    /// <summary>Poll the drives in the background for disc insertion/removal. Off, detection still
+    /// runs while the scan page is open (the page polls), just not in the background.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Seconds between drive polls. Clamped to ≥ 1. The probe is cheap (no disc read).</summary>
+    public int PollSeconds { get; set; } = 3;
+
+    /// <summary>Automatically run the full MakeMKV scan when a disc is detected. Off, detection still
+    /// shows the disc on the drive board and scanning becomes a per-drive button.</summary>
+    public bool AutoScan { get; set; } = true;
 }
 
 /// <summary>Which subtitle languages are kept by default.</summary>
