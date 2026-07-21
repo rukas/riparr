@@ -1,0 +1,81 @@
+@* Two explicit, labeled status dimensions for a release card, shown wherever a release renders
+   (Active / Contributions / Library) so the meaning is always spelled out:
+     • Contribution — where the release stands with TheDiscDB.
+     • Files         — where the ripped files are in the pipeline (ripping → staging → library).
+   Chips use Bootstrap's theme-aware subtle/emphasis colour tokens, so they adapt to light/dark. *@
+@using Riparr.Core.Models
+@using Riparr.Core.Releases
+
+<div class="statuses">
+    <div class="status">
+        <span class="status__label">Contribution</span>
+        @Chip(_contribution)
+    </div>
+    <div class="status">
+        <span class="status__label">Files</span>
+        @Chip(_location)
+    </div>
+</div>
+
+@{
+    RenderFragment Chip((string Text, string Tone, string? Icon) s) =>
+        @<span class="status__chip status__chip--@s.Tone @(s.Icon is null ? null : "status__chip--icon")">
+            @if (s.Icon is { } ic)
+            {
+                <span class="status__glyph" aria-hidden="true">@ic</span>
+            }
+            @s.Text
+        </span>;
+}
+
+@code {
+    [Parameter, EditorRequired] public Release Release { get; set; } = default!;
+
+    /// <summary>A rip for this release is in flight — Location reads "Ripping…".</summary>
+    [Parameter] public bool Ripping { get; set; }
+
+    /// <summary>The most recent rip failed — Location reads "Rip failed".</summary>
+    [Parameter] public bool Failed { get; set; }
+
+    private (string Text, string Tone, string? Icon) _contribution;
+    private (string Text, string Tone, string? Icon) _location;
+
+    protected override void OnParametersSet()
+    {
+        _contribution = ContributionStatus(Release);
+        _location = LocationStatus(Release, Ripping, Failed);
+    }
+
+    // Contribution — the TheDiscDB workflow state. Two ways a release ends up in the database: the user
+    // contributed it themselves (their submission was imported → starred "Contributed by you"), or it was
+    // already catalogued when the disc was matched at scan ("In TheDiscDB"). Otherwise an unmatched disc
+    // walks the workflow: needs naming → ready → submitted.
+    private static (string Text, string Tone, string? Icon) ContributionStatus(Release r)
+    {
+        if (r.AllImported) return ("Contributed by you", "success", "★");
+        if (r.Identified) return ("In TheDiscDB", "success", null);
+        if (r.AllSubmitted) return ("Submitted", "primary", null);
+        if (r.AllTitlesNamed) return ("Ready to submit", "info", null);
+        var n = r.UnnamedTitleCount;
+        return ($"{n} title{(n == 1 ? "" : "s")} to name", "warning", null);
+    }
+
+    // Location — where the files are. Identified rips go straight to the library; unmatched rips sit in
+    // the identify staging area until they're promoted into the library.
+    private static (string Text, string Tone, string? Icon) LocationStatus(Release r, bool ripping, bool failed)
+    {
+        if (failed) return ("Rip failed", "danger", null);
+        if (ripping) return ("Ripping…", "info", null);
+        if (r.Identified)
+        {
+            return r.Status switch
+            {
+                ReleaseStatus.Ripped => ("Library", "success", null),
+                ReleaseStatus.Partial => ("Library · partial", "warning", null),
+                ReleaseStatus.Ripping => ("Ripping…", "info", null),
+                _ => ("Not ripped", "muted", null),
+            };
+        }
+        return r.PromotedAt is not null ? ("Library", "success", null) : ("Staging", "info", null);
+    }
+}

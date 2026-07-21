@@ -10,4 +10,11 @@ namespace Riparr.Core.Abstractions;
 public interface IAmazonScraper
 {
     Task<AmazonMetadata?> LookupByUpcAsync(string upc, CancellationToken ct = default);
+
+    /// <summary>
+    /// Scrape a known ASIN's product page directly (no UPC search step) for its cover + basic metadata.
+    /// Used when the user supplies/corrects the ASIN on the contribution editor to pull the disc's box
+    /// art. Returns <c>null</c> when Amazon has nothing or blocks the request.
+    /// </summary>
+    Task<AmazonMetadata?> LookupByAsinAsync(string asin, CancellationToken ct = default);
 }
