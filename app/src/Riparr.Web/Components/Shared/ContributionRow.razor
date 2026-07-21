@@ -425,7 +425,8 @@
                                     </td>
                                 }
                                 <td class="text-center">
-                                    <input class="form-check-input" type="checkbox" @bind="title.Included"
+                                    <input class="form-check-input" type="checkbox" checked="@title.Included"
+                                           @onchange="e => SetIncluded(title, (bool)(e.Value ?? false))"
                                            title="@(title.Included ? "In the contribution — uncheck to exclude this title" : "Excluded — check to include it in the contribution")" />
                                 </td>
                                 <td class="text-center">
@@ -560,6 +561,15 @@
     private string? _error;
 
     private void ToggleOpen() => _open = !_open;
+
+    // Contribute drives Library: nothing goes into the library that isn't being contributed, so dropping a
+    // title from the contribution drops it from the library promote too (the Library box is disabled until
+    // it's contributed again).
+    private static void SetIncluded(ReleaseTitle title, bool included)
+    {
+        title.Included = included;
+        if (!included) title.PromoteToLibrary = false;
+    }
 
     private Task NotifyChangedAsync() => OnChanged.InvokeAsync();
 
