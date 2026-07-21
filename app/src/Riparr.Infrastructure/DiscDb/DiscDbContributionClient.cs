@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
@@ -6,6 +7,7 @@ using Microsoft.Extensions.Options;
 using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
 using Riparr.Core.Contribution;
+using Riparr.Core.Metadata;
 
 namespace Riparr.Infrastructure.DiscDb;
 
@@ -63,9 +65,11 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
                 if (string.IsNullOrWhiteSpace(plan.ExternalId))
                     return (new(false, "This release has no TMDB id, which TheDiscDB requires to create a contribution. Match it to a DiscDB title first."), false);
 
+                var (frontImageUrl, storageId) = await ResolveCoverAsync(plan.CoverUrl, ct);
+
                 var r = await MutateAsync(
                     "mutation($input: CreateContributionInput!){ createContribution(input:$input){ userContribution{ encodedId } errors{ code:__typename ... on Error{ message } } } }",
-                    new { input = new { input = BuildContributionInput(plan) } },
+                    new { input = new { input = BuildContributionInput(plan, frontImageUrl, storageId) } },
                     "createContribution", "userContribution", ct);
                 if (!r.Ok) return (new(false, r.Error, ContributionId: cid, CookieExpired: r.CookieExpired), false);
                 cid = r.Id;
@@ -185,7 +189,10 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
 
     // ---- GraphQL payload builders ------------------------------------------------------------------
 
-    private static object BuildContributionInput(ContributionPlan plan) => new
+    // frontImageUrl is either a remote http(s) URL (server downloads it) or a "{storageId}/front.jpg" path
+    // backed by a pre-uploaded blob — both resolved by ResolveCoverAsync, which also owns the storageId the
+    // upload was keyed by, so the server's post-create MoveImages step finds the uploaded cover.
+    private static object BuildContributionInput(ContributionPlan plan, string frontImageUrl, Guid storageId) => new
     {
         mediaType = NormalizeMediaType(plan.MediaType),
         externalId = plan.ExternalId,
@@ -193,14 +200,14 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
         releaseDate = ReleaseDateIso(plan.ReleaseDate, plan.Year),
         asin = plan.Asin ?? "",
         upc = plan.Upc ?? "",
-        frontImageUrl = plan.CoverUrl ?? "",
+        frontImageUrl,
         releaseTitle = plan.ReleaseTitle ?? plan.MediaTitle ?? "",
         releaseSlug = plan.ReleaseSlug ?? "",
         regionCode = plan.RegionCode ?? "",
         locale = plan.Locale ?? "",
         title = plan.MediaTitle ?? plan.ReleaseTitle ?? "",
         year = plan.Year?.ToString() ?? "",
-        storageId = Guid.NewGuid().ToString(),
+        storageId = storageId.ToString(),
         status = "PENDING", // HotChocolate enum values are CONSTANT_CASE (UserContributionStatus.Pending)
         // Optional: links a box-set member movie's contribution into its boxset draft (null otherwise).
         boxsetId = plan.BoxsetId,
@@ -228,7 +235,7 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
                             releaseDate = ReleaseDateIso(plan.ReleaseDate, plan.Year),
                             locale = plan.Locale,
                             regionCode = plan.RegionCode,
-                            frontImageUrl = plan.CoverUrl,
+                            frontImageUrl = HttpImageUrl(plan.CoverUrl),
                         },
                     },
                 },
@@ -313,6 +320,64 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
         season = item.Season?.ToString(),
         episode = item.Episode?.ToString(),
     };
+
+    /// <summary>
+    /// Resolve the <c>createContribution</c> cover into a (frontImageUrl, storageId) pair, mirroring the
+    /// site's own flow. A remote http(s) cover is passed straight through — the server downloads it — with a
+    /// throwaway storageId. A locally-uploaded cover is a multi-MB <c>data:</c> URI the server can't fetch, so
+    /// its bytes are uploaded to the authed image endpoint (keyed by a fresh storageId) and then referenced as
+    /// <c>{storageId}/front.jpg</c>; the server's post-create MoveImages step promotes it. If the upload fails
+    /// the cover is dropped (empty url) rather than failing the whole contribution.
+    /// </summary>
+    private async Task<(string frontImageUrl, Guid storageId)> ResolveCoverAsync(string? coverUrl, CancellationToken ct)
+    {
+        var storageId = Guid.NewGuid();
+        if (IsHttpUrl(coverUrl))
+            return (coverUrl!, storageId);
+
+        if (DataUri.TryDecodeBase64(coverUrl, out var bytes, out var mediaType) && bytes.Length > 0
+            && await UploadFrontImageAsync(storageId, bytes, mediaType, ct))
+            return ($"{storageId}/front.jpg", storageId);
+
+        // No cover, an unfetchable data URI we couldn't upload, or a non-image value — omit it.
+        return ("", storageId);
+    }
+
+    /// <summary>POST the cover bytes to the authed front-image upload endpoint (keyed by storageId), replaying
+    /// the session cookie. The handler takes the first file of the multipart body, so the field name is
+    /// arbitrary; returns whether the upload succeeded (best-effort — the caller drops the cover on failure).</summary>
+    private async Task<bool> UploadFrontImageAsync(Guid storageId, byte[] bytes, string mediaType, CancellationToken ct)
+    {
+        try
+        {
+            using var content = new MultipartFormDataContent();
+            var file = new ByteArrayContent(bytes);
+            if (MediaTypeHeaderValue.TryParse(mediaType, out var parsed))
+                file.Headers.ContentType = parsed;
+            content.Add(file, "front", "front.jpg");
+
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"{BaseUrl.TrimEnd('/')}/api/contribute/images/front/upload/{storageId}")
+            {
+                Content = content,
+            };
+            req.Headers.Add("Cookie", $".AspNetCore.Identity.Application={Config.AuthCookie}");
+
+            using var resp = await http.SendAsync(req, ct);
+            return resp.IsSuccessStatusCode;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            return false;
+        }
+    }
+
+    // A locally-uploaded cover is a "data:" URI (not fetchable server-side); only http(s) covers can be sent
+    // straight through as a URL. Used by the boxset path, which has no pre-create upload step of its own yet.
+    private static bool IsHttpUrl(string? url) =>
+        url is not null && (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
+
+    private static string HttpImageUrl(string? coverUrl) => IsHttpUrl(coverUrl) ? coverUrl! : "";
 
     // DiscDB's mediaType is lowercase "movie"/"series" (Release.MediaType / DiscDB carry "Movie"/"Series"/"TV").
     private static string NormalizeMediaType(string? mediaType) =>
