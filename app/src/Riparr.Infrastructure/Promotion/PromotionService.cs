@@ -205,6 +205,28 @@ public sealed class PromotionService(
         return new DiscRemovalResult(errors.Count == 0, deleted, wasLastDisc, errors);
     }
 
+    /// <summary>
+    /// Delete a whole release and the ripped files it still has in the identify staging area — for
+    /// discarding a rip the user doesn't want to keep, contribute, or promote, so nothing is left orphaned
+    /// under <c>_identify</c>. Files that already live in the media library (outside the identify root) are
+    /// never touched. File deletes are best-effort and reported; the release record is removed regardless.
+    /// </summary>
+    public async Task<DiscRemovalResult> DeleteReleaseAsync(Guid releaseId, CancellationToken ct = default)
+    {
+        var release = await releases.GetAsync(releaseId, ct);
+        if (release is null)
+            return new DiscRemovalResult(false, 0, false, ["Release not found."]);
+
+        var identifyRoot = Path.GetFullPath(options.CurrentValue.Output.IdentifyPath);
+        var (deleted, errors) = await Task.Run(() => DeleteStagedFiles(release, identifyRoot), ct);
+        await releases.DeleteAsync(releaseId, ct);
+
+        logger.LogInformation(
+            "Deleted release {ReleaseId}: removed {Deleted} staged file(s), {Errors} error(s)",
+            releaseId, deleted, errors.Count);
+        return new DiscRemovalResult(errors.Count == 0, deleted, true, errors);
+    }
+
     // Delete a disc's ripped files (each included/ripped title's OutputPath), then tidy the directories
     // they lived in: an orphaned front.jpg (the only survivor) and the folder itself when it's now empty.
     // Empty-only guards mean a shared library folder that still holds other discs' files is left intact.
@@ -244,6 +266,78 @@ public sealed class PromotionService(
                 if (!Directory.Exists(dir)) return;
                 var remaining = Directory.EnumerateFileSystemEntries(dir).ToList();
                 // Orphaned cover art: if the disc's files are gone and only front.jpg is left, clear it too.
+                if (remaining is [var only] && string.Equals(Path.GetFileName(only), "front.jpg", StringComparison.OrdinalIgnoreCase))
+                {
+                    File.Delete(only);
+                    remaining = [];
+                }
+                if (remaining.Count == 0) Directory.Delete(dir);
+            }, dir);
+        }
+
+        return (deleted, errors);
+    }
+
+    // Delete every ripped file of a release that still sits in the identify staging area, then tidy the
+    // folders they lived in (an orphaned front.jpg, then now-empty dirs, deepest first). The identify-root
+    // guard means a title already promoted into the library is left untouched, and the identify root itself
+    // is never removed.
+    private (int Deleted, List<string> Errors) DeleteStagedFiles(Release release, string identifyRoot)
+    {
+        var deleted = 0;
+        var errors = new List<string>();
+        var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void TrackDir(string? dir)
+        {
+            if (string.IsNullOrWhiteSpace(dir)) return;
+            var full = Path.GetFullPath(dir);
+            // Staging subfolders only — never the identify root itself.
+            if (PromotionPlanner.IsStaged(full, identifyRoot)
+                && !full.Equals(identifyRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                dirs.Add(full);
+            }
+        }
+
+        foreach (var disc in release.Discs)
+        {
+            TrackDir(disc.OutputDirectory);
+
+            var files = disc.Titles
+                .Select(t => t.OutputPath)
+                .Where(p => !string.IsNullOrWhiteSpace(p) && PromotionPlanner.IsStaged(p!, identifyRoot))
+                .Select(p => p!)
+                .Distinct(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var file in files)
+            {
+                try
+                {
+                    if (!File.Exists(file)) continue;
+                    TrackDir(Path.GetDirectoryName(file));
+                    File.Delete(file);
+                    deleted++;
+                }
+                catch (Exception ex)
+                {
+                    errors.Add($"{Path.GetFileName(file)}: {ex.Message}");
+                    logger.LogError(ex, "Delete-release: failed to delete {File}", file);
+                }
+            }
+        }
+
+        // A multi-disc set's shared folder empties out once its per-disc folders go — include the parents.
+        foreach (var dir in dirs.ToList())
+            TrackDir(Path.GetDirectoryName(dir));
+
+        // Deepest-first so child folders are gone before a parent is checked for emptiness.
+        foreach (var dir in dirs.OrderByDescending(d => d.Length))
+        {
+            TryDelete(() =>
+            {
+                if (!Directory.Exists(dir)) return;
+                var remaining = Directory.EnumerateFileSystemEntries(dir).ToList();
                 if (remaining is [var only] && string.Equals(Path.GetFileName(only), "front.jpg", StringComparison.OrdinalIgnoreCase))
                 {
                     File.Delete(only);
