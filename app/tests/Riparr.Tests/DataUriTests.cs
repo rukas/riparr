@@ -18,6 +18,18 @@ public class DataUriTests
     }
 
     [Theory]
+    [InlineData("data:image/jpeg;base64,{0}", "image/jpeg")]
+    [InlineData("data:image/png;base64,{0}", "image/png")]
+    [InlineData("data:;base64,{0}", "application/octet-stream")]   // no declared type → default
+    public void SurfacesDeclaredMediaType(string template, string expected)
+    {
+        var uri = string.Format(template, Convert.ToBase64String(Encoding.ASCII.GetBytes("x")));
+
+        Assert.True(DataUri.TryDecodeBase64(uri, out _, out var mediaType));
+        Assert.Equal(expected, mediaType);
+    }
+
+    [Theory]
     [InlineData("https://m.media-amazon.com/images/I/abc.jpg")]   // normal URL → download instead
     [InlineData("http://thediscdb.com/images/Movie/x/cover.jpg")]
     [InlineData("data:image/png,not-base64-plain-text")]          // data URI but not base64
