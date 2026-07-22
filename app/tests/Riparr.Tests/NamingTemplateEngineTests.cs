@@ -58,18 +58,17 @@ public class NamingTemplateEngineTests
     }
 
     [Fact]
-    public void EmptyYearDropsTheLiteralParentheses()
+    public void OptionalYearGroupDropsTheParenthesesWhenYearMissing()
     {
-        // Unmatched disc whose year is unknown (Amazon found the title but no year): "Title ()" → "Title".
+        // The stock movie format wraps the year in an optional group, so an unknown year (Amazon found the
+        // title but no year) drops the whole " (…)" rather than leaving "The Greatest Showman ()".
+        const string format = "{Movie Title}{ ({Release Year})}";
         Assert.Equal("The Greatest Showman",
-            Render("{Movie Title} ({Release Year})",
-                ("Movie Title", "The Greatest Showman"), ("Release Year", "")));
+            Render(format, ("Movie Title", "The Greatest Showman"), ("Release Year", "")));
         Assert.Equal("The Greatest Showman",
-            Render("{Movie Title} ({Release Year})",
-                ("Movie Title", "The Greatest Showman"), ("Release Year", null)));
+            Render(format, ("Movie Title", "The Greatest Showman"), ("Release Year", null)));
         // The parens still render when the year is present.
         Assert.Equal("The Greatest Showman (2017)",
-            Render("{Movie Title} ({Release Year})",
-                ("Movie Title", "The Greatest Showman"), ("Release Year", "2017")));
+            Render(format, ("Movie Title", "The Greatest Showman"), ("Release Year", "2017")));
     }
 }
