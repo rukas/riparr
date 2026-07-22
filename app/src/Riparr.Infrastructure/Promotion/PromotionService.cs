@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Riparr.Core.Abstractions;
@@ -418,9 +417,12 @@ public sealed class PromotionService(
         return (moved, skippedMissing, errors);
     }
 
-    // Whether two existing files hold the same bytes: cheap length check first, then a full content hash
-    // (only reached when a destination file already exists — the uncommon merge / resume path). Any I/O
-    // error answers "not the same" so a copy is attempted rather than a source wrongly deleted.
+    // Whether two existing files hold the same bytes: cheap length check first, then a block-wise byte
+    // compare that bails at the first differing block (only reached when a destination file already exists —
+    // the uncommon merge / resume path). Only equality matters here, so there's no need to hash: comparing
+    // detects "different" after ~one block instead of reading both multi-GB files end-to-end (SHA256 hashed
+    // all of A then all of B before it could answer). Any I/O error answers "not the same" so a copy is
+    // attempted rather than a source wrongly deleted.
     private static bool SameExistingFile(string a, string b)
     {
         try
@@ -432,12 +434,34 @@ public sealed class PromotionService(
 
             using var streamA = File.OpenRead(a);
             using var streamB = File.OpenRead(b);
-            return SHA256.HashData(streamA).AsSpan().SequenceEqual(SHA256.HashData(streamB));
+
+            const int BufferSize = 1 << 20; // 1 MiB blocks
+            var bufferA = new byte[BufferSize];
+            var bufferB = new byte[BufferSize];
+            while (true)
+            {
+                var readA = ReadBlock(streamA, bufferA);
+                var readB = ReadBlock(streamB, bufferB);
+                if (readA != readB) return false; // equal lengths make this only bite on a truncated read
+                if (readA == 0) return true;       // both reached EOF with every block matching
+                if (!bufferA.AsSpan(0, readA).SequenceEqual(bufferB.AsSpan(0, readB)))
+                    return false;
+            }
         }
         catch
         {
             return false;
         }
+    }
+
+    // Fill the buffer from the stream, tolerating short reads so a block compare lines up across both files.
+    private static int ReadBlock(Stream stream, byte[] buffer)
+    {
+        var total = 0;
+        int read;
+        while (total < buffer.Length && (read = stream.Read(buffer, total, buffer.Length - total)) > 0)
+            total += read;
+        return total;
     }
 
     // A synchronous IProgress whose Report runs inline on the caller (the move worker thread), unlike
