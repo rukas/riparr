@@ -238,7 +238,6 @@ public sealed class PromotionService(
     // Empty-only guards mean a shared library folder that still holds other discs' files is left intact.
     private (int Deleted, List<string> Errors) DeleteDiscFiles(ReleaseDisc disc)
     {
-        var deleted = 0;
         var errors = new List<string>();
         var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (!string.IsNullOrWhiteSpace(disc.OutputDirectory)) dirs.Add(disc.OutputDirectory);
@@ -249,37 +248,10 @@ public sealed class PromotionService(
             .Select(p => p!)
             .Distinct(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var file in files)
-        {
-            try
-            {
-                if (!File.Exists(file)) continue;
-                if (Path.GetDirectoryName(file) is { } dir) dirs.Add(dir);
-                File.Delete(file);
-                deleted++;
-            }
-            catch (Exception ex)
-            {
-                errors.Add($"{Path.GetFileName(file)}: {ex.Message}");
-                logger.LogError(ex, "Remove-disc: failed to delete {File}", file);
-            }
-        }
+        var deleted = DeleteFiles(files, d => { if (d is { } dir) dirs.Add(dir); }, "Remove-disc", errors);
 
         foreach (var dir in dirs)
-        {
-            TryDelete(() =>
-            {
-                if (!Directory.Exists(dir)) return;
-                var remaining = Directory.EnumerateFileSystemEntries(dir).ToList();
-                // Orphaned cover art: if the disc's files are gone and only front.jpg is left, clear it too.
-                if (remaining is [var only] && string.Equals(Path.GetFileName(only), "front.jpg", StringComparison.OrdinalIgnoreCase))
-                {
-                    File.Delete(only);
-                    remaining = [];
-                }
-                if (remaining.Count == 0) Directory.Delete(dir);
-            }, dir);
-        }
+            TidyEmptyDir(dir);
 
         return (deleted, errors);
     }
@@ -316,21 +288,7 @@ public sealed class PromotionService(
                 .Select(p => p!)
                 .Distinct(StringComparer.OrdinalIgnoreCase);
 
-            foreach (var file in files)
-            {
-                try
-                {
-                    if (!File.Exists(file)) continue;
-                    TrackDir(Path.GetDirectoryName(file));
-                    File.Delete(file);
-                    deleted++;
-                }
-                catch (Exception ex)
-                {
-                    errors.Add($"{Path.GetFileName(file)}: {ex.Message}");
-                    logger.LogError(ex, "Delete-release: failed to delete {File}", file);
-                }
-            }
+            deleted += DeleteFiles(files, TrackDir, "Delete-release", errors);
         }
 
         // A multi-disc set's shared folder empties out once its per-disc folders go — include the parents.
@@ -339,22 +297,50 @@ public sealed class PromotionService(
 
         // Deepest-first so child folders are gone before a parent is checked for emptiness.
         foreach (var dir in dirs.OrderByDescending(d => d.Length))
-        {
-            TryDelete(() =>
-            {
-                if (!Directory.Exists(dir)) return;
-                var remaining = Directory.EnumerateFileSystemEntries(dir).ToList();
-                if (remaining is [var only] && string.Equals(Path.GetFileName(only), "front.jpg", StringComparison.OrdinalIgnoreCase))
-                {
-                    File.Delete(only);
-                    remaining = [];
-                }
-                if (remaining.Count == 0) Directory.Delete(dir);
-            }, dir);
-        }
+            TidyEmptyDir(dir);
 
         return (deleted, errors);
     }
+
+    // Delete a set of files, collecting a per-file error (logged under logContext) rather than aborting on
+    // one. Each deleted file's directory is handed to trackDir so the caller can tidy it afterwards. Shared
+    // by the remove-disc and delete-release paths so both delete/report identically.
+    private int DeleteFiles(IEnumerable<string> files, Action<string?> trackDir, string logContext, List<string> errors)
+    {
+        var deleted = 0;
+        foreach (var file in files)
+        {
+            try
+            {
+                if (!File.Exists(file)) continue;
+                trackDir(Path.GetDirectoryName(file));
+                File.Delete(file);
+                deleted++;
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"{Path.GetFileName(file)}: {ex.Message}");
+                logger.LogError(ex, "{Context}: failed to delete {File}", logContext, file);
+            }
+        }
+        return deleted;
+    }
+
+    // Tidy a directory whose files were just deleted: drop an orphaned front.jpg (the only survivor) and
+    // remove the folder once it's empty. The empty-only guard leaves a shared folder that still holds other
+    // discs' files intact. Best-effort via TryDelete. Shared by the remove-disc and delete-release paths so
+    // the front.jpg / empty-dir policy lives in one place.
+    private void TidyEmptyDir(string dir) => TryDelete(() =>
+    {
+        if (!Directory.Exists(dir)) return;
+        var remaining = Directory.EnumerateFileSystemEntries(dir).ToList();
+        if (remaining is [var only] && string.Equals(Path.GetFileName(only), "front.jpg", StringComparison.OrdinalIgnoreCase))
+        {
+            File.Delete(only);
+            remaining = [];
+        }
+        if (remaining.Count == 0) Directory.Delete(dir);
+    }, dir);
 
     private (List<(int DiscNumber, int TitleIndex, string NewPath)> Moved, List<string> SkippedMissing, List<string> Errors)
         ExecuteMoves(PromotionPlan plan, IProgress<PromotionProgress>? progress)
