@@ -729,10 +729,8 @@
     {
         var promoted = release.PromotedAt is not null;
         var prompt = promoted
-            ? $"Remove \"{release.DisplayName}\" from Riparr?\n\n"
-                + "This only clears it from your Rips list — your library files are kept."
-            : $"Delete \"{release.DisplayName}\"?\n\n"
-                + "This removes it from Riparr and deletes its ripped files from the staging folder. This can't be undone.";
+            ? ReleasePrompts.RemoveKeepingLibrary(release)
+            : ReleasePrompts.DeleteWithStagedFiles(release);
         if (!await JS.InvokeAsync<bool>("confirm", prompt))
             return;
 

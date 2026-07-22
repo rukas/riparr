@@ -385,9 +385,7 @@ else
     // Rips list — the files already in the library are kept (identified rips are ripped straight there).
     private async Task ConfirmDeleteAsync(Release r)
     {
-        var prompt = $"Remove \"{r.DisplayName}\" from Riparr?\n\n"
-            + "This only clears it from your Rips list — your library files are kept.";
-        if (!await JS.InvokeAsync<bool>("confirm", prompt))
+        if (!await JS.InvokeAsync<bool>("confirm", ReleasePrompts.RemoveKeepingLibrary(r)))
             return;
 
         await ReleaseStore.DeleteAsync(r.Id);
