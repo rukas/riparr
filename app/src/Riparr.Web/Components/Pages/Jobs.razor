@@ -289,7 +289,7 @@ else
             <div class="d-flex align-items-center gap-2 flex-wrap">
                 <strong>@j.DiscName</strong>
                 @DiscBadge(ctx.Grouped || discCount > 1, j.DiscNumber, discCount)
-                <span class="badge bg-@StatusColor(j.Status)">@j.Status</span>
+                <span class="badge bg-@StatusColors.ForJob(j.Status)">@j.Status</span>
                 <span class="text-muted small">drive @j.DriveIndex · @j.CreatedAt.LocalDateTime.ToString("HH:mm:ss")</span>
                 @if (!terminal)
                 {
@@ -328,7 +328,7 @@ else
                             <td>@(t.OutputFileName).mkv</td>
                             <td class="text-nowrap">@t.Duration</td>
                             <td class="text-nowrap">@t.DisplaySize</td>
-                            <td><span class="badge bg-@StatusColor(t.Status)">@t.Status</span></td>
+                            <td><span class="badge bg-@StatusColors.ForJob(t.Status)">@t.Status</span></td>
                             <td class="text-danger small">
                                 @if (t.Status == RipJobStatus.Failed)
                                 {
@@ -454,15 +454,6 @@ else
         var label = discNumber is int n ? $"Disc {n} of {discCount}" : $"1 of {discCount} discs";
         return new MarkupString($"<span class=\"badge bg-secondary ms-1\">{label}</span>");
     }
-
-    private static string StatusColor(RipJobStatus s) => s switch
-    {
-        RipJobStatus.Completed => "success",
-        RipJobStatus.Failed => "danger",
-        RipJobStatus.Running => "info",
-        RipJobStatus.Canceled => "secondary",
-        _ => "secondary",
-    };
 
     public void Dispose()
     {
