@@ -213,6 +213,13 @@ public sealed class PromotionService(
     /// </summary>
     public async Task<DiscRemovalResult> DeleteReleaseAsync(Guid releaseId, CancellationToken ct = default)
     {
+        // A promote for this release is moving these very staged files right now — deleting them from under
+        // the move loop would make File.Move throw "used by another process" or leave the promote half-done
+        // with files split across staging and the library. The promote's single-flight guard only blocks a
+        // second promote; block delete against a live promote here too.
+        if (_inFlight.ContainsKey(releaseId))
+            return new DiscRemovalResult(false, 0, false, ["A promotion for this release is in progress — try again once it finishes."]);
+
         var release = await releases.GetAsync(releaseId, ct);
         if (release is null)
             return new DiscRemovalResult(false, 0, false, ["Release not found."]);
