@@ -15,6 +15,7 @@
 @inject IReleaseStore ReleaseStore
 @inject SessionState Session
 @inject IJSRuntime JS
+@inject ILogger<Jobs> Logger
 
 <PageTitle>Riparr — Rips</PageTitle>
 
@@ -224,12 +225,14 @@ else
             _activeCount = now;
             StateHasChanged();
         }
-        catch
+        catch (Exception ex)
         {
             // A background tick must never fault the circuit. An exception dispatched via the timer
             // (a store read hiccuping, a render after disposal) would otherwise terminate the SignalR
             // circuit, which silently breaks navigation until a full page reload. Skip this tick; the
-            // next one recovers — same stance as NavMenu's cosmetic badge refresh.
+            // next one recovers — same stance as NavMenu's cosmetic badge refresh. Log it though, so a
+            // real fault (a store/schema error) isn't invisible while the page quietly stops refreshing.
+            Logger.LogWarning(ex, "Rips page refresh tick failed; skipping this tick.");
         }
     }
 
