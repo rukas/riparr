@@ -4,12 +4,13 @@
 @using Riparr.Core.Models
 @using Riparr.Core.Releases
 @using Riparr.Web.Components.Pages
+@using Riparr.Web.Services
 
 @foreach (var disc in Release.Discs.OrderBy(d => d.DiscNumber))
 {
     <div class="small text-muted mt-1">
         <strong>Disc @disc.DiscNumber — @disc.DiscName</strong>
-        <span class="badge bg-@DiscColor(disc.RipState) ms-1">@disc.RipState</span>
+        <span class="badge bg-@StatusColors.ForDisc(disc.RipState) ms-1">@disc.RipState</span>
         @if (!string.IsNullOrEmpty(disc.OutputDirectory)) { <code class="ms-1">@disc.OutputDirectory</code> }
         <ul class="mb-0">
             @foreach (var t in disc.Titles.Where(t => t.Included).OrderBy(t => t.Index))
@@ -24,7 +25,7 @@
                     {
                         <span class="text-muted">— @t.Duration@(string.IsNullOrEmpty(t.DisplaySize) ? "" : $", {t.DisplaySize}")</span>
                     }
-                    <span class="badge bg-@StatusColor(t.RipStatus)">@t.RipStatus</span>
+                    <span class="badge bg-@StatusColors.ForJob(t.RipStatus)">@t.RipStatus</span>
                     @if (!string.IsNullOrEmpty(t.Error)) { <span class="text-danger">— @t.Error</span> }
                     @if (!string.IsNullOrEmpty(t.TrackSummary))
                     {
@@ -38,22 +39,4 @@
 
 @code {
     [Parameter, EditorRequired] public Release Release { get; set; } = default!;
-
-    private static string StatusColor(RipJobStatus s) => s switch
-    {
-        RipJobStatus.Completed => "success",
-        RipJobStatus.Failed => "danger",
-        RipJobStatus.Running => "info",
-        RipJobStatus.Canceled => "secondary",
-        _ => "secondary",
-    };
-
-    private static string DiscColor(RipDiscState s) => s switch
-    {
-        RipDiscState.Ripped => "success",
-        RipDiscState.Ripping => "info",
-        RipDiscState.Failed => "danger",
-        RipDiscState.Partial => "warning",
-        _ => "secondary",
-    };
 }
