@@ -56,9 +56,10 @@ public sealed class PromotionService(
     // after the user navigated away and back) can still show it copying. Cleared when the run ends.
     private readonly ConcurrentDictionary<Guid, PromotionProgress> _progress = new();
 
-    /// <summary>Raised whenever a promote starts, ticks, or ends. The singleton service outlives the UI
-    /// component that started the run, so subscribers reflect an in-flight promote across navigation.</summary>
-    public event Action? Changed;
+    /// <summary>Raised (with the affected release id) whenever a promote starts, ticks, or ends. The
+    /// singleton service outlives the UI component that started the run, so subscribers reflect an in-flight
+    /// promote across navigation; the id lets a subscriber ignore ticks for other releases.</summary>
+    public event Action<Guid>? Changed;
 
     /// <summary>True while a promote for this release is running (started on any circuit).</summary>
     public bool IsPromoting(Guid releaseId) => _inFlight.ContainsKey(releaseId);
@@ -72,14 +73,14 @@ public sealed class PromotionService(
     {
         if (!_inFlight.TryAdd(releaseId, 0))
             return Fail("", "A promotion for this release is already in progress.");
-        Changed?.Invoke();
+        Changed?.Invoke(releaseId);
 
         // Record each tick on the service (for any observing circuit) and forward it to the caller's sink.
         // Runs inline on the move worker thread; ExecuteMoves guards the call so a throwing sink can't abort.
         var tracking = new ForwardingProgress(p =>
         {
             _progress[releaseId] = p;
-            Changed?.Invoke();
+            Changed?.Invoke(releaseId);
             progress?.Report(p);
         });
         try
@@ -90,7 +91,7 @@ public sealed class PromotionService(
         {
             _inFlight.TryRemove(releaseId, out _);
             _progress.TryRemove(releaseId, out _);
-            Changed?.Invoke();
+            Changed?.Invoke(releaseId);
         }
     }
 
