@@ -704,14 +704,20 @@
     // release picks up its new paths / promoted state even if the component that started it is long gone.
     private bool _wasPromoting;
 
-    private void OnPromoterChanged() => InvokeAsync(async () =>
+    private void OnPromoterChanged(Guid changedId)
     {
-        var promoting = Promoting;
-        var justFinished = _wasPromoting && !promoting;
-        _wasPromoting = promoting;
-        StateHasChanged();
-        if (justFinished) await NotifyChangedAsync();
-    });
+        // The service fires this for every release's promote on every per-file tick; ignore ticks for other
+        // releases so an unrelated promote doesn't re-render every ContributionRow on the page.
+        if (changedId != Release.Id) return;
+        InvokeAsync(async () =>
+        {
+            var promoting = Promoting;
+            var justFinished = _wasPromoting && !promoting;
+            _wasPromoting = promoting;
+            StateHasChanged();
+            if (justFinished) await NotifyChangedAsync();
+        });
+    }
 
     public void Dispose() => Promoter.Changed -= OnPromoterChanged;
 
