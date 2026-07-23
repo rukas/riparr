@@ -86,6 +86,7 @@ public sealed class SqliteReleaseStore : IReleaseStore
         //   ReidentifiedAt       — background DiscDB re-check found the release upstream
         //   RipComplete          — user marked a partly-ripped catalogued release done (NULL reads as false)
         //   ContributionSkipped  — user opted out of contributing (NULL reads as false)
+        //   MoviesJson           — explicit box-set movie list (NULL reads as empty; legacy sets migrate on read)
         string[] additiveColumns =
         [
             "MediaType TEXT",
@@ -96,6 +97,7 @@ public sealed class SqliteReleaseStore : IReleaseStore
             "ReidentifiedAt TEXT",
             "RipComplete INTEGER",
             "ContributionSkipped INTEGER",
+            "MoviesJson TEXT",
         ];
         foreach (var column in additiveColumns)
         {
@@ -149,11 +151,11 @@ public sealed class SqliteReleaseStore : IReleaseStore
             INSERT OR REPLACE INTO releases
                 (Id, MediaTitle, Year, Upc, Asin, RegionCode, Locale, ReleaseTitle, ReleaseSlug, ReleaseDate,
                  CoverUrl, Source, MediaType, Identified, MediaFolder, CatalogDiscCount, Status, CreatedAt, UpdatedAt, DiscsJson,
-                 PromotedAt, TmdbId, IsBoxset, BoxsetContributionId, ReidentifiedAt, RipComplete, ContributionSkipped)
+                 PromotedAt, TmdbId, IsBoxset, BoxsetContributionId, ReidentifiedAt, RipComplete, ContributionSkipped, MoviesJson)
             VALUES
                 ($id, $title, $year, $upc, $asin, $region, $locale, $relTitle, $relSlug, $relDate,
                  $cover, $source, $mediaType, $identified, $folder, $catalogCount, $status, $created, $updated, $discs,
-                 $promotedAt, $tmdbId, $isBoxset, $boxsetContributionId, $reidentifiedAt, $ripComplete, $contributionSkipped);
+                 $promotedAt, $tmdbId, $isBoxset, $boxsetContributionId, $reidentifiedAt, $ripComplete, $contributionSkipped, $movies);
             """;
         cmd.Parameters.AddWithValue("$id", release.Id.ToString());
         cmd.Parameters.AddWithValue("$title", (object?)release.MediaTitle ?? DBNull.Value);
@@ -182,6 +184,10 @@ public sealed class SqliteReleaseStore : IReleaseStore
         cmd.Parameters.AddWithValue("$reidentifiedAt", (object?)release.ReidentifiedAt?.ToString("O") ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$ripComplete", release.RipComplete ? 1 : 0);
         cmd.Parameters.AddWithValue("$contributionSkipped", release.ContributionSkipped ? 1 : 0);
+        // Only box sets have a movie list; keep the column NULL otherwise so non-box-set rows stay clean.
+        cmd.Parameters.AddWithValue("$movies", release.Movies.Count > 0
+            ? JsonSerializer.Serialize(release.Movies, JsonOptions)
+            : DBNull.Value);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
@@ -261,7 +267,7 @@ public sealed class SqliteReleaseStore : IReleaseStore
     private const string Columns =
         "Id, MediaTitle, Year, Upc, Asin, RegionCode, Locale, ReleaseTitle, ReleaseSlug, ReleaseDate, " +
         "CoverUrl, Source, Identified, MediaFolder, CatalogDiscCount, Status, CreatedAt, UpdatedAt, DiscsJson, " +
-        "MediaType, PromotedAt, TmdbId, IsBoxset, BoxsetContributionId, ReidentifiedAt, RipComplete, ContributionSkipped";
+        "MediaType, PromotedAt, TmdbId, IsBoxset, BoxsetContributionId, ReidentifiedAt, RipComplete, ContributionSkipped, MoviesJson";
 
     // Read by column name (not ordinal): adding a column or reordering the SELECT list can no longer
     // silently shift every field and corrupt the mapping — a wrong/missing name throws instead.
@@ -302,11 +308,17 @@ public sealed class SqliteReleaseStore : IReleaseStore
             ReidentifiedAt = Date("ReidentifiedAt"),
             RipComplete = Int("RipComplete") == 1,
             ContributionSkipped = Int("ContributionSkipped") == 1,
+            Movies = Str("MoviesJson") is { } mj
+                ? JsonSerializer.Deserialize<List<BoxsetMovie>>(mj, JsonOptions) ?? []
+                : [],
         };
         // Status is fully derived from the discs (+ RipComplete). Recompute on read so releases stored under
         // older logic — e.g. a partly-ripped catalogued set frozen at "Ripping" — heal to the correct value
         // without a migration. Never persisted here; the next write records it.
         release.RecomputeStatus();
+        // Back-fill the explicit movie list for box sets stored before it existed (from the old per-title
+        // fields). In-memory only; the next write persists it, after which the branch is a no-op.
+        BoxsetMovies.MigrateLegacy(release);
         return release;
     }
 
