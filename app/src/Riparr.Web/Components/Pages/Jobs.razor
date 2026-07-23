@@ -15,6 +15,7 @@
 @inject IReleaseStore ReleaseStore
 @inject SessionState Session
 @inject IJSRuntime JS
+@inject ILogger<Jobs> Logger
 
 <PageTitle>Riparr — Rips</PageTitle>
 
@@ -224,12 +225,14 @@ else
             _activeCount = now;
             StateHasChanged();
         }
-        catch
+        catch (Exception ex)
         {
             // A background tick must never fault the circuit. An exception dispatched via the timer
             // (a store read hiccuping, a render after disposal) would otherwise terminate the SignalR
             // circuit, which silently breaks navigation until a full page reload. Skip this tick; the
-            // next one recovers — same stance as NavMenu's cosmetic badge refresh.
+            // next one recovers — same stance as NavMenu's cosmetic badge refresh. Log it though, so a
+            // real fault (a store/schema error) isn't invisible while the page quietly stops refreshing.
+            Logger.LogWarning(ex, "Rips page refresh tick failed; skipping this tick.");
         }
     }
 
@@ -286,7 +289,7 @@ else
             <div class="d-flex align-items-center gap-2 flex-wrap">
                 <strong>@j.DiscName</strong>
                 @DiscBadge(ctx.Grouped || discCount > 1, j.DiscNumber, discCount)
-                <span class="badge bg-@StatusColor(j.Status)">@j.Status</span>
+                <span class="badge bg-@StatusColors.ForJob(j.Status)">@j.Status</span>
                 <span class="text-muted small">drive @j.DriveIndex · @j.CreatedAt.LocalDateTime.ToString("HH:mm:ss")</span>
                 @if (!terminal)
                 {
@@ -325,7 +328,7 @@ else
                             <td>@(t.OutputFileName).mkv</td>
                             <td class="text-nowrap">@t.Duration</td>
                             <td class="text-nowrap">@t.DisplaySize</td>
-                            <td><span class="badge bg-@StatusColor(t.Status)">@t.Status</span></td>
+                            <td><span class="badge bg-@StatusColors.ForJob(t.Status)">@t.Status</span></td>
                             <td class="text-danger small">
                                 @if (t.Status == RipJobStatus.Failed)
                                 {
@@ -382,9 +385,7 @@ else
     // Rips list — the files already in the library are kept (identified rips are ripped straight there).
     private async Task ConfirmDeleteAsync(Release r)
     {
-        var prompt = $"Remove \"{r.DisplayName}\" from Riparr?\n\n"
-            + "This only clears it from your Rips list — your library files are kept.";
-        if (!await JS.InvokeAsync<bool>("confirm", prompt))
+        if (!await JS.InvokeAsync<bool>("confirm", ReleasePrompts.RemoveKeepingLibrary(r)))
             return;
 
         await ReleaseStore.DeleteAsync(r.Id);
@@ -451,15 +452,6 @@ else
         var label = discNumber is int n ? $"Disc {n} of {discCount}" : $"1 of {discCount} discs";
         return new MarkupString($"<span class=\"badge bg-secondary ms-1\">{label}</span>");
     }
-
-    private static string StatusColor(RipJobStatus s) => s switch
-    {
-        RipJobStatus.Completed => "success",
-        RipJobStatus.Failed => "danger",
-        RipJobStatus.Running => "info",
-        RipJobStatus.Canceled => "secondary",
-        _ => "secondary",
-    };
 
     public void Dispose()
     {

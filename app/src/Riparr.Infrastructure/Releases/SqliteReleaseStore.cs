@@ -76,53 +76,34 @@ public sealed class SqliteReleaseStore : IReleaseStore
             """;
         cmd.ExecuteNonQuery();
 
-        // DBs created before MediaType existed need the column added (additive, nullable — safe).
-        using var alter = conn.CreateCommand();
-        alter.CommandText = "ALTER TABLE releases ADD COLUMN MediaType TEXT;";
-        try { alter.ExecuteNonQuery(); }
-        catch (SqliteException) { /* duplicate column name — schema already current */ }
-
-        // Same for PromotedAt (added with the promote-to-library feature).
-        using var alterPromoted = conn.CreateCommand();
-        alterPromoted.CommandText = "ALTER TABLE releases ADD COLUMN PromotedAt TEXT;";
-        try { alterPromoted.ExecuteNonQuery(); }
-        catch (SqliteException) { /* duplicate column name — schema already current */ }
-
-        // Same for TmdbId (added with automated GraphQL contribution — the contribution's externalId).
-        using var alterTmdb = conn.CreateCommand();
-        alterTmdb.CommandText = "ALTER TABLE releases ADD COLUMN TmdbId TEXT;";
-        try { alterTmdb.ExecuteNonQuery(); }
-        catch (SqliteException) { /* duplicate column name — schema already current */ }
-
-        // Same for IsBoxset (user-asserted box set on unmatched releases; NULL reads as false).
-        using var alterBoxset = conn.CreateCommand();
-        alterBoxset.CommandText = "ALTER TABLE releases ADD COLUMN IsBoxset INTEGER;";
-        try { alterBoxset.ExecuteNonQuery(); }
-        catch (SqliteException) { /* duplicate column name — schema already current */ }
-
-        // Same for BoxsetContributionId (the TheDiscDB boxset draft id — automated submit resume state).
-        using var alterBoxsetId = conn.CreateCommand();
-        alterBoxsetId.CommandText = "ALTER TABLE releases ADD COLUMN BoxsetContributionId TEXT;";
-        try { alterBoxsetId.ExecuteNonQuery(); }
-        catch (SqliteException) { /* duplicate column name — schema already current */ }
-
-        // Same for ReidentifiedAt (background DiscDB re-check found the release upstream).
-        using var alterReidentified = conn.CreateCommand();
-        alterReidentified.CommandText = "ALTER TABLE releases ADD COLUMN ReidentifiedAt TEXT;";
-        try { alterReidentified.ExecuteNonQuery(); }
-        catch (SqliteException) { /* duplicate column name — schema already current */ }
-
-        // Same for RipComplete (user marked a partly-ripped catalogued release done; NULL reads as false).
-        using var alterRipComplete = conn.CreateCommand();
-        alterRipComplete.CommandText = "ALTER TABLE releases ADD COLUMN RipComplete INTEGER;";
-        try { alterRipComplete.ExecuteNonQuery(); }
-        catch (SqliteException) { /* duplicate column name — schema already current */ }
-
-        // Same for ContributionSkipped (user opted out of contributing; NULL reads as false).
-        using var alterSkipped = conn.CreateCommand();
-        alterSkipped.CommandText = "ALTER TABLE releases ADD COLUMN ContributionSkipped INTEGER;";
-        try { alterSkipped.ExecuteNonQuery(); }
-        catch (SqliteException) { /* duplicate column name — schema already current */ }
+        // Additive columns for DBs created before each feature existed (all nullable — safe to add).
+        // ADD COLUMN throws if the column is already there, which is the "schema already current" case.
+        //   MediaType            — media kind
+        //   PromotedAt           — promote-to-library feature
+        //   TmdbId               — automated GraphQL contribution's externalId
+        //   IsBoxset             — user-asserted box set on unmatched releases (NULL reads as false)
+        //   BoxsetContributionId — TheDiscDB boxset draft id (automated submit resume state)
+        //   ReidentifiedAt       — background DiscDB re-check found the release upstream
+        //   RipComplete          — user marked a partly-ripped catalogued release done (NULL reads as false)
+        //   ContributionSkipped  — user opted out of contributing (NULL reads as false)
+        string[] additiveColumns =
+        [
+            "MediaType TEXT",
+            "PromotedAt TEXT",
+            "TmdbId TEXT",
+            "IsBoxset INTEGER",
+            "BoxsetContributionId TEXT",
+            "ReidentifiedAt TEXT",
+            "RipComplete INTEGER",
+            "ContributionSkipped INTEGER",
+        ];
+        foreach (var column in additiveColumns)
+        {
+            using var alter = conn.CreateCommand();
+            alter.CommandText = $"ALTER TABLE releases ADD COLUMN {column};";
+            try { alter.ExecuteNonQuery(); }
+            catch (SqliteException) { /* duplicate column name — schema already current */ }
+        }
     }
 
     public async Task UpsertAsync(Release release, CancellationToken ct = default)
