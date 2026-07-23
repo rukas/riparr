@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Riparr.Core.Abstractions;
@@ -57,9 +56,10 @@ public sealed class PromotionService(
     // after the user navigated away and back) can still show it copying. Cleared when the run ends.
     private readonly ConcurrentDictionary<Guid, PromotionProgress> _progress = new();
 
-    /// <summary>Raised whenever a promote starts, ticks, or ends. The singleton service outlives the UI
-    /// component that started the run, so subscribers reflect an in-flight promote across navigation.</summary>
-    public event Action? Changed;
+    /// <summary>Raised (with the affected release id) whenever a promote starts, ticks, or ends. The
+    /// singleton service outlives the UI component that started the run, so subscribers reflect an in-flight
+    /// promote across navigation; the id lets a subscriber ignore ticks for other releases.</summary>
+    public event Action<Guid>? Changed;
 
     /// <summary>True while a promote for this release is running (started on any circuit).</summary>
     public bool IsPromoting(Guid releaseId) => _inFlight.ContainsKey(releaseId);
@@ -73,14 +73,14 @@ public sealed class PromotionService(
     {
         if (!_inFlight.TryAdd(releaseId, 0))
             return Fail("", "A promotion for this release is already in progress.");
-        Changed?.Invoke();
+        Changed?.Invoke(releaseId);
 
         // Record each tick on the service (for any observing circuit) and forward it to the caller's sink.
         // Runs inline on the move worker thread; ExecuteMoves guards the call so a throwing sink can't abort.
         var tracking = new ForwardingProgress(p =>
         {
             _progress[releaseId] = p;
-            Changed?.Invoke();
+            Changed?.Invoke(releaseId);
             progress?.Report(p);
         });
         try
@@ -91,7 +91,7 @@ public sealed class PromotionService(
         {
             _inFlight.TryRemove(releaseId, out _);
             _progress.TryRemove(releaseId, out _);
-            Changed?.Invoke();
+            Changed?.Invoke(releaseId);
         }
     }
 
@@ -213,6 +213,13 @@ public sealed class PromotionService(
     /// </summary>
     public async Task<DiscRemovalResult> DeleteReleaseAsync(Guid releaseId, CancellationToken ct = default)
     {
+        // A promote for this release is moving these very staged files right now — deleting them from under
+        // the move loop would make File.Move throw "used by another process" or leave the promote half-done
+        // with files split across staging and the library. The promote's single-flight guard only blocks a
+        // second promote; block delete against a live promote here too.
+        if (_inFlight.ContainsKey(releaseId))
+            return new DiscRemovalResult(false, 0, false, ["A promotion for this release is in progress — try again once it finishes."]);
+
         var release = await releases.GetAsync(releaseId, ct);
         if (release is null)
             return new DiscRemovalResult(false, 0, false, ["Release not found."]);
@@ -232,7 +239,6 @@ public sealed class PromotionService(
     // Empty-only guards mean a shared library folder that still holds other discs' files is left intact.
     private (int Deleted, List<string> Errors) DeleteDiscFiles(ReleaseDisc disc)
     {
-        var deleted = 0;
         var errors = new List<string>();
         var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (!string.IsNullOrWhiteSpace(disc.OutputDirectory)) dirs.Add(disc.OutputDirectory);
@@ -243,37 +249,10 @@ public sealed class PromotionService(
             .Select(p => p!)
             .Distinct(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var file in files)
-        {
-            try
-            {
-                if (!File.Exists(file)) continue;
-                if (Path.GetDirectoryName(file) is { } dir) dirs.Add(dir);
-                File.Delete(file);
-                deleted++;
-            }
-            catch (Exception ex)
-            {
-                errors.Add($"{Path.GetFileName(file)}: {ex.Message}");
-                logger.LogError(ex, "Remove-disc: failed to delete {File}", file);
-            }
-        }
+        var deleted = DeleteFiles(files, d => { if (d is { } dir) dirs.Add(dir); }, "Remove-disc", errors);
 
         foreach (var dir in dirs)
-        {
-            TryDelete(() =>
-            {
-                if (!Directory.Exists(dir)) return;
-                var remaining = Directory.EnumerateFileSystemEntries(dir).ToList();
-                // Orphaned cover art: if the disc's files are gone and only front.jpg is left, clear it too.
-                if (remaining is [var only] && string.Equals(Path.GetFileName(only), "front.jpg", StringComparison.OrdinalIgnoreCase))
-                {
-                    File.Delete(only);
-                    remaining = [];
-                }
-                if (remaining.Count == 0) Directory.Delete(dir);
-            }, dir);
-        }
+            TidyEmptyDir(dir);
 
         return (deleted, errors);
     }
@@ -310,21 +289,7 @@ public sealed class PromotionService(
                 .Select(p => p!)
                 .Distinct(StringComparer.OrdinalIgnoreCase);
 
-            foreach (var file in files)
-            {
-                try
-                {
-                    if (!File.Exists(file)) continue;
-                    TrackDir(Path.GetDirectoryName(file));
-                    File.Delete(file);
-                    deleted++;
-                }
-                catch (Exception ex)
-                {
-                    errors.Add($"{Path.GetFileName(file)}: {ex.Message}");
-                    logger.LogError(ex, "Delete-release: failed to delete {File}", file);
-                }
-            }
+            deleted += DeleteFiles(files, TrackDir, "Delete-release", errors);
         }
 
         // A multi-disc set's shared folder empties out once its per-disc folders go — include the parents.
@@ -333,22 +298,50 @@ public sealed class PromotionService(
 
         // Deepest-first so child folders are gone before a parent is checked for emptiness.
         foreach (var dir in dirs.OrderByDescending(d => d.Length))
-        {
-            TryDelete(() =>
-            {
-                if (!Directory.Exists(dir)) return;
-                var remaining = Directory.EnumerateFileSystemEntries(dir).ToList();
-                if (remaining is [var only] && string.Equals(Path.GetFileName(only), "front.jpg", StringComparison.OrdinalIgnoreCase))
-                {
-                    File.Delete(only);
-                    remaining = [];
-                }
-                if (remaining.Count == 0) Directory.Delete(dir);
-            }, dir);
-        }
+            TidyEmptyDir(dir);
 
         return (deleted, errors);
     }
+
+    // Delete a set of files, collecting a per-file error (logged under logContext) rather than aborting on
+    // one. Each deleted file's directory is handed to trackDir so the caller can tidy it afterwards. Shared
+    // by the remove-disc and delete-release paths so both delete/report identically.
+    private int DeleteFiles(IEnumerable<string> files, Action<string?> trackDir, string logContext, List<string> errors)
+    {
+        var deleted = 0;
+        foreach (var file in files)
+        {
+            try
+            {
+                if (!File.Exists(file)) continue;
+                trackDir(Path.GetDirectoryName(file));
+                File.Delete(file);
+                deleted++;
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"{Path.GetFileName(file)}: {ex.Message}");
+                logger.LogError(ex, "{Context}: failed to delete {File}", logContext, file);
+            }
+        }
+        return deleted;
+    }
+
+    // Tidy a directory whose files were just deleted: drop an orphaned front.jpg (the only survivor) and
+    // remove the folder once it's empty. The empty-only guard leaves a shared folder that still holds other
+    // discs' files intact. Best-effort via TryDelete. Shared by the remove-disc and delete-release paths so
+    // the front.jpg / empty-dir policy lives in one place.
+    private void TidyEmptyDir(string dir) => TryDelete(() =>
+    {
+        if (!Directory.Exists(dir)) return;
+        var remaining = Directory.EnumerateFileSystemEntries(dir).ToList();
+        if (remaining is [var only] && string.Equals(Path.GetFileName(only), "front.jpg", StringComparison.OrdinalIgnoreCase))
+        {
+            File.Delete(only);
+            remaining = [];
+        }
+        if (remaining.Count == 0) Directory.Delete(dir);
+    }, dir);
 
     private (List<(int DiscNumber, int TitleIndex, string NewPath)> Moved, List<string> SkippedMissing, List<string> Errors)
         ExecuteMoves(PromotionPlan plan, IProgress<PromotionProgress>? progress)
@@ -411,9 +404,12 @@ public sealed class PromotionService(
         return (moved, skippedMissing, errors);
     }
 
-    // Whether two existing files hold the same bytes: cheap length check first, then a full content hash
-    // (only reached when a destination file already exists — the uncommon merge / resume path). Any I/O
-    // error answers "not the same" so a copy is attempted rather than a source wrongly deleted.
+    // Whether two existing files hold the same bytes: cheap length check first, then a block-wise byte
+    // compare that bails at the first differing block (only reached when a destination file already exists —
+    // the uncommon merge / resume path). Only equality matters here, so there's no need to hash: comparing
+    // detects "different" after ~one block instead of reading both multi-GB files end-to-end (SHA256 hashed
+    // all of A then all of B before it could answer). Any I/O error answers "not the same" so a copy is
+    // attempted rather than a source wrongly deleted.
     private static bool SameExistingFile(string a, string b)
     {
         try
@@ -425,12 +421,34 @@ public sealed class PromotionService(
 
             using var streamA = File.OpenRead(a);
             using var streamB = File.OpenRead(b);
-            return SHA256.HashData(streamA).AsSpan().SequenceEqual(SHA256.HashData(streamB));
+
+            const int BufferSize = 1 << 20; // 1 MiB blocks
+            var bufferA = new byte[BufferSize];
+            var bufferB = new byte[BufferSize];
+            while (true)
+            {
+                var readA = ReadBlock(streamA, bufferA);
+                var readB = ReadBlock(streamB, bufferB);
+                if (readA != readB) return false; // equal lengths make this only bite on a truncated read
+                if (readA == 0) return true;       // both reached EOF with every block matching
+                if (!bufferA.AsSpan(0, readA).SequenceEqual(bufferB.AsSpan(0, readB)))
+                    return false;
+            }
         }
         catch
         {
             return false;
         }
+    }
+
+    // Fill the buffer from the stream, tolerating short reads so a block compare lines up across both files.
+    private static int ReadBlock(Stream stream, byte[] buffer)
+    {
+        var total = 0;
+        int read;
+        while (total < buffer.Length && (read = stream.Read(buffer, total, buffer.Length - total)) > 0)
+            total += read;
+        return total;
     }
 
     // A synchronous IProgress whose Report runs inline on the caller (the move worker thread), unlike

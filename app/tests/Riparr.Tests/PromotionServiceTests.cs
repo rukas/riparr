@@ -301,7 +301,7 @@ public class PromotionServiceTests : IDisposable
         await store.UpsertAsync(release);
 
         var changes = 0;
-        service.Changed += () => Interlocked.Increment(ref changes);
+        service.Changed += _ => Interlocked.Increment(ref changes);
 
         Assert.False(service.IsPromoting(release.Id));
         Assert.Null(service.ProgressFor(release.Id));
