@@ -9,14 +9,15 @@ namespace Riparr.Core.Configuration;
 /// </summary>
 public sealed class NamingOptions
 {
-    /// <summary>Movie library folder. Tokens: <c>{Movie Title}</c>, <c>{Release Year}</c>.</summary>
-    public string MovieFolderFormat { get; set; } = "{Movie Title} ({Release Year})";
+    /// <summary>Movie library folder. Tokens: <c>{Movie Title}</c>, <c>{Release Year}</c>. The year is an
+    /// optional group so an unknown year drops the whole <c>" (…)"</c> rather than leaving <c>"()"</c>.</summary>
+    public string MovieFolderFormat { get; set; } = "{Movie Title}{ ({Release Year})}";
 
     /// <summary>Movie file (no extension). Tokens: <c>{Movie Title}</c>, <c>{Release Year}</c>, <c>{Edition}</c>, <c>{Quality}</c>.</summary>
-    public string MovieFileFormat { get; set; } = "{Movie Title} ({Release Year}) {Edition}";
+    public string MovieFileFormat { get; set; } = "{Movie Title}{ ({Release Year})} {Edition}";
 
     /// <summary>Series library folder. Tokens: <c>{Series Title}</c>, <c>{Series Year}</c>.</summary>
-    public string SeriesFolderFormat { get; set; } = "{Series Title} ({Series Year})";
+    public string SeriesFolderFormat { get; set; } = "{Series Title}{ ({Series Year})}";
 
     /// <summary>Season sub-folder. Tokens: <c>{Season}</c> (use <c>:00</c> to pad). Season 0 → "Season 00" (specials).</summary>
     public string SeasonFolderFormat { get; set; } = "Season {Season:00}";
