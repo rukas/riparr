@@ -147,14 +147,19 @@
                         </div>
                     }
                 </div>
-                <div class="col-2">
-                    <label class="form-label form-label-sm text-muted mb-1"
-                           title="TheDiscDB links a contribution to a TMDB title. Auto-filled when the disc matched DiscDB; set it here (id or themoviedb.org URL) so automated submit can run.">
-                        TMDB id
-                    </label>
-                    <input class="form-control form-control-sm" @bind="release.TmdbId"
-                           placeholder="e.g. 68734" />
-                </div>
+                @* A box set has no single TMDB id — each movie carries its own on its Main Movie row below —
+                   so hide the release-level field once it's marked as a box set (it's ignored on submit anyway). *@
+                @if (!release.IsBoxset)
+                {
+                    <div class="col-2">
+                        <label class="form-label form-label-sm text-muted mb-1"
+                               title="TheDiscDB links a contribution to a TMDB title. Auto-filled when the disc matched DiscDB; set it here (id or themoviedb.org URL) so automated submit can run.">
+                            TMDB id
+                        </label>
+                        <input class="form-control form-control-sm" @bind="release.TmdbId"
+                               placeholder="e.g. 68734" />
+                    </div>
+                }
                 @if (!isSeries)
                 {
                     <div class="col-12">
@@ -230,7 +235,10 @@
                                 }
                                 <span class="form-text mb-0">Paste a URL, fetch from Amazon, or upload your own (max 5 MB).</span>
                             </div>
-                            @if (_coverMessage is not null)
+                            @* Suppress the "couldn't pull a cover" warning once a cover exists (pasted,
+                               uploaded, or from an earlier fetch) — it's only actionable while there's no image.
+                               Success messages still show. *@
+                            @if (_coverMessage is not null && !(_coverMessageIsError && !string.IsNullOrWhiteSpace(release.CoverUrl)))
                             {
                                 <div class="form-text mt-1 mb-0 @(_coverMessageIsError ? "text-warning" : "text-success")">@_coverMessage</div>
                             }
@@ -439,12 +447,12 @@
                     </tbody>
                 </table>
 
-                <div class="d-flex gap-2 mb-2">
-                    <button class="btn btn-sm btn-primary" @onclick="() => SaveReleaseAsync(release)">Save</button>
-                    @* Submit affordances are hidden when the user opted out of contributing (Save + promote
-                       stay available). *@
-                    @if (!release.ContributionSkipped)
-                    {
+                @* Submit affordances stay per-disc (the guided hand-off is one disc at a time); the single
+                   Save button below the discs covers all the release + disc + title edits at once. Hidden
+                   entirely when the user opted out of contributing. *@
+                @if (!release.ContributionSkipped)
+                {
+                    <div class="d-flex gap-2 mb-2">
                         @if (disc.ContributeSubmitted)
                         {
                             <span class="text-success small align-self-center">
@@ -463,9 +471,14 @@
                                 Submit disc @disc.DiscNumber to TheDiscDB
                             </button>
                         }
-                    }
-                </div>
+                    </div>
+                }
             }
+
+            @* One Save button for the whole editor — release fields, every disc, and every title in one go. *@
+            <div class="d-flex gap-2 mb-2">
+                <button class="btn btn-sm btn-primary" @onclick="() => SaveReleaseAsync(release)">Save</button>
+            </div>
 
             @if (release.ContributionSkipped)
             {

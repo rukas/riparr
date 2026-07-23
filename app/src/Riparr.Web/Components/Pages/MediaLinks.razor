@@ -5,7 +5,9 @@
    to exist on disk, so a moved/imported rip never shows a dead link. *@
 @if (_exists)
 {
-    <a class="text-decoration-none ms-1" data-enhance-nav="false"
+    @* `download` makes the browser fetch the playlist as a file rather than navigating to it — without
+       it, the click is a full-page navigation that resets the scroll position before the download kicks in. *@
+    <a class="text-decoration-none ms-1" data-enhance-nav="false" download
        title="Play in VLC — downloads a playlist that opens in your media player"
        href="@($"api/media/{ReleaseId}/{DiscNumber}/{TitleIndex}/playlist.m3u")">▶</a>
     <button type="button" class="btn btn-link btn-sm p-0 ms-1 text-decoration-none align-baseline"
