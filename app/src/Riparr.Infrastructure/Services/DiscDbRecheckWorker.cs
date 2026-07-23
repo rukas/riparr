@@ -14,6 +14,7 @@ namespace Riparr.Infrastructure.Services;
 /// </summary>
 public sealed class DiscDbRecheckWorker(
     DiscDbRecheckService recheck,
+    ContributionImportChecker importChecker,
     IOptionsMonitor<RiparrOptions> options,
     ILogger<DiscDbRecheckWorker> logger) : BackgroundService
 {
@@ -29,6 +30,9 @@ public sealed class DiscDbRecheckWorker(
                 try
                 {
                     await recheck.RefreshAsync(force: true, stoppingToken);
+                    // Also refresh the review status of the user's own submitted contributions, so a
+                    // contribution imported upstream stops reading "Submitted" even if no page is open.
+                    await importChecker.RefreshAsync(force: true, stoppingToken);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
