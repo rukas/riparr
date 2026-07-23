@@ -16,6 +16,7 @@
 @inject SessionState Session
 @inject IJSRuntime JS
 @inject ILogger<Jobs> Logger
+@inject Riparr.Infrastructure.Services.ContributionImportChecker ImportChecker
 
 <PageTitle>Riparr — Rips</PageTitle>
 
@@ -87,7 +88,8 @@ else
                     var anyInflight = card.Jobs.Any(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running);
                     var anyFailed = card.Jobs.Any(j => j.Status == RipJobStatus.Failed);
                     var running = card.Jobs.FirstOrDefault(j => j.Status == RipJobStatus.Running);
-                    <MediaRow Title="@card.Title" CoverUrl="@card.CoverUrl" DetailsOpen="true" @key="card.Key">
+                    var expanded = _expandedActive.Contains(card.Key);
+                    <MediaRow Title="@card.Title" CoverUrl="@card.CoverUrl" DetailsOpen="expanded" @key="card.Key">
                         <Info>
                             @if (running is not null)
                             {
@@ -116,6 +118,13 @@ else
                                 <span class="badge bg-danger">Failed</span>
                             }
                         </Badges>
+                        <Actions>
+                            @* Active rips default collapsed — the Info line keeps the overall progress % in
+                               view, so the full per-title breakdown stays one click away without eating the page. *@
+                            <button class="btn btn-outline-secondary btn-sm" @onclick="() => ToggleActive(card.Key)">
+                                @(expanded ? "Hide titles" : "Show titles")
+                            </button>
+                        </Actions>
                         <Details>
                             @foreach (var j in card.Jobs)
                             {
@@ -198,6 +207,8 @@ else
     private bool _disposed;
     private IReadOnlyList<Release>? _releases;
     private Guid? _expanded;
+    // Active rips default collapsed (space-saving); keys present here are the ones the user expanded.
+    private readonly HashSet<string> _expandedActive = [];
     private int _activeCount;
 
     protected override async Task OnInitializedAsync()
@@ -206,6 +217,27 @@ else
         await ReloadAsync();
         _activeCount = ActiveCount();
         _timer = new System.Threading.Timer(_ => InvokeAsync(Tick), null, 1000, 1000);
+        // Poll TheDiscDB for import status off the first-paint path (it's a network round-trip, internally
+        // throttled): a contribution the user got imported upstream flips from "Submitted" to "Contributed
+        // by you" without waiting for the next background cycle. Best-effort — failures are swallowed.
+        _ = RefreshImportStatusesAsync();
+    }
+
+    private async Task RefreshImportStatusesAsync()
+    {
+        try
+        {
+            if (await ImportChecker.RefreshAsync() && !_disposed)
+                await InvokeAsync(async () =>
+                {
+                    await ReloadAsync();
+                    StateHasChanged();
+                });
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Contribution import-status refresh failed.");
+        }
     }
 
     private async Task ReloadAsync() => _releases = await ReleaseStore.GetAllAsync();
@@ -380,6 +412,11 @@ else
     private void OnSessionChanged() => InvokeAsync(StateHasChanged);
 
     private void Toggle(Guid id) => _expanded = _expanded == id ? null : id;
+
+    private void ToggleActive(string key)
+    {
+        if (!_expandedActive.Remove(key)) _expandedActive.Add(key);
+    }
 
     // Remove a release after a confirmation that explains what happens: it only clears the entry from the
     // Rips list — the files already in the library are kept (identified rips are ripped straight there).
