@@ -108,7 +108,7 @@ public static partial class ContributionPlanBuilder
             ReleaseTitle: Releases.LabelRelease.IsSyntheticTitle(release.ReleaseTitle) ? null : release.ReleaseTitle,
             ReleaseSlug: !string.IsNullOrWhiteSpace(release.ReleaseSlug)
                 ? release.ReleaseSlug
-                : BuildReleaseSlug(release.Year, disc.Format),
+                : BuildReleaseSlug(ReleaseSlugYear(release), disc.Format),
             ReleaseDate: release.ReleaseDate,
             CoverUrl: release.CoverUrl,
             DiscName: !string.IsNullOrWhiteSpace(disc.DiscName) ? disc.DiscName : $"Disc {disc.DiscNumber}",
@@ -245,6 +245,15 @@ public static partial class ContributionPlanBuilder
         if (year is not int y) return Slugify(format);
         return FormatCode(format) is { Length: > 0 } code ? $"{y}-{code}" : y.ToString();
     }
+
+    /// <summary>
+    /// The year the convention release slug should carry: the year of this edition's <em>release date</em>
+    /// (e.g. a 2016 Blu-ray of a 1982 film → <c>2016-blu-ray</c>), not the film's production year. Falls
+    /// back to <see cref="Releases.Release.Year"/> only when no release date is set, so a slug default is
+    /// still produced.
+    /// </summary>
+    public static int? ReleaseSlugYear(Releases.Release release) =>
+        (DateTimeOffset.TryParse(release.ReleaseDate, out var d) ? d.Year : (int?)null) ?? release.Year;
 
     /// <summary>The disc's single season when every included title that has one agrees; else null
     /// (season-less extras don't break the derivation, mixed-season discs do).</summary>

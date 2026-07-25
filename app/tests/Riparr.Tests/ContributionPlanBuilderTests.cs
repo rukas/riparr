@@ -203,6 +203,40 @@ public class ContributionPlanBuilderTests
         Assert.Equal(expected, ContributionPlanBuilder.BuildReleaseSlug(year, format));
 
     [Fact]
+    public void ReleaseSlugYearPrefersReleaseDateOverFilmYear()
+    {
+        // A 1982 film reissued as a 2016 Blu-ray: the slug year is the edition's release date, not the film.
+        var release = new Release { Year = 1982, ReleaseDate = "2016-11-01" };
+        Assert.Equal(2016, ContributionPlanBuilder.ReleaseSlugYear(release));
+    }
+
+    [Fact]
+    public void ReleaseSlugYearFallsBackToFilmYearWithoutReleaseDate()
+    {
+        var release = new Release { Year = 1982, ReleaseDate = null };
+        Assert.Equal(1982, ContributionPlanBuilder.ReleaseSlugYear(release));
+    }
+
+    [Fact]
+    public void BuildFromReleaseDefaultsSlugFromReleaseDateYear()
+    {
+        var disc = new ReleaseDisc
+        {
+            DiscNumber = 1, Format = "Blu-ray", ContentHash = "H",
+            Titles = [new ReleaseTitle { Index = 0, DiscDbName = "Blade Runner", Type = "MainMovie", Included = true }],
+        };
+        // Film year 1982, released on Blu-ray in 2016, no explicit slug -> default uses the release-date year.
+        var release = new Release
+        {
+            MediaTitle = "Blade Runner", Year = 1982, ReleaseDate = "2016-09-01", ReleaseSlug = null, Discs = [disc],
+        };
+
+        var plan = ContributionPlanBuilder.BuildFromRelease(release, disc, BaseUrl);
+
+        Assert.Equal("2016-blu-ray", plan.ReleaseSlug);
+    }
+
+    [Fact]
     public void DiscSeasonAgreesAcrossIncludedTitlesIgnoringSeasonlessExtras()
     {
         var disc = new ReleaseDisc
@@ -229,12 +263,13 @@ public class ContributionPlanBuilderTests
             DiscNumber = 1, ContentHash = "X", Format = "Blu-ray", Slug = "",
             Titles = [new ReleaseTitle { Index = 0, DiscDbName = "Pilot", Included = true, Season = 1 }],
         };
-        var release = SampleReleaseWith(disc);
+        var release = SampleReleaseWith(disc); // film year 2012, release date 2016-11-01
         release.ReleaseSlug = null;
 
         var plan = ContributionPlanBuilder.BuildFromRelease(release, disc, BaseUrl);
 
-        Assert.Equal("2012-blu-ray", plan.ReleaseSlug); // year + full-word format, no country
+        // Slug year is the release date's year (2016 edition), not the film year (2012).
+        Assert.Equal("2016-blu-ray", plan.ReleaseSlug); // year + full-word format, no country
         Assert.Equal("blu-ray", plan.DiscSlug);         // first (only) Blu-ray disc: bare token
     }
 
