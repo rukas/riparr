@@ -9,10 +9,11 @@ main {
     flex: 1;
 }
 
-/* One centred column now that the 250px sidebar is gone. The cap keeps the rips list
-   and the drive board from stretching to unreadable widths on wide monitors. */
+/* One centred column now that the 250px sidebar is gone. Wide enough for the home page's
+   drive-rail-plus-rips-list pair on a large monitor; individual reading-width pages (Docs,
+   Settings) cap themselves well below this. */
 .content {
-    max-width: 1100px;
+    max-width: 1440px;
     margin: 0 auto;
     padding: 0 1.25rem 3rem;
 }
