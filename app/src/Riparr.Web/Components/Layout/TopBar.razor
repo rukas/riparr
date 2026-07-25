@@ -1,0 +1,224 @@
+@using Riparr.Core.Abstractions
+@using Riparr.Infrastructure.Services
+@implements IDisposable
+@inject HealthService HealthSvc
+
+@* App shell nav. Replaces the old left sidebar: the only routed destination left is the
+   unified scan+rips page (the brand links there), so the rest are icon affordances —
+   Health opens a flyout in place, Settings and Docs route to their own pages. *@
+
+<header class="topbar">
+    <a class="brand" href="">
+        @* Logo slot: drop wwwroot/logo.svg (or .png) in and it replaces the placeholder mark.
+           The wordmark stays alongside either way. *@
+        @if (_logoPath is not null)
+        {
+            <img class="brand-logo" src="@_logoPath" alt="" aria-hidden="true" />
+        }
+        else
+        {
+            <span class="brand-mark" aria-hidden="true">R</span>
+        }
+        <span class="brand-word">Riparr</span>
+    </a>
+
+    <nav class="topnav" aria-label="Primary">
+        @if (_reidentifiedCount > 0)
+        {
+            @* The one piece of state a user can't otherwise see without scrolling the rips list. *@
+            <a class="reid-pill" href=""
+               title="@_reidentifiedCount release@(_reidentifiedCount == 1 ? " was" : "s were") found in TheDiscDB by the background re-check — ready to promote">
+                @_reidentifiedCount<span class="reid-label"> ready to promote</span>
+            </a>
+        }
+
+        <a class="iconbtn" href="settings" title="Settings" aria-label="Settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
+        </a>
+
+        @* Health is small and glanceable, so it opens in place rather than costing a navigation.
+           /health still routes for deep links. *@
+        <div class="flyout-anchor">
+            <button type="button" class="iconbtn @(_healthOpen ? "open" : "")" @onclick="ToggleHealthAsync"
+                    title="@HealthTitle" aria-label="Host health" aria-expanded="@_healthOpen">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2" /></svg>
+                @if (_status is not null)
+                {
+                    <span class="status-dot @(_status.IsHealthy ? "ok" : "warn")" aria-hidden="true"></span>
+                }
+            </button>
+
+            @if (_healthOpen)
+            {
+                <div class="flyout" role="dialog" aria-label="Host health">
+                    <div class="flyout-head">
+                        <strong>Host health</strong>
+                        <a href="health" class="flyout-link">Full page</a>
+                    </div>
+                    @if (_status is null)
+                    {
+                        <p class="text-secondary small mb-0">Checking host capabilities…</p>
+                    }
+                    else
+                    {
+                        <div class="health-verdict @(_status.IsHealthy ? "ok" : "warn")">
+                            @if (_status.IsHealthy)
+                            {
+                                <span>✓ Ready to scan and rip.</span>
+                            }
+                            else
+                            {
+                                <span>Degraded — no optical drive available.</span>
+                            }
+                        </div>
+                        <dl class="health-grid">
+                            <dt>Platform</dt>
+                            <dd>@_status.Platform</dd>
+                            <dt>MakeMKV</dt>
+                            <dd>@Badge(_status.MakeMkvAvailable)</dd>
+                            <dt>Drive access</dt>
+                            <dd>@Badge(_status.DriveAccess)</dd>
+                            <dt>Extension</dt>
+                            <dd>@ExtensionLabel()</dd>
+                        </dl>
+                    }
+                </div>
+            }
+        </div>
+
+        <a class="iconbtn" href="docs" title="Docs" aria-label="Docs">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" /></svg>
+        </a>
+
+        <span class="sep" aria-hidden="true"></span>
+
+        <button type="button" class="iconbtn" title="Toggle light / dark theme"
+                aria-label="Toggle light / dark theme"
+                onclick="window.riparrTheme.toggle()">
+            <span class="theme-icon-light" aria-hidden="true">☀</span>
+            <span class="theme-icon-dark" aria-hidden="true">🌙</span>
+        </button>
+
+        <span class="app-version" title="Application version">@Version</span>
+    </nav>
+</header>
+
+@* Click-away closer for the flyout. Rendered behind the panel but above the page. *@
+@if (_healthOpen)
+{
+    <div class="flyout-scrim" @onclick="() => _healthOpen = false"></div>
+}
+
+@code {
+    // Stub — wire to the real build version later (e.g. <Version> in Riparr.Web.csproj / assembly info).
+    private const string Version = "v0.0.0-dev";
+
+    [Inject] private IWebHostEnvironment Env { get; set; } = default!;
+    [Inject] private IReleaseStore ReleaseStore { get; set; } = default!;
+    [Inject] private DiscDbRecheckService Recheck { get; set; } = default!;
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+
+    private string? _logoPath;
+    private int _reidentifiedCount;
+    private bool _healthOpen;
+    private HealthStatus? _status;
+
+    private string HealthTitle => _status is null
+        ? "Host health"
+        : _status.IsHealthy ? "Host health — ready to scan and rip" : "Host health — degraded";
+
+    protected override async Task OnInitializedAsync()
+    {
+        // First logo file present in wwwroot wins; none → placeholder mark renders instead.
+        foreach (var candidate in new[] { "logo.svg", "logo.png" })
+        {
+            if (File.Exists(Path.Combine(Env.WebRootPath, candidate)))
+            {
+                _logoPath = candidate;
+                break;
+            }
+        }
+
+        Recheck.Changed += OnRecheckChanged;
+        // Also refresh on navigation so the badge clears once the user promotes and moves on
+        // (promotion itself raises no event; the layout otherwise renders once per circuit).
+        Nav.LocationChanged += OnLocationChanged;
+        await RefreshReidentifiedCountAsync();
+        await RefreshHealthAsync();
+    }
+
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        _healthOpen = false; // a routed icon (Settings/Docs) shouldn't leave the panel hanging open
+        OnRecheckChanged();
+    }
+
+    // Releases the background DiscDB re-check identified that are still waiting to be promoted —
+    // the one state a user can't otherwise see at a glance.
+    private async Task RefreshReidentifiedCountAsync()
+    {
+        try
+        {
+            _reidentifiedCount = (await ReleaseStore.GetAllAsync())
+                .Count(r => r.ReidentifiedAt is not null && r.PromotedAt is null);
+        }
+        catch
+        {
+            // The badge is cosmetic — never let a store hiccup break the nav.
+        }
+    }
+
+    // Same stance as the badge: the status dot is an at-a-glance hint, so a probe failure
+    // just leaves it unrendered rather than faulting the shell every page has to render.
+    private async Task RefreshHealthAsync()
+    {
+        try
+        {
+            _status = await HealthSvc.GetStatusAsync();
+        }
+        catch
+        {
+            _status = null;
+        }
+    }
+
+    private async Task ToggleHealthAsync()
+    {
+        _healthOpen = !_healthOpen;
+        // Re-probe on open so the panel isn't showing a circuit-old snapshot.
+        if (_healthOpen) await RefreshHealthAsync();
+    }
+
+    private void OnRecheckChanged() => InvokeAsync(async () =>
+    {
+        await RefreshReidentifiedCountAsync();
+        StateHasChanged();
+    });
+
+    private static MarkupString Badge(bool ok) =>
+        new(ok
+            ? "<span class=\"badge bg-success\">Yes</span>"
+            : "<span class=\"badge bg-secondary\">No</span>");
+
+    private MarkupString ExtensionLabel()
+    {
+        if (_status is null || !_status.ExtensionSyncEnabled)
+            return new MarkupString("<span class=\"badge bg-secondary\">Disabled</span>");
+        if (_status.ExtensionLastSyncedAt is not { } at)
+            return new MarkupString("<span class=\"text-secondary\">Waiting for sync…</span>");
+
+        var span = DateTimeOffset.UtcNow - at;
+        static string Plural(int n, string unit) => $"{n} {unit}{(n == 1 ? "" : "s")} ago";
+        var text = span.TotalMinutes < 1 ? "just now"
+            : span.TotalHours < 1 ? Plural((int)span.TotalMinutes, "min")
+            : span.TotalDays < 1 ? Plural((int)span.TotalHours, "hr")
+            : Plural((int)span.TotalDays, "day");
+        return new MarkupString($"Synced {text}");
+    }
+
+    public void Dispose()
+    {
+        Recheck.Changed -= OnRecheckChanged;
+        Nav.LocationChanged -= OnLocationChanged;
+    }
+}
