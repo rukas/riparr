@@ -10,6 +10,7 @@ using Riparr.Infrastructure.Mock;
 using Riparr.Infrastructure.Promotion;
 using Riparr.Infrastructure.Releases;
 using Riparr.Infrastructure.Services;
+using Riparr.Infrastructure.Tmdb;
 
 namespace Riparr.Infrastructure;
 
@@ -82,6 +83,14 @@ public static class DependencyInjection
         services.AddHttpClient<IDiscDbContributionClient, DiscDbContributionClient>(c =>
         {
             c.Timeout = TimeSpan.FromSeconds(60);
+        });
+
+        // TMDB name→id search (assigning the externalId a contribution needs). Always the real client —
+        // it's a plain outbound GET that no-ops without a token, so even mock mode can search once a real
+        // token is set, matching how the contribution client is always real.
+        services.AddHttpClient<ITmdbClient, TmdbClient>(c =>
+        {
+            c.Timeout = TimeSpan.FromSeconds(15);
         });
 
         // Process-lifetime cache so the next disc of a set reuses the first disc's resolved release.
