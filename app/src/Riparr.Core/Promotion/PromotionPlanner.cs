@@ -65,6 +65,11 @@ public static class PromotionPlanner
         foreach (var m in movies.Where(m => m.Year is null && foldersInUse.Contains(m.Id)))
             problems.Add($"Box set movie \"{m.Name}\" needs a year (set it in the Movies panel) — it names the movie's folder.");
 
+        // Per-title blockers are counted, not listed one-by-one: a 30-title disc would otherwise emit
+        // "Disc N title X isn't named yet." thirty times. Summarized after the loop into one line each.
+        var unnamedCount = 0;
+        var missingSeasonEpisodeCount = 0;
+
         var moves = new List<PromotionMove>();
         var cleanupFiles = new List<string>();
         var stagingDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -112,12 +117,12 @@ public static class PromotionPlanner
 
                 if (string.IsNullOrWhiteSpace(title.DiscDbName))
                 {
-                    problems.Add($"Disc {disc.DiscNumber} title {title.Index} isn't named yet.");
+                    unnamedCount++;
                     continue;
                 }
                 if (release.IsSeries && title.Type == "Episode" && (title.Season is null || title.Episode is null))
                 {
-                    problems.Add($"Disc {disc.DiscNumber} title {title.Index} ({title.DiscDbName}) needs Season and Episode.");
+                    missingSeasonEpisodeCount++;
                     continue;
                 }
 
@@ -172,6 +177,16 @@ public static class PromotionPlanner
                     disc.DiscNumber, title.Index, source, relative, destination, SourceMissing: !fileExists(source)));
             }
         }
+
+        // Summarize the counted blockers (one line each) rather than per-title spam.
+        if (unnamedCount > 0)
+            problems.Add(unnamedCount == 1
+                ? "1 title isn't named yet — name it to promote."
+                : $"{unnamedCount} titles aren't named yet — name them to promote.");
+        if (missingSeasonEpisodeCount > 0)
+            problems.Add(missingSeasonEpisodeCount == 1
+                ? "1 episode needs a Season and Episode number."
+                : $"{missingSeasonEpisodeCount} episodes need a Season and Episode number.");
 
         if (moves.Count == 0 && problems.Count == 0)
             problems.Add("No ripped titles in staging to promote.");
