@@ -136,15 +136,6 @@ h1 {
     padding-top: 1.1rem;
 }
 
-/* Separates the two halves of the unified home page (drive board / rips). Heavier than a
-   plain <hr> so it reads as a section break rather than a rule inside one. */
-.section-rule {
-    margin: 2.25rem 0 1.5rem;
-    border: 0;
-    border-top: 1px solid var(--bs-border-color);
-    opacity: 1;
-}
-
 h1:focus {
     outline: none;
 }
