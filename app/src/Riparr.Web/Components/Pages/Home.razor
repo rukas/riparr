@@ -1,4 +1,8 @@
 @page "/"
+@* /jobs and /contributions kept so old bookmarks — and the TheDiscDB hand-off, which enters the
+   Contributing phase and expects to stay put — resolve to this now-unified page. *@
+@page "/jobs"
+@page "/contributions"
 @rendermode InteractiveServer
 @implements IDisposable
 @using Riparr.Core.Abstractions
@@ -8,178 +12,25 @@
 @using Riparr.Infrastructure.Services
 @using Riparr.Web.Services
 @inject SessionState Session
-@inject IDriveService Drives
-@inject DriveMonitor Monitor
 @inject NavigationManager Nav
 
-<PageTitle>Riparr — Scan</PageTitle>
+<PageTitle>Riparr</PageTitle>
 
-<PageHeader Title="Scan a disc"
-            Subtitle="Insert a disc in any drive — Riparr detects it, identifies it from the disc itself, and scans it automatically." />
-
-@if (Session.Current == SessionState.Phase.Idle)
+@* Idle (and mid-scan) is the app's home: the drive board stacked over the rips list. A scan the
+   user adopts for Review — or a TheDiscDB contribution hand-off — takes the whole page over below. *@
+@if (Session.Current is SessionState.Phase.Idle or SessionState.Phase.Scanning)
 {
-    @if (_driveBoard.Count == 0)
-    {
-        <div class="alert alert-warning">
-            No optical drive detected. See <a href="health">host health</a> for details.
-        </div>
-    }
-    else
-    {
-        @if (Session.RipStartedMessage is { } started)
-        {
-            <div class="alert alert-success alert-dismissible">
-                @started — track it on the <a href="jobs">Rips</a> page.
-                @if (Session.RipStartedIdentify)
-                {
-                    <div class="small mt-1">
-                        This disc wasn't in TheDiscDB, so it's ripping to staging — name the titles on the
-                        <a href="jobs">Contributions</a> page afterwards, then promote them into
-                        your library.
-                    </div>
-                }
-                <button type="button" class="btn-close" aria-label="Close" @onclick="Session.DismissRipStarted"></button>
-            </div>
-        }
-        @if (Session.ContinuingSet && Session.CurrentRelease is { } cont)
-        {
-            var ripping = Session.CurrentReleaseHasActiveRip;
-            <div class="card border-info mb-1" style="max-width: 40rem;">
-                <div class="card-body py-2">
-                    <div class="fw-semibold mb-2">
-                        @(ripping ? "A disc of this set is still ripping. What's this next disc?"
-                                  : "You're mid-set. What's this next disc?")
-                    </div>
-                    <div class="form-check">
-                        <input class="form-check-input" type="radio" name="ripTarget" id="ripTargetContinue"
-                               checked="@_ripTargetContinue" @onchange="ChooseContinue" />
-                        <label class="form-check-label" for="ripTargetContinue">
-                            Continue <strong>@cont.DisplayName</strong> —
-                            @cont.RippedDiscCount of @cont.DiscCount disc(s) ripped.
-                            @if (ripping)
-                            {
-                                <span class="text-muted">Same folder (locked while it rips).</span>
-                            }
-                            else
-                            {
-                                <span class="text-muted">The resolved release is kept.</span>
-                            }
-                        </label>
-                    </div>
-                    <div class="form-check">
-                        <input class="form-check-input" type="radio" name="ripTarget" id="ripTargetDifferent"
-                               checked="@(!_ripTargetContinue)" @onchange="ChooseDifferent" />
-                        <label class="form-check-label" for="ripTargetDifferent">
-                            Rip a <strong>different</strong> release @(ripping ? "in parallel" : "instead") —
-                            <span class="text-muted">starts fresh with its own release.</span>
-                        </label>
-                    </div>
-                </div>
-            </div>
-        }
-        <div class="row g-3">
-            @foreach (var d in _driveBoard)
-            {
-                <div class="col-12 col-md-6 col-xl-4">
-                    <div class="card h-100">
-                        <div class="card-body py-2">
-                            <div class="d-flex align-items-baseline gap-2 mb-1">
-                                <span class="fw-semibold">@d.Name</span>
-                                @if (!string.IsNullOrEmpty(d.Description))
-                                {
-                                    <span class="text-muted small text-truncate">@d.Description</span>
-                                }
-                            </div>
-                            @switch (d.State)
-                            {
-                                case DriveDiscState.NoDisc:
-                                    <div class="text-muted small">Empty — insert a disc and it's scanned automatically.</div>
-                                    break;
-                                case DriveDiscState.Reading:
-                                    <div class="small">
-                                        <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-                                        Reading the disc…
-                                    </div>
-                                    break;
-                                case DriveDiscState.Detected:
-                                    @if (d.MatchLabel is not null)
-                                    {
-                                        <div class="small text-success">✓ Identified: <strong>@d.MatchLabel</strong></div>
-                                    }
-                                    else
-                                    {
-                                        <div class="small text-muted">Disc detected.</div>
-                                    }
-                                    <button class="btn btn-primary btn-sm mt-1" @onclick="() => Monitor.RequestScan(d.Index)">Scan disc</button>
-                                    break;
-                                case DriveDiscState.Scanning:
-                                    <div class="small">
-                                        <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-                                        @if (d.MatchLabel is not null)
-                                        {
-                                            <span>✓ <strong>@d.MatchLabel</strong> — reading titles with MakeMKV…</span>
-                                        }
-                                        else
-                                        {
-                                            <span>Reading titles with MakeMKV… this can take a minute.</span>
-                                        }
-                                    </div>
-                                    break;
-                                case DriveDiscState.Scanned when d.Scan is not null:
-                                    @if (d.Scan.Identified)
-                                    {
-                                        <div class="small text-success">
-                                            ✓ <strong>@(d.MatchLabel ?? d.Scan.DiscName)</strong> — identified, nothing to type.
-                                        </div>
-                                    }
-                                    else
-                                    {
-                                        <div class="small">
-                                            <span class="badge bg-warning text-dark">Not in TheDiscDB</span>
-                                            <strong class="ms-1">@d.Scan.DiscName</strong>
-                                        </div>
-                                    }
-                                    <div class="d-flex gap-2 align-items-center mt-2 flex-wrap">
-                                        <button class="btn btn-primary btn-sm" @onclick="() => ReviewAsync(d)">Review &amp; rip</button>
-                                        <button class="btn btn-outline-secondary btn-sm" @onclick="() => EjectAsync(d.Index)">Eject</button>
-                                    </div>
-                                    @if (!d.Scan.Identified)
-                                    {
-                                        <div class="input-group input-group-sm mt-2" style="max-width: 18rem;">
-                                            <input class="form-control" placeholder="UPC, e.g. 032429244482"
-                                                   @bind="_upcInput[d.Index]" @bind:event="oninput" />
-                                            <button class="btn btn-outline-primary" disabled="@(!IsLikelyUpc(UpcFor(d.Index)))"
-                                                    @onclick="() => Monitor.RequestScan(d.Index, UpcFor(d.Index))">Look up</button>
-                                        </div>
-                                        <div class="form-text">
-                                            Enter the box's UPC to fetch the title, year, and cover from Amazon — so
-                                            it stages with real metadata even when TheDiscDB has nothing. It also
-                                            re-checks TheDiscDB by UPC, which occasionally matches a catalogued
-                                            release whose disc hash isn't recorded.
-                                        </div>
-                                    }
-                                    break;
-                                case DriveDiscState.ScanFailed:
-                                    <div class="small text-danger">@d.Error</div>
-                                    <div class="d-flex gap-2 mt-1">
-                                        <button class="btn btn-outline-primary btn-sm" @onclick="() => Monitor.RequestScan(d.Index)">Retry</button>
-                                        <button class="btn btn-outline-secondary btn-sm" @onclick="() => EjectAsync(d.Index)">Eject</button>
-                                    </div>
-                                    break;
-                                case DriveDiscState.Ripping:
-                                    <div class="small">
-                                        <span class="badge bg-info">Ripping</span>
-                                        <span class="ms-1">track it on the <a href="jobs">Rips</a> page.</span>
-                                    </div>
-                                    break;
-                            }
-                        </div>
-                    </div>
-                </div>
-            }
-        </div>
-    }
+    <PageHeader Title="Scan a disc"
+                Subtitle="Insert a disc in any drive — Riparr detects it, identifies it from the disc itself, and scans it automatically." />
+
+    <ScanBoard />
+
+    <hr class="section-rule" />
+
+    <h2 class="h4 mb-1">Rips</h2>
+    <p class="text-muted small mb-3">Rips in flight and everything you've ripped.</p>
+
+    <RipsList />
 }
 else if (Session.Current == SessionState.Phase.Error)
 {
@@ -505,7 +356,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
 
     <p class="text-muted small mb-2">
         Kept titles rip with title-number filenames into a staging folder so you can watch them and name
-        them on the <a href="jobs">Contributions</a> page — then promote them into your library
+        them under <strong>Contributions</strong> — then promote them into your library
         and (optionally) submit the release to TheDiscDB.
     </p>
 
@@ -552,23 +403,7 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
 }
 
 @code {
-    // The drive board: the monitor's per-drive pipeline state (insertion → identify → auto-scan),
-    // shared across circuits. This page just renders it and adopts finished scans for review.
-    private IReadOnlyList<DriveStatus> _driveBoard = [];
-    private readonly Dictionary<int, string> _upcInput = [];
     private bool _showLibraryConfirm;
-
-    // Continuing-set target choice: default to continuing the carried release. Picking "different" drops
-    // the carried release so the next scan resolves a fresh, independent release (rippable in parallel).
-    private bool _ripTargetContinue = true;
-
-    private void ChooseContinue() => _ripTargetContinue = true;
-
-    private void ChooseDifferent()
-    {
-        _ripTargetContinue = true; // reset for the next continuing set; the choice takes effect immediately below
-        Session.StartDifferentRelease();
-    }
 
     // Gate the identified-flow rip: if the resolved release's library folder already exists on disk,
     // confirm before ripping (a re-rip merges in rather than overwriting). Otherwise rip straight away.
@@ -598,38 +433,7 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
     private ReleaseTitle? PriorTitle(int localIndex) =>
         Session.CurrentDisc?.Titles.FirstOrDefault(t => t.Index == localIndex);
 
-    private static bool IsLikelyUpc(string upc) => upc.Length is 12 or 13 && upc.All(char.IsDigit);
-
-    protected override void OnInitialized()
-    {
-        Session.Changed += OnSessionChanged;
-        Monitor.Changed += OnMonitorChanged;
-        RefreshBoard();
-        // Freshen the board right away — the background poll only comes around every few seconds,
-        // and the user may have just inserted a disc before opening the page.
-        _ = Monitor.PollOnceAsync();
-    }
-
-    private void RefreshBoard()
-    {
-        _driveBoard = Monitor.GetStatuses();
-        // Seed the per-drive UPC inputs so the indexer @bind never reads a missing key.
-        foreach (var d in _driveBoard) _upcInput.TryAdd(d.Index, "");
-    }
-
-    private string UpcFor(int index) => _upcInput.GetValueOrDefault(index, "").Trim();
-
-    // Pull a finished monitor scan into this session and enter Review.
-    private Task ReviewAsync(DriveStatus d) =>
-        d.Scan is null ? Task.CompletedTask : Session.AdoptScanAsync(d.Index, d.Scan);
-
-    private async Task EjectAsync(int index)
-    {
-        await Drives.EjectAsync(index);
-        _ = Monitor.PollOnceAsync();
-    }
-
-    private void OnMonitorChanged() => InvokeAsync(() => { RefreshBoard(); StateHasChanged(); });
+    protected override void OnInitialized() => Session.Changed += OnSessionChanged;
 
     private void OnSessionChanged() => InvokeAsync(StateHasChanged);
 
@@ -686,9 +490,5 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
         if (largest is not null) Session.Keep[largest.LocalIndex] = true;
     }
 
-    public void Dispose()
-    {
-        Session.Changed -= OnSessionChanged;
-        Monitor.Changed -= OnMonitorChanged;
-    }
+    public void Dispose() => Session.Changed -= OnSessionChanged;
 }
