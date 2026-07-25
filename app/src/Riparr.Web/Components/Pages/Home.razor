@@ -20,9 +20,6 @@
    user adopts for Review — or a TheDiscDB contribution hand-off — takes the whole page over below. *@
 @if (Session.Current is SessionState.Phase.Idle or SessionState.Phase.Scanning)
 {
-    <PageHeader Title="Scan a disc"
-                Subtitle="Insert a disc in any drive — Riparr detects it, identifies it from the disc itself, and scans it automatically." />
-
     <ScanAlerts />
 
     <div class="home-grid">
@@ -33,7 +30,9 @@
         </aside>
 
         <section class="rips-pane" aria-label="Rips">
-            <h2 class="h4 mb-1">Rips</h2>
+            @* The page's only top-level heading now that the scan header is gone — kept at h4's
+               size so it sits level with the first drive card rather than towering over it. *@
+            <h1 class="h4 mb-1">Rips</h1>
             <p class="text-muted small mb-3">Rips in flight and everything you've ripped.</p>
             <RipsList />
         </section>

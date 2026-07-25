@@ -10,7 +10,10 @@
    still leaves the rips rows enough width to keep title, badges and actions on one line. */
 @media (min-width: 992px) {
     .home-grid {
-        grid-template-columns: minmax(17rem, 20rem) minmax(0, 1fr);
+        /* Drive names and status lines fit on one line at 26rem, which a 1080p screen can
+           spare. The percentage keeps the rail from claiming that much on a narrower
+           two-column screen, where it would crowd the rips rows. */
+        grid-template-columns: minmax(19rem, min(26rem, 34%)) minmax(0, 1fr);
         gap: 1.75rem;
         align-items: start;
     }
@@ -27,10 +30,7 @@
     }
 }
 
-/* The rips pane owns the page's vertical rhythm; its heading shouldn't add extra top
-   space on wide screens where it sits level with the first drive card. */
-@media (min-width: 992px) {
-    .rips-pane > h2:first-child {
-        margin-top: 0;
-    }
+/* The rips heading sits level with the first drive card, so it must not add top space. */
+.rips-pane > h1:first-child {
+    margin-top: 0;
 }
