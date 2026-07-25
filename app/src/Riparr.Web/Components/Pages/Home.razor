@@ -23,14 +23,21 @@
     <PageHeader Title="Scan a disc"
                 Subtitle="Insert a disc in any drive — Riparr detects it, identifies it from the disc itself, and scans it automatically." />
 
-    <ScanBoard />
+    <ScanAlerts />
 
-    <hr class="section-rule" />
+    <div class="home-grid">
+        @* Drives lead in the DOM so reading and tab order match the visual order in both
+           layouts (rail-left on wide screens, stacked-on-top when narrow). *@
+        <aside class="drive-rail" aria-label="Drives">
+            <ScanBoard />
+        </aside>
 
-    <h2 class="h4 mb-1">Rips</h2>
-    <p class="text-muted small mb-3">Rips in flight and everything you've ripped.</p>
-
-    <RipsList />
+        <section class="rips-pane" aria-label="Rips">
+            <h2 class="h4 mb-1">Rips</h2>
+            <p class="text-muted small mb-3">Rips in flight and everything you've ripped.</p>
+            <RipsList />
+        </section>
+    </div>
 }
 else if (Session.Current == SessionState.Phase.Error)
 {
