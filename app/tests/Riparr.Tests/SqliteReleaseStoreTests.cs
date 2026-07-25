@@ -380,6 +380,54 @@ public class SqliteReleaseStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task BoxsetMoviesRoundTripAndLegacyMigratesOnRead()
+    {
+        var store = NewStore();
+        // Legacy shape: a box set with per-title movie fields but no stored Movies list (MoviesJson NULL).
+        var release = new Release
+        {
+            MediaTitle = "Two-Movie Set",
+            MediaType = "Movie",
+            IsBoxset = true,
+            MediaFolder = "SET",
+            Discs =
+            [
+                new ReleaseDisc
+                {
+                    DiscNumber = 1, ContentHash = "H1",
+                    Titles =
+                    [
+                        new ReleaseTitle { Index = 0, DiscDbName = "Movie A", Type = "MainMovie", MovieYear = 2001, MovieTmdbId = "11" },
+                        new ReleaseTitle { Index = 1, DiscDbName = "Movie B", Type = "MainMovie", MovieYear = 2002 },
+                        new ReleaseTitle { Index = 2, DiscDbName = "Gag Reel", Type = "Extra", MovieName = "Movie B" },
+                    ],
+                },
+            ],
+        };
+        await store.UpsertAsync(release);
+
+        var loaded = await store.GetAsync(release.Id);
+        Assert.NotNull(loaded);
+        // On read the legacy per-title fields fold into an explicit movie list.
+        Assert.Equal(2, loaded!.Movies.Count);
+        var movieA = loaded.Movies.Single(m => m.Name == "Movie A");
+        var movieB = loaded.Movies.Single(m => m.Name == "Movie B");
+        Assert.Equal(2001, movieA.Year);
+        Assert.Equal("11", movieA.TmdbId);
+        // Titles now reference their movie by id (extra by its old MovieName assignment).
+        Assert.Equal(movieA.Id, loaded.Discs[0].Titles[0].MovieId);
+        Assert.Equal(movieB.Id, loaded.Discs[0].Titles[1].MovieId);
+        Assert.Equal(movieB.Id, loaded.Discs[0].Titles[2].MovieId);
+
+        // Persisting the migrated release stores the list explicitly; a fresh read keeps the same ids
+        // (no re-migration, so title→movie references stay valid).
+        await store.UpsertAsync(loaded);
+        var reloaded = await store.GetAsync(release.Id);
+        Assert.Equal(movieA.Id, reloaded!.Movies.Single(m => m.Name == "Movie A").Id);
+        Assert.Equal(movieA.Id, reloaded.Discs[0].Titles[0].MovieId);
+    }
+
+    [Fact]
     public void ContributionReadinessTracksUnnamedTitles()
     {
         var release = SampleRelease();
