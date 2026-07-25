@@ -132,10 +132,6 @@ h1 {
     border-color: var(--bs-danger);
 }
 
-.content {
-    padding-top: 1.1rem;
-}
-
 h1:focus {
     outline: none;
 }
