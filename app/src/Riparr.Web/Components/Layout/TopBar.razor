@@ -7,7 +7,10 @@
    unified scan+rips page (the brand links there), so the rest are icon affordances —
    Health opens a flyout in place, Settings and Docs route to their own pages. *@
 
+@* The bar spans the viewport (background + rule), but its row is constrained to the shared
+   page container so the brand lines up with the content beneath it. *@
 <header class="topbar">
+  <div class="topbar-inner">
     <a class="brand" href="">
         @* Logo slot: drop wwwroot/logo.svg (or .png) in and it replaces the placeholder mark.
            The wordmark stays alongside either way. *@
@@ -101,6 +104,7 @@
 
         <span class="app-version" title="Application version">@Version</span>
     </nav>
+  </div>
 </header>
 
 @* Click-away closer for the flyout. Rendered behind the panel but above the page. *@
