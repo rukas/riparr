@@ -79,9 +79,16 @@ public sealed class Release
     public bool ContributionSkipped { get; set; }
 
     /// <summary>User-asserted on /contributions: this unmatched release is a box set (multiple
-    /// different movies). Promote then gives each movie its own library folder, derived from the
-    /// MainMovie names + per-title <see cref="ReleaseTitle.MovieYear"/> / <see cref="ReleaseTitle.MovieName"/>.</summary>
+    /// different movies). Promote then gives each movie its own library folder. The set's movies are
+    /// an explicit list (<see cref="Movies"/>); each title points at one via <see cref="ReleaseTitle.MovieId"/>.</summary>
     public bool IsBoxset { get; set; }
+
+    /// <summary>The movies this box set contains (see <see cref="IsBoxset"/>) — the single source of
+    /// truth for each movie's name/year/TMDB id/contribution id, edited once in the "Movies in this set"
+    /// panel. Titles reference an entry by <see cref="ReleaseTitle.MovieId"/>. Empty for a non-box-set
+    /// release, and for legacy box sets until <see cref="BoxsetMovies.MigrateLegacy"/> back-fills it from
+    /// the old per-title fields. Rides in its own JSON column.</summary>
+    public List<BoxsetMovie> Movies { get; set; } = [];
 
     /// <summary>The TheDiscDB boxset (encoded) id created by the automated boxset submit — resume
     /// state so a retry attaches the per-movie contributions to the same boxset draft.</summary>
@@ -299,20 +306,29 @@ public sealed class ReleaseTitle
     public int? Season { get; set; }
     public int? Episode { get; set; }
 
-    /// <summary>Box set (see <see cref="Release.IsBoxset"/>): the release year of the movie this
-    /// MainMovie title is — it names that movie's library folder. Rides in the discs JSON.</summary>
+    /// <summary>Box set (see <see cref="Release.IsBoxset"/>): which movie of the set this title belongs
+    /// to — points at a <see cref="BoxsetMovie.Id"/> in <see cref="Release.Movies"/>. Null for an
+    /// unassigned title (promotes to the set-level folder) or a non-box-set title. Rides in the discs JSON.</summary>
+    public Guid? MovieId { get; set; }
+
+    // --- Legacy per-title box-set fields (pre-Movies-list). Kept for back-compat deserialization and
+    // one-time migration by BoxsetMovies.MigrateLegacy, which folds them into Release.Movies + MovieId.
+    // New code reads/writes the movie entry, not these. ---
+
+    /// <summary>Legacy: the release year of the movie this MainMovie title is. Superseded by
+    /// <see cref="BoxsetMovie.Year"/>.</summary>
     public int? MovieYear { get; set; }
 
-    /// <summary>Box set: which movie of the set this extra belongs to (a MainMovie base name), or
-    /// null for the set-level folder. Ignored on MainMovie rows (they define the movies).</summary>
+    /// <summary>Legacy: which movie of the set this extra belongs to (a MainMovie base name).
+    /// Superseded by <see cref="MovieId"/>.</summary>
     public string? MovieName { get; set; }
 
-    /// <summary>Box set: the TMDB id of the movie this MainMovie title is — each movie of a set is
-    /// its own TheDiscDB contribution, which requires its own external id. Rides in the discs JSON.</summary>
+    /// <summary>Legacy: the TMDB id of the movie this MainMovie title is. Superseded by
+    /// <see cref="BoxsetMovie.TmdbId"/>.</summary>
     public string? MovieTmdbId { get; set; }
 
-    /// <summary>Box set: the TheDiscDB contribution (encoded) id created for this MainMovie's movie
-    /// by the automated boxset submit — resume state, like <see cref="ReleaseDisc.ContributionId"/>.</summary>
+    /// <summary>Legacy: the TheDiscDB contribution id created for this MainMovie's movie. Superseded by
+    /// <see cref="BoxsetMovie.ContributionId"/>.</summary>
     public string? MovieContributionId { get; set; }
 
     public RipJobStatus RipStatus { get; set; } = RipJobStatus.Queued;

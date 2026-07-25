@@ -765,7 +765,7 @@ public sealed class SessionState
         var movies = BoxsetMovies.Movies(CurrentRelease);
         if (movies.Count == 0)
         {
-            ContributionError = "No named Main Movie titles — name the set's movies on /contributions first.";
+            ContributionError = "No movies in this set — add the set's movies in the Movies panel on /contributions first.";
             Notify();
             return;
         }
@@ -774,7 +774,7 @@ public sealed class SessionState
         if (missing.Count > 0)
         {
             ContributionError = $"Box set: missing TMDB id for {string.Join(", ", missing)} — " +
-                "set each movie's TMDB id on its Main Movie row on /contributions.";
+                "set each movie's TMDB id in the Movies panel on /contributions.";
             Notify();
             return;
         }
@@ -804,22 +804,24 @@ public sealed class SessionState
         }
 
         // 2. Per-movie contribution ids, threaded across this run (seeded from persisted resume state).
+        // Keyed by the movie's stable id so a shared/renamed movie still resolves.
         var cidByMovie = movies
             .Where(m => !string.IsNullOrEmpty(m.ContributionId))
-            .ToDictionary(m => m.Name, m => m.ContributionId!, StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(m => m.Id, m => m.ContributionId!);
 
         foreach (var disc in discs)
         {
             var owner = BoxsetMovies.OwnerOf(CurrentRelease, disc) ?? movies[0];
-            cidByMovie.TryGetValue(owner.Name, out var cid);
+            cidByMovie.TryGetValue(owner.Id, out var cid);
 
             var plan = ContributionPlanBuilder.BuildFromReleaseForMovie(CurrentRelease, disc, owner, boxsetId, baseUrl);
             var resumeDiscId = !string.IsNullOrEmpty(cid) && cid == disc.ContributionId ? disc.ContributionDiscId : null;
             var result = await _contrib.SubmitContributionAsync(plan, disc.RawLog, cid ?? disc.ContributionId, resumeDiscId);
 
-            if (result.ContributionId is not null) cidByMovie[owner.Name] = result.ContributionId;
+            if (result.ContributionId is not null) cidByMovie[owner.Id] = result.ContributionId;
 
             var hash = disc.ContentHash;
+            var ownerId = owner.Id;
             var (rc, rd, ok) = (result.ContributionId, result.DiscId, result.Success);
             if (rc is not null || rd is not null)
             {
@@ -827,20 +829,15 @@ public sealed class SessionState
                 {
                     if (r.FindDisc(hash) is { } d)
                     {
+                        // disc.ContributionId is the owning movie's contribution — kept in sync so the
+                        // import-status poller (which keys off it) tracks this disc's movie.
                         d.ContributionId = rc ?? d.ContributionId;
                         d.ContributionDiscId = rd ?? d.ContributionDiscId;
                         if (ok) d.ContributeSubmitted = true;
                     }
-                    // Stamp the movie's contribution id on its MainMovie rows for resume.
-                    if (rc is not null)
-                    {
-                        foreach (var t in r.Discs.SelectMany(x => x.Titles).Where(t =>
-                            t.Type == "MainMovie" && !string.IsNullOrWhiteSpace(t.DiscDbName)
-                            && BoxsetMovies.BaseName(t.DiscDbName!).Equals(owner.Name, StringComparison.OrdinalIgnoreCase)))
-                        {
-                            t.MovieContributionId = rc;
-                        }
-                    }
+                    // Stamp the movie's contribution id on its movie entry for resume.
+                    if (rc is not null && r.Movies.FirstOrDefault(m => m.Id == ownerId) is { } rm)
+                        rm.ContributionId = rc;
                 });
                 if (updated is not null) CurrentRelease = updated;
             }
