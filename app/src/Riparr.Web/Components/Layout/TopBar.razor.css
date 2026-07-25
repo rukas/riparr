@@ -5,13 +5,20 @@
     position: sticky;
     top: 0;
     z-index: 1030;
+    /* Background and rule span the viewport; the row inside is what gets constrained. */
+    padding: 0.55rem 0;
+    background: var(--bs-body-bg);
+    border-bottom: 1px solid var(--bs-border-color);
+}
+
+.topbar-inner {
     display: flex;
     align-items: center;
     gap: 1rem;
-    padding: 0.55rem 1.25rem;
-    min-height: 3.25rem;
-    background: var(--bs-body-bg);
-    border-bottom: 1px solid var(--bs-border-color);
+    min-height: 2.4rem;
+    max-width: var(--rip-page-max);
+    margin: 0 auto;
+    padding: 0 var(--rip-page-pad);
 }
 
 /* Translucent only where the browser can actually blur behind it — otherwise the
@@ -170,7 +177,8 @@
 .app-version {
     margin-left: 0.5rem;
     font-size: 0.72rem;
-    color: var(--bs-tertiary-color);
+    /* tertiary-color put this at 4.43:1 — just under AA, and this is 11.5px text. */
+    color: var(--bs-secondary-color);
     font-variant-numeric: tabular-nums;
 }
 
