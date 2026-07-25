@@ -2,6 +2,6 @@
 @inject NavigationManager Nav
 
 @code {
-    // History merged into the Rips page (/jobs). Redirect preserves old bookmarks.
-    protected override void OnInitialized() => Nav.NavigateTo("jobs", replace: true);
+    // History merged into the Rips section of the home page. Redirect preserves old bookmarks.
+    protected override void OnInitialized() => Nav.NavigateTo("", replace: true);
 }
