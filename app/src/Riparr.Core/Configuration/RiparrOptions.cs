@@ -11,6 +11,7 @@ public sealed class RiparrOptions
     public MakeMkvOptions MakeMkv { get; set; } = new();
     public OutputOptions Output { get; set; } = new();
     public DiscDbOptions DiscDb { get; set; } = new();
+    public TmdbOptions Tmdb { get; set; } = new();
     public NamingOptions Naming { get; set; } = new();
     public ContributionOptions Contribution { get; set; } = new();
     public TrackSelectionOptions Tracks { get; set; } = new();
@@ -76,6 +77,29 @@ public sealed class DiscDbOptions
     /// <summary>Hours between scheduled re-checks. Clamped to ≥ 1; keep it generous — TheDiscDB is a
     /// small community service, and a new contribution appearing is a rare event.</summary>
     public int RecheckIntervalHours { get; set; } = 12;
+}
+
+/// <summary>
+/// Direct access to TheMovieDB's search API, used to look a title's TMDB id up by name when assigning
+/// the <c>externalId</c> a contribution needs. This is separate from TheDiscDB's <c>externalData</c>
+/// proxy (which resolves an id you already have) — searching by name requires TMDB's own API, so it
+/// needs a credential. The token is free to register (themoviedb.org → Settings → API → create a v4
+/// "API Read Access Token"). Entirely optional: with no token the search box is hidden and the manual
+/// id/URL entry still works everywhere.
+/// </summary>
+public sealed class TmdbOptions
+{
+    /// <summary>
+    /// The v4 "API Read Access Token" (a long JWT), sent as <c>Authorization: Bearer</c>. Empty disables
+    /// the "Search TMDB by name" affordance; pasting one turns it on with no restart (reload on save).
+    /// </summary>
+    public string ApiReadAccessToken { get; set; } = "";
+
+    /// <summary>TMDB REST v3 base (the v4 token authenticates the same <c>/3</c> endpoints).</summary>
+    public string ApiBaseUrl { get; set; } = "https://api.themoviedb.org/3";
+
+    /// <summary>Base for poster thumbnails; <c>w92</c> is the smallest size, enough for a result-list thumb.</summary>
+    public string ImageBaseUrl { get; set; } = "https://image.tmdb.org/t/p/w92";
 }
 
 /// <summary>

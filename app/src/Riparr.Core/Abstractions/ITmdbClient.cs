@@ -1,0 +1,36 @@
+namespace Riparr.Core.Abstractions;
+
+/// <summary>
+/// Searches TheMovieDB by title so the user can pick a TMDB id by name instead of pasting it. Calls
+/// TMDB's own REST API directly (TheDiscDB's <c>externalData</c> proxy only resolves an id you already
+/// have), authenticating with the configured v4 read token. When no token is configured every call
+/// returns <see cref="TmdbSearchResult.Ok"/> = false with an explanatory message, so the UI can simply
+/// hide the search box and fall back to manual id entry.
+/// </summary>
+public interface ITmdbClient
+{
+    /// <summary>True when a token is configured — the UI shows the search box only then.</summary>
+    bool IsConfigured { get; }
+
+    /// <summary>
+    /// Search for a movie/show by <paramref name="query"/>. <paramref name="mediaType"/> narrows the
+    /// endpoint: <c>"Movie"</c> → <c>/search/movie</c>, <c>"Series"</c> → <c>/search/tv</c>; null uses
+    /// <c>/search/multi</c> (both, with <c>person</c> hits dropped). Hits come back most-relevant first.
+    /// </summary>
+    Task<TmdbSearchResult> SearchAsync(string query, string? mediaType = null, CancellationToken ct = default);
+}
+
+/// <summary>Outcome of a TMDB search. <see cref="Hits"/> is empty (never null) on both success and failure.</summary>
+public sealed record TmdbSearchResult(bool Ok, string? Error, IReadOnlyList<TmdbHit> Hits)
+{
+    public static TmdbSearchResult Fail(string error) => new(false, error, []);
+    public static TmdbSearchResult Success(IReadOnlyList<TmdbHit> hits) => new(true, null, hits);
+}
+
+/// <summary>
+/// One TMDB search result. <see cref="MediaType"/> is normalized to <c>"Movie"</c>/<c>"Series"</c> to
+/// match <c>Release.MediaType</c>, so a selection can carry the kind through the same commit path as a
+/// themoviedb.org URL. <see cref="PosterUrl"/> is a fully-built thumbnail URL (or null when the hit has
+/// no poster).
+/// </summary>
+public sealed record TmdbHit(string Id, string Title, int? Year, string MediaType, string? PosterUrl);

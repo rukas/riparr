@@ -267,6 +267,33 @@
             </Hint>
         </SettingText>
     }
+
+    @* ─────────────── TMDB ─────────────── *@
+    else if (_tab == "tmdb")
+    {
+        <h2 class="h5">TMDB</h2>
+        <p class="text-secondary panel-lede">
+            Look up a title's TMDB id by name when assigning a contribution's external id, instead of pasting it.
+        </p>
+
+        <SettingText Label="API token" Value="@_opts.Tmdb.ApiReadAccessToken" Mono
+                     Placeholder="Paste your TMDB v4 API Read Access Token"
+                     Locked="@Locked("Tmdb:ApiReadAccessToken")" EnvVar="@Env("Tmdb:ApiReadAccessToken")"
+                     OnCommit='v => Save("Tmdb:ApiReadAccessToken", v)'>
+            <Hint>
+                With a token set, typing in a release's <strong>Title</strong> box (or a box set's
+                <strong>Movie</strong> boxes) suggests TMDB matches you can pick to fill the id — no browser lookup.
+                Free to get: sign in at
+                <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">themoviedb.org → Settings → API ↗</a>,
+                then copy the <strong>API Read Access Token</strong> (the long v4 token, not the short v3 key).
+                Blank turns the suggestions off — you can still paste ids manually.
+                @if (string.IsNullOrEmpty(_opts.Tmdb.ApiReadAccessToken))
+                {
+                    <span class="text-success fw-semibold">Not set.</span>
+                }
+            </Hint>
+        </SettingText>
+    }
 </div>
 
 @code {
@@ -282,6 +309,7 @@
         ("tracks", "Track selection"),
         ("naming", "Naming"),
         ("discdb", "TheDiscDB"),
+        ("tmdb", "TMDB"),
     ];
 
     protected override void OnInitialized() => _opts = Options.CurrentValue;

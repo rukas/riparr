@@ -15,6 +15,7 @@
 @using Riparr.Web.Components.Pages
 @using Riparr.Web.Services
 @inject IDiscDbContributionClient Contrib
+@inject ITmdbClient Tmdb
 @inject IAmazonScraper Amazon
 @inject IReleaseStore ReleaseStore
 @inject SessionState Session
@@ -101,7 +102,24 @@
             <div class="row g-2 mb-3" style="max-width: 48rem;">
                 <div class="col-6">
                     <label class="form-label form-label-sm text-muted mb-1">Title</label>
-                    <input class="form-control form-control-sm" @bind="release.MediaTitle" />
+                    @* Typing here searches TMDB and suggests matches — pick one to set the release's TMDB id.
+                       Only for single releases (with a token); a box set's ids are per-movie in the panel below. *@
+                    @if (Tmdb.IsConfigured && !release.IsBoxset)
+                    {
+                        <div class="position-relative">
+                            <input class="form-control form-control-sm" value="@release.MediaTitle" autocomplete="off"
+                                   @oninput="e => OnReleaseTitleInputAsync(release, e.Value?.ToString())"
+                                   placeholder="Start typing to search TMDB…" />
+                            @if (_searchKey == Guid.Empty)
+                            {
+                                @TmdbSuggestions(hit => SelectReleaseHitAsync(release, hit))
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <input class="form-control form-control-sm" @bind="release.MediaTitle" />
+                    }
                 </div>
                 <div class="col-2">
                     <label class="form-label form-label-sm text-muted mb-1">Year</label>
@@ -215,8 +233,24 @@
                                                     var r = MovieReadiness(movie);
                                                     <tr @key="movie.Id">
                                                         <td>
-                                                            <input class="form-control form-control-sm" @bind="movie.Name"
-                                                                   placeholder="Movie title" />
+                                                            @* Typing suggests TMDB matches; pick one to fill this movie's id + year. *@
+                                                            @if (Tmdb.IsConfigured)
+                                                            {
+                                                                <div class="position-relative">
+                                                                    <input class="form-control form-control-sm" value="@movie.Name" autocomplete="off"
+                                                                           @oninput="e => OnMovieNameInputAsync(movie, e.Value?.ToString())"
+                                                                           placeholder="Movie title" />
+                                                                    @if (_searchKey == movie.Id)
+                                                                    {
+                                                                        @TmdbSuggestions(hit => SelectMovieHitAsync(movie, hit))
+                                                                    }
+                                                                </div>
+                                                            }
+                                                            else
+                                                            {
+                                                                <input class="form-control form-control-sm" @bind="movie.Name"
+                                                                       placeholder="Movie title" />
+                                                            }
                                                         </td>
                                                         <td>
                                                             <input class="form-control form-control-sm" type="number" value="@movie.Year"
@@ -809,7 +843,12 @@
         });
     }
 
-    public void Dispose() => Promoter.Changed -= OnPromoterChanged;
+    public void Dispose()
+    {
+        Promoter.Changed -= OnPromoterChanged;
+        _debounceCts?.Cancel();
+        _debounceCts?.Dispose();
+    }
 
     // Remove the release from Riparr after a confirmation that spells out what happens. Before promoting,
     // the ripped files are only in staging (_identify) with nothing else pointing at them, so discarding
@@ -933,6 +972,150 @@
             }
         }
     }
+
+    // ---- TMDB typeahead (search-as-you-type from the Title / Movie name boxes) -----------------------
+    // Typing in a name box searches TMDB (debounced) and drops a suggestions list under it. One list is
+    // open at a time, keyed by _searchKey: Guid.Empty = the single-release Title box; a movie's id = that
+    // box-set movie's row. _debounceCts cancels the pending delay + in-flight request when a newer
+    // keystroke (or a different box) supersedes it.
+    private Guid? _searchKey;
+    private IReadOnlyList<TmdbHit> _searchHits = [];
+    private bool _searchBusy;
+    private string? _searchError;
+    private CancellationTokenSource? _debounceCts;
+
+    // Minimum query before searching, and the pause after the last keystroke — enough to skip the
+    // intermediate strings while someone types a title, so we don't fire a request per character.
+    private const int MinQueryLength = 2;
+    private static readonly TimeSpan DebounceDelay = TimeSpan.FromMilliseconds(350);
+
+    private async Task OnReleaseTitleInputAsync(Release release, string? value)
+    {
+        release.MediaTitle = value ?? "";
+        await SearchAsYouTypeAsync(Guid.Empty, value, release.MediaType);
+    }
+
+    private async Task OnMovieNameInputAsync(BoxsetMovie movie, string? value)
+    {
+        movie.Name = value ?? "";
+        // Box-set members are always movies, so scope the search to movies.
+        await SearchAsYouTypeAsync(movie.Id, value, "Movie");
+    }
+
+    // Debounced search for the active box. Cancels any pending/in-flight search first, waits out the
+    // debounce, then queries TMDB — surfacing hits (or a real error) under the box without throwing.
+    private async Task SearchAsYouTypeAsync(Guid key, string? query, string? mediaType)
+    {
+        _searchKey = key;
+        _searchError = null;
+        _debounceCts?.Cancel();
+
+        query = query?.Trim();
+        if (string.IsNullOrEmpty(query) || query.Length < MinQueryLength)
+        {
+            _searchHits = [];
+            _searchBusy = false;
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        _debounceCts = cts;
+        try
+        {
+            await Task.Delay(DebounceDelay, cts.Token);
+            _searchBusy = true;
+            StateHasChanged();
+
+            var result = await Tmdb.SearchAsync(query, mediaType, cts.Token);
+            if (cts.Token.IsCancellationRequested) return;
+
+            _searchHits = result.Hits;
+            // Don't nag "no matches" mid-word; only surface a real failure (e.g. a bad token).
+            _searchError = result.Ok ? null : result.Error;
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by a newer keystroke — let the newer search own the UI.
+        }
+        finally
+        {
+            if (_debounceCts == cts)
+            {
+                _searchBusy = false;
+                StateHasChanged();
+            }
+        }
+    }
+
+    // Commit a chosen hit onto the single release: adopt the canonical title, set the id + media type, and
+    // fill a blank year. Persisted on Save with the rest of the editor. Returns a completed task so it
+    // shares the suggestions fragment's Func<TmdbHit, Task> shape with the async movie handler.
+    private Task SelectReleaseHitAsync(Release release, TmdbHit hit)
+    {
+        release.MediaTitle = hit.Title;
+        release.TmdbId = hit.Id;
+        release.MediaType = hit.MediaType;
+        if (release.Year is null && hit.Year is int y) release.Year = y;
+        CloseSuggestions();
+        return Task.CompletedTask;
+    }
+
+    // Commit a chosen hit onto a box-set movie: adopt the canonical name, then run the existing normalize +
+    // year auto-fill path so the "Ready" badge and folder-naming year behave as when the id is typed.
+    private async Task SelectMovieHitAsync(BoxsetMovie movie, TmdbHit hit)
+    {
+        movie.Name = hit.Title;
+        if (movie.Year is null && hit.Year is int y) movie.Year = y;
+        await OnMovieTmdbChangedAsync(movie, hit.Id);
+        CloseSuggestions();
+    }
+
+    private void CloseSuggestions()
+    {
+        _debounceCts?.Cancel();
+        _searchKey = null;
+        _searchHits = [];
+        _searchError = null;
+    }
+
+    // The suggestions dropdown, absolutely positioned under whichever name box is active so it overlays
+    // rather than pushing the layout (important inside the movies table). onSelect commits the chosen hit.
+    private RenderFragment TmdbSuggestions(Func<TmdbHit, Task> onSelect) => __builder =>
+    {
+        <div class="position-absolute w-100" style="z-index: 1050; top: 100%; left: 0;">
+            @if (_searchBusy || _searchError is not null || _searchHits.Count > 0)
+            {
+                <ul class="list-group shadow-sm" style="max-height: 16rem; overflow-y: auto;">
+                    @if (_searchBusy && _searchHits.Count == 0)
+                    {
+                        <li class="list-group-item px-2 py-1 small text-muted">
+                            <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> Searching TMDB…
+                        </li>
+                    }
+                    @if (_searchError is { } err)
+                    {
+                        <li class="list-group-item px-2 py-1 small text-warning">@err</li>
+                    }
+                    @foreach (var hit in _searchHits)
+                    {
+                        <li class="list-group-item list-group-item-action px-2 py-1 small d-flex align-items-center gap-2"
+                            role="button" @onclick="() => onSelect(hit)">
+                            @if (hit.PosterUrl is { } poster)
+                            {
+                                <img src="@poster" alt="" style="height: 2.4rem; border-radius: .2rem;" />
+                            }
+                            <span>
+                                <strong>@hit.Title</strong>
+                                @if (hit.Year is int hy) { <span class="text-muted"> (@hy)</span> }
+                                <span class="badge bg-secondary ms-1">@hit.MediaType</span>
+                                <span class="text-muted ms-1">TMDB @hit.Id</span>
+                            </span>
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+    };
 
     // Toggle box-set mode. Turning it on seeds the movie list from any MainMovie titles already named, so
     // the panel starts populated in the common case (name the features, then tick "Box set"); the user can
