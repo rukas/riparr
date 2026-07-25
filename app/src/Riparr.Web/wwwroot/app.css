@@ -21,6 +21,14 @@
 
     --bs-focus-ring-color: rgba(124, 92, 255, 0.35);
 
+    /* The page container. The top bar's inner row and the article share these so the brand,
+       the first drive card and the page heading all sit on one vertical line — two different
+       containers previously put them 47px apart, which reads as stray left padding. The cap
+       is above a 1080p viewport so that screen is effectively full-bleed; it only bites on
+       ultrawides, where both the bar and the content centre together. */
+    --rip-page-max: 2000px;
+    --rip-page-pad: 1.5rem;
+
     /* Light mode: darker accent for links/buttons so text passes contrast on white. */
     --bs-link-color: #6344e0;
     --bs-link-color-rgb: 99, 68, 224;
@@ -57,8 +65,12 @@ html, body {
     font-family: var(--bs-body-font-family);
 }
 
-/* Tighter, heavier headings than stock Bootstrap. */
-h1, h2, h3, h4, h5, h6 {
+/* Tighter, heavier headings than stock Bootstrap. The .hN classes must be listed too:
+   Bootstrap styles `.h1, …, h1, …` in one rule, so on `<h1 class="h4">` its class selector
+   outranks a bare `h1` here and the heading silently falls back to Bootstrap's 500 — which
+   rendered section headings *lighter* than the row titles beneath them. */
+h1, h2, h3, h4, h5, h6,
+.h1, .h2, .h3, .h4, .h5, .h6 {
     font-weight: 650;
     letter-spacing: -0.015em;
 }
@@ -86,6 +98,20 @@ h1 {
     --bs-btn-hover-border-color: var(--rip-accent);
     --bs-btn-active-bg: var(--rip-accent-active);
     --bs-btn-active-border-color: var(--rip-accent-active);
+}
+
+/* Bootstrap's stock outline-secondary label lands at 3.63:1 on our dark surface — under AA
+   for a 14px button. Drive it from the theme's secondary text colour instead, which reads
+   as clearly subordinate to the accent while staying legible in both themes. */
+.btn-outline-secondary {
+    --bs-btn-color: var(--bs-secondary-color);
+    --bs-btn-border-color: var(--bs-border-color);
+    --bs-btn-hover-color: var(--bs-body-color);
+    --bs-btn-hover-bg: var(--bs-tertiary-bg);
+    --bs-btn-hover-border-color: var(--bs-secondary-color);
+    --bs-btn-active-color: var(--bs-body-color);
+    --bs-btn-active-bg: var(--bs-tertiary-bg);
+    --bs-btn-active-border-color: var(--bs-secondary-color);
 }
 
 .btn:focus, .btn:active:focus, .btn-link.nav-link:focus, .form-control:focus, .form-check-input:focus {
