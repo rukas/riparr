@@ -30,17 +30,40 @@ public static class PromotionPlanner
         var result = new ReleaseResult { Source = release.Source ?? ReleaseSource.Label, MediaItem = media };
         var folder = MediaNamer.GetMediaFolderName(result, release.MediaFolder, naming);
 
-        // User-asserted box set: each movie (derived from the MainMovie names) gets its own library
-        // folder directly under the root; the set-level folder only catches unassigned extras.
+        // User-asserted box set: each movie gets its own library folder directly under the root; the
+        // set-level folder only catches unassigned extras.
         var isBoxset = release.IsBoxset && !release.IsSeries;
         var movies = isBoxset ? BoxsetMovies.Movies(release) : [];
         var destinationDir = isBoxset ? libraryRootPath : Path.Combine(libraryRootPath, folder);
 
+        // Which movie a title lands in: its explicit MovieId assignment, falling back to the legacy name
+        // match (MainMovie base name, else an extra's MovieName, else the sole movie). Null → set folder.
+        BoxsetMovie? ResolveMovie(ReleaseTitle title)
+        {
+            if (title.MovieId is { } mid && movies.FirstOrDefault(m => m.Id == mid) is { } byId)
+                return byId;
+            if (title.Type == "MainMovie")
+                return string.IsNullOrWhiteSpace(title.DiscDbName)
+                    ? null
+                    : movies.FirstOrDefault(m => m.Name.Equals(BoxsetMovies.BaseName(title.DiscDbName!), StringComparison.OrdinalIgnoreCase));
+            return title.MovieName is { Length: > 0 } assigned
+                ? movies.FirstOrDefault(m => m.Name.Equals(assigned, StringComparison.OrdinalIgnoreCase))
+                : movies.Count == 1 ? movies[0] : null;
+        }
+
         var problems = new List<string>();
         if (string.IsNullOrWhiteSpace(release.MediaTitle))
             problems.Add("The release needs a title before promoting.");
-        foreach (var m in movies.Where(m => m.Year is null))
-            problems.Add($"Box set movie \"{m.Name}\" needs a year (set it on its Main Movie row) — it names the movie's folder.");
+        // Only movies that actually receive a library folder (a promoted title routes to them) need a year —
+        // an unused "Add movie" placeholder shouldn't block the promote.
+        var foldersInUse = release.Discs.SelectMany(d => d.Titles)
+            .Where(t => t.Included && t.PromoteToLibrary)
+            .Select(ResolveMovie)
+            .Where(m => m is not null)
+            .Select(m => m!.Id)
+            .ToHashSet();
+        foreach (var m in movies.Where(m => m.Year is null && foldersInUse.Contains(m.Id)))
+            problems.Add($"Box set movie \"{m.Name}\" needs a year (set it in the Movies panel) — it names the movie's folder.");
 
         var moves = new List<PromotionMove>();
         var cleanupFiles = new List<string>();
@@ -98,18 +121,9 @@ public static class PromotionPlanner
                     continue;
                 }
 
-                // Box set: which movie does this title belong to? MainMovies define the movies (own
-                // base name); extras follow their assigned movie, defaulting to the sole movie when
-                // there's only one, else the set-level folder.
-                BoxsetMovie? movie = null;
-                if (isBoxset)
-                {
-                    movie = title.Type == "MainMovie"
-                        ? movies.FirstOrDefault(m => m.Name.Equals(BoxsetMovies.BaseName(title.DiscDbName!), StringComparison.OrdinalIgnoreCase))
-                        : title.MovieName is { Length: > 0 } assigned
-                            ? movies.FirstOrDefault(m => m.Name.Equals(assigned, StringComparison.OrdinalIgnoreCase))
-                            : movies.Count == 1 ? movies[0] : null;
-                }
+                // Box set: which movie does this title belong to? (Its MovieId assignment, with a legacy
+                // name-match fallback — see ResolveMovie.)
+                BoxsetMovie? movie = isBoxset ? ResolveMovie(title) : null;
                 var attributed = movie is null
                     ? null
                     : new DiscDbMediaItem { Title = movie.Name, Year = movie.Year, Type = "Movie" };

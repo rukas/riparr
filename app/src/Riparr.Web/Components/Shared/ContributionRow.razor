@@ -165,9 +165,10 @@
                     <div class="col-12">
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" id="boxset-@release.Id"
-                                   @bind="release.IsBoxset" />
+                                   checked="@release.IsBoxset"
+                                   @onchange="e => OnBoxsetToggled(release, (bool)(e.Value ?? false))" />
                             <label class="form-check-label small" for="boxset-@release.Id"
-                                   title="Multiple different movies in one release. Promote gives each movie its own library folder, named from its Main Movie row (plus the Movie year field). Extras get a Movie dropdown to pick which movie they belong with.">
+                                   title="Multiple different movies in one release. Promote gives each movie its own library folder. List the movies in the panel below and assign each title to one.">
                                 Box set — this release contains multiple different movies
                             </label>
                         </div>
@@ -180,6 +181,75 @@
                             </div>
                         }
                     </div>
+                    @if (release.IsBoxset)
+                    {
+                        <div class="col-12">
+                            @* Movies in this set — the single place each movie's name/year/TMDB id is edited.
+                               Titles are assigned to these movies (via the Movie column and the per-disc
+                               selector below); each movie becomes its own library folder + TheDiscDB contribution. *@
+                            <div class="card mb-2">
+                                <div class="card-header d-flex justify-content-between align-items-center py-2">
+                                    <strong>Movies in this set</strong>
+                                    <span class="text-muted small">@release.Movies.Count movie@(release.Movies.Count == 1 ? "" : "s")</span>
+                                </div>
+                                <div class="card-body py-2">
+                                    <p class="text-muted small mb-2">
+                                        Each movie becomes its own library folder and its own TheDiscDB contribution.
+                                        Set the year and TMDB id here once.
+                                    </p>
+                                    @if (release.Movies.Count > 0)
+                                    {
+                                        <table class="table table-sm align-middle mb-2" style="max-width: 44rem;">
+                                            <thead>
+                                                <tr>
+                                                    <th>Movie</th>
+                                                    <th style="width:6rem;">Year</th>
+                                                    <th style="width:11rem;">TMDB id</th>
+                                                    <th style="width:8rem;">Ready</th>
+                                                    <th style="width:2.5rem;"></th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                @foreach (var movie in release.Movies)
+                                                {
+                                                    var r = MovieReadiness(movie);
+                                                    <tr @key="movie.Id">
+                                                        <td>
+                                                            <input class="form-control form-control-sm" @bind="movie.Name"
+                                                                   placeholder="Movie title" />
+                                                        </td>
+                                                        <td>
+                                                            <input class="form-control form-control-sm" type="number" value="@movie.Year"
+                                                                   @onchange="e => movie.Year = ParseNullableInt(e.Value?.ToString())"
+                                                                   placeholder="—" title="Names this movie's library folder, e.g. Daddy's Home (2015). Auto-filled from the TMDB id." />
+                                                        </td>
+                                                        <td>
+                                                            <input class="form-control form-control-sm" value="@movie.TmdbId"
+                                                                   @onchange="e => OnMovieTmdbChangedAsync(movie, e.Value?.ToString())"
+                                                                   placeholder="e.g. 68734" title="This movie's TMDB id (or themoviedb.org URL) — each movie is its own contribution and needs its own id. Filling it auto-populates the year." />
+                                                        </td>
+                                                        <td><span class="badge bg-@r.Tone">@r.Text</span></td>
+                                                        <td>
+                                                            <button class="btn btn-sm btn-link text-danger p-0" type="button"
+                                                                    @onclick="() => RemoveMovie(release, movie)"
+                                                                    title="Remove this movie" aria-label="Remove movie">✕</button>
+                                                        </td>
+                                                    </tr>
+                                                }
+                                            </tbody>
+                                        </table>
+                                    }
+                                    else
+                                    {
+                                        <p class="text-muted small fst-italic mb-2">No movies yet — add each film in the set.</p>
+                                    }
+                                    <button class="btn btn-sm btn-outline-secondary" type="button" @onclick="() => AddMovie(release)">
+                                        + Add movie
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    }
                 }
                 <div class="col-4">
                     <label class="form-label form-label-sm text-muted mb-1"
@@ -307,6 +377,23 @@
                     </button>
                 </div>
 
+                @* Whole-disc shortcut: a disc usually holds one movie (e.g. the DVD of a single film), so
+                   set them all at once, then override any exceptions per title below. *@
+                @if (release.IsBoxset && !isSeries && release.Movies.Count > 0)
+                {
+                    <div class="d-flex align-items-center gap-2 mb-2 small" style="max-width: 48rem;">
+                        <span class="text-muted">Set all titles on this disc to</span>
+                        <select class="form-select form-select-sm" style="max-width: 16rem;"
+                                value="@DiscCommonMovieId(disc)" @onchange="e => SetDiscMovie(disc, e.Value?.ToString())">
+                            <option value="">— per title —</option>
+                            @foreach (var m in release.Movies)
+                            {
+                                <option value="@m.Id">@(string.IsNullOrWhiteSpace(m.Name) ? "(unnamed movie)" : m.Name)</option>
+                            }
+                        </select>
+                    </div>
+                }
+
                 <table class="table table-sm align-middle mb-2">
                     <thead>
                         <tr>
@@ -325,7 +412,7 @@
                             @if (release.IsBoxset && !isSeries)
                             {
                                 <th style="width:11rem;"
-                                    title="Which movie of the set this title belongs to. Main Movies define the movies (their Movie year names the folder); extras pick one from the dropdown.">
+                                    title="Which movie of the set this title belongs to — pick from the movies listed in the panel above. Drives its library folder and contribution.">
                                     Movie
                                 </th>
                             }
@@ -407,29 +494,17 @@
                                 @if (release.IsBoxset && !isSeries)
                                 {
                                     <td>
-                                        @if (title.Type == "MainMovie")
-                                        {
-                                            <div class="d-flex flex-column gap-1">
-                                                <input class="form-control form-control-sm" type="number" value="@title.MovieYear"
-                                                       @onchange="e => title.MovieYear = ParseNullableInt(e.Value?.ToString())"
-                                                       placeholder="Movie year" title="This movie's release year — names its library folder, e.g. Daddy's Home (2015). Auto-filled from the TMDB id when one is set."
-                                                       disabled="@(!title.Included)" />
-                                                <input class="form-control form-control-sm" value="@title.MovieTmdbId"
-                                                       @onchange="e => OnMovieTmdbChangedAsync(title, e.Value?.ToString())"
-                                                       placeholder="TMDB id" title="This movie's TMDB id (or themoviedb.org URL) — each movie of a box set becomes its own TheDiscDB contribution and needs its own id. Filling it auto-populates the year."
-                                                       disabled="@(!title.Included)" />
-                                            </div>
-                                        }
-                                        else
-                                        {
-                                            <select class="form-select form-select-sm" @bind="title.MovieName" disabled="@(!title.Included)">
-                                                <option value="">(set folder)</option>
-                                                @foreach (var m in BoxsetMovies.Movies(release))
-                                                {
-                                                    <option value="@m.Name">@m.Name</option>
-                                                }
-                                            </select>
-                                        }
+                                        @* Every title — main feature or extra — picks its movie here; the panel
+                                           above defines the options. Unassigned promotes to the set-level folder. *@
+                                        <select class="form-select form-select-sm" value="@(title.MovieId?.ToString() ?? "")"
+                                                @onchange="e => SetTitleMovie(title, e.Value?.ToString())"
+                                                disabled="@(!title.Included)">
+                                            <option value="">(unassigned)</option>
+                                            @foreach (var m in release.Movies)
+                                            {
+                                                <option value="@m.Id">@(string.IsNullOrWhiteSpace(m.Name) ? "(unnamed movie)" : m.Name)</option>
+                                            }
+                                        </select>
                                     </td>
                                 }
                                 <td class="text-center">
@@ -615,6 +690,9 @@
         fresh.CoverUrl = string.IsNullOrWhiteSpace(edited.CoverUrl) ? null : edited.CoverUrl.Trim();
         fresh.MediaType = edited.MediaType;
         fresh.IsBoxset = edited.IsBoxset;
+        // The box set's movie list (names/years/TMDB ids the panel edits). Workers never touch it, so the
+        // in-memory copy is authoritative; titles reference these entries by the MovieId copied below.
+        fresh.Movies = edited.Movies;
         // This disc's release date (yyyy-MM-dd from the date picker); blank clears it.
         fresh.ReleaseDate = string.IsNullOrWhiteSpace(edited.ReleaseDate) ? null : edited.ReleaseDate.Trim();
         // TMDB id: blank clears it; an id or themoviedb.org URL is normalized to the bare id (a URL also
@@ -646,9 +724,8 @@
                 freshTitle.Episode = editedTitle.Episode;
                 freshTitle.Included = editedTitle.Included;
                 freshTitle.PromoteToLibrary = editedTitle.PromoteToLibrary;
-                freshTitle.MovieYear = editedTitle.MovieYear;
-                freshTitle.MovieName = string.IsNullOrWhiteSpace(editedTitle.MovieName) ? null : editedTitle.MovieName;
-                freshTitle.MovieTmdbId = string.IsNullOrWhiteSpace(editedTitle.MovieTmdbId) ? null : editedTitle.MovieTmdbId;
+                // Box set: which movie (in fresh.Movies) this title belongs to.
+                freshTitle.MovieId = editedTitle.MovieId;
             }
         }
     }
@@ -831,24 +908,24 @@
     // the user opts into box-set mode.
     private static bool LooksLikeBoxset(Release release) => BoxsetMovies.Movies(release).Count > 1;
 
-    // A box-set Main Movie's TMDB id changed: normalize (bare id or themoviedb.org URL), then
-    // auto-fill the movie's year from TheDiscDB's TMDB proxy — the year names the movie's library
+    // A box-set movie's TMDB id changed (in the Movies panel): normalize (bare id or themoviedb.org URL),
+    // then auto-fill the movie's year from TheDiscDB's TMDB proxy — the year names the movie's library
     // folder, so pulling it from TMDB beats retyping it. Best-effort: no cookie / bad id just skips.
-    private async Task OnMovieTmdbChangedAsync(ReleaseTitle title, string? raw)
+    private async Task OnMovieTmdbChangedAsync(BoxsetMovie movie, string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
         {
-            title.MovieTmdbId = null;
+            movie.TmdbId = null;
             return;
         }
-        title.MovieTmdbId = TmdbReference.TryParse(raw, out var id, out _) ? id : raw.Trim();
+        movie.TmdbId = TmdbReference.TryParse(raw, out var id, out _) ? id : raw.Trim();
 
-        if (title.MovieYear is null && title.MovieTmdbId is { } tmdb)
+        if (movie.Year is null && movie.TmdbId is { } tmdb)
         {
             try
             {
                 var meta = await Contrib.GetExternalMetadataAsync(tmdb);
-                if (meta.Success && meta.Year is int y) title.MovieYear = y;
+                if (meta.Success && meta.Year is int y) movie.Year = y;
             }
             catch
             {
@@ -856,6 +933,53 @@
             }
         }
     }
+
+    // Toggle box-set mode. Turning it on seeds the movie list from any MainMovie titles already named, so
+    // the panel starts populated in the common case (name the features, then tick "Box set"); the user can
+    // still add/rename/remove movies. Leaves an existing list untouched.
+    private static void OnBoxsetToggled(Release release, bool on)
+    {
+        release.IsBoxset = on;
+        if (on && release.Movies.Count == 0)
+            release.Movies = BoxsetMovies.Derive(release);
+    }
+
+    private static void AddMovie(Release release) => release.Movies.Add(new BoxsetMovie());
+
+    // Remove a movie from the set and unassign any titles that pointed at it (they fall back to the
+    // set-level folder until reassigned).
+    private static void RemoveMovie(Release release, BoxsetMovie movie)
+    {
+        release.Movies.Remove(movie);
+        foreach (var t in release.Discs.SelectMany(d => d.Titles).Where(t => t.MovieId == movie.Id))
+            t.MovieId = null;
+    }
+
+    private static void SetTitleMovie(ReleaseTitle title, string? raw) =>
+        title.MovieId = Guid.TryParse(raw, out var g) ? g : null;
+
+    // Disc-level "set all titles to": apply the picked movie to every title on the disc. The "— per title —"
+    // sentinel (empty) is a no-op so it doesn't wipe existing per-title assignments.
+    private static void SetDiscMovie(ReleaseDisc disc, string? raw)
+    {
+        if (!Guid.TryParse(raw, out var g)) return;
+        foreach (var t in disc.Titles) t.MovieId = g;
+    }
+
+    // The movie all of a disc's included titles share, for the disc-level selector's current value; empty
+    // when they differ (or none) so the selector reads "— per title —".
+    private static string DiscCommonMovieId(ReleaseDisc disc)
+    {
+        var ids = disc.Titles.Where(t => t.Included).Select(t => t.MovieId).Distinct().ToList();
+        return ids is [{ } only] ? only.ToString() : "";
+    }
+
+    // Per-movie readiness for the panel: name → year (needed to promote) → TMDB id (needed to submit).
+    private static (string Text, string Tone) MovieReadiness(BoxsetMovie m) =>
+        string.IsNullOrWhiteSpace(m.Name) ? ("Needs name", "warning")
+        : m.Year is null ? ("Needs year", "warning")
+        : string.IsNullOrWhiteSpace(m.TmdbId) ? ("Needs TMDB", "info")
+        : ("Ready", "success");
 
     // A disc is submit-ready when every included title has a name.
     private static bool DiscTitlesNamed(ReleaseDisc disc) =>
@@ -897,6 +1021,8 @@
                     d.ContributionStatus = null;
                     foreach (var t in d.Titles) t.MovieContributionId = null;
                 }
+                // Per-movie contribution ids (the boxset submit's resume state) go too.
+                foreach (var m in fresh.Movies) m.ContributionId = null;
             });
             await NotifyChangedAsync();
         }
