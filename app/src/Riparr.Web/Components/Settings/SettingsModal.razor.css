@@ -1,0 +1,261 @@
+/* Sits above the top bar (1030) and the health flyout (1035/1040) — settings is the one
+   overlay that should cover the whole shell, including the icon that opened it. */
+.settings-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 1050;
+    background: rgba(0, 0, 0, 0.5);
+    animation: settings-fade 0.15s ease-out;
+}
+
+.settings-dialog {
+    position: fixed;
+    z-index: 1051;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    /* The dialog declares its own width, so there is no wide-shell-versus-narrow-body mismatch
+       to reconcile the way the routed page had. 58rem fits the rail plus a comfortable form
+       column; the vh cap keeps the whole dialog on screen on a laptop. */
+    width: min(58rem, calc(100vw - 2rem));
+    height: min(42rem, calc(100vh - 3rem));
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--bs-body-bg);
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--bs-border-radius-lg);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.4);
+    animation: settings-rise 0.15s ease-out;
+}
+
+.settings-dialog:focus {
+    /* Focused only so Escape has a target — it should not read as an interactive control. */
+    outline: none;
+}
+
+@keyframes settings-fade {
+    from { opacity: 0; }
+}
+
+@keyframes settings-rise {
+    from { opacity: 0; transform: translate(-50%, calc(-50% + 8px)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .settings-scrim,
+    .settings-dialog {
+        animation: none;
+    }
+}
+
+/* ---- Head ---- */
+
+.settings-dialog-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    flex: none;
+    padding: 1.1rem 1.25rem 1rem;
+    border-bottom: 1px solid var(--bs-border-color);
+}
+
+.settings-dialog-title {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 650;
+}
+
+.settings-dialog-sub {
+    margin: 0.15rem 0 0;
+    font-size: 0.85rem;
+    color: var(--bs-secondary-color);
+}
+
+.settings-dialog-head-right {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex: none;
+}
+
+.settings-close {
+    appearance: none;
+    display: inline-grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 0.5rem;
+    background: transparent;
+    color: var(--bs-secondary-color);
+    cursor: pointer;
+    transition: background-color 0.15s, color 0.15s;
+}
+
+.settings-close:hover {
+    background: var(--rip-accent-subtle);
+    color: var(--bs-body-color);
+}
+
+.settings-close:focus-visible {
+    outline: 2px solid var(--rip-accent);
+    outline-offset: 2px;
+}
+
+.settings-close svg {
+    width: 1.05rem;
+    height: 1.05rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .settings-close {
+        transition: none;
+    }
+}
+
+/* ---- Body: rail + panel ---- */
+
+.settings-body {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 13rem minmax(0, 1fr);
+    min-height: 0; /* lets the panel scroll instead of stretching the dialog */
+}
+
+.settings-rail {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    padding: 0.85rem 0.6rem;
+    overflow-y: auto;
+    border-right: 1px solid var(--bs-border-color);
+    background: var(--bs-body-bg);
+}
+
+.rail-item {
+    appearance: none;
+    text-align: left;
+    padding: 0.45rem 0.7rem;
+    border: none;
+    border-radius: 0.45rem;
+    background: transparent;
+    color: var(--bs-secondary-color);
+    font-size: 0.9rem;
+    cursor: pointer;
+    transition: background-color 0.12s, color 0.12s;
+}
+
+.rail-item:hover {
+    background: var(--bs-tertiary-bg);
+    color: var(--bs-body-color);
+}
+
+.rail-item.active {
+    background: var(--rip-accent-subtle);
+    color: var(--bs-body-color);
+    font-weight: 600;
+}
+
+.rail-item:focus-visible {
+    outline: 2px solid var(--rip-accent);
+    outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rail-item {
+        transition: none;
+    }
+}
+
+.settings-panel {
+    overflow-y: auto;
+    padding: 1.25rem 1.5rem 1.75rem;
+}
+
+.panel-title {
+    font-size: 1.05rem;
+    font-weight: 650;
+    margin-bottom: 0.25rem;
+}
+
+.panel-lede {
+    font-size: 0.9rem;
+    max-width: 56ch;
+    margin-bottom: 1.5rem;
+}
+
+.settings-subhead {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-weight: 600;
+    color: var(--bs-secondary-color);
+    margin: 1.75rem 0 0.9rem;
+    padding-bottom: 0.4rem;
+    border-bottom: 1px solid var(--bs-border-color);
+}
+
+.lock {
+    font-size: 0.85rem;
+    line-height: 1;
+    cursor: help;
+}
+
+/* ---- Autosave hint ---- */
+
+.autosave-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.85rem;
+    color: var(--bs-secondary-color);
+    white-space: nowrap;
+}
+
+.autosave-hint .dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: var(--bs-success);
+}
+
+/* Narrow screens: the rail becomes a scrolling strip above the panel, and the dialog
+   goes near-fullscreen since there's no page worth showing around it. */
+@media (max-width: 700px) {
+    .settings-dialog {
+        width: calc(100vw - 1rem);
+        height: calc(100vh - 1.5rem);
+    }
+
+    .settings-body {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr);
+    }
+
+    .settings-rail {
+        flex-direction: row;
+        gap: 0.25rem;
+        padding: 0.6rem;
+        border-right: none;
+        border-bottom: 1px solid var(--bs-border-color);
+        overflow-x: auto;
+        overflow-y: hidden;
+        white-space: nowrap;
+        scrollbar-width: thin;
+    }
+
+    .rail-item {
+        flex: none;
+    }
+
+    .settings-dialog-sub {
+        display: none;
+    }
+
+    .autosave-hint {
+        display: none;
+    }
+}
