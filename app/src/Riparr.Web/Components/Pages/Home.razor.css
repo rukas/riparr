@@ -14,17 +14,11 @@
            spare. The percentage keeps the rail from claiming that much on a narrower
            two-column screen, where it would crowd the rips rows. */
         grid-template-columns: minmax(19rem, min(26rem, 34%)) minmax(0, 1fr);
-        gap: 1.5rem;
+        /* No column rule between the tracks: both already use bordered cards, so a rule
+           adds a third parallel edge in the gutter without separating anything the card
+           borders don't. The gap does the work. */
+        gap: 1.75rem;
         align-items: start;
-    }
-
-    /* Column rule. Hung off the rips pane rather than the rail or a spacer element: the pane
-       is the taller track, so the line runs the full height of the layout on its own instead
-       of stopping short under a rail that is only a few cards tall. The rail is sticky, so a
-       rule attached to it would travel down the page — this one stays put. */
-    .rips-pane {
-        border-left: 1px solid var(--bs-border-color);
-        padding-left: 1.5rem;
     }
 
     .drive-rail {
