@@ -33,6 +33,46 @@
                 if ((localStorage.getItem(KEY) || 'auto') === 'auto') apply('auto');
             });
         })();
+
+        // Same-page fragment links (the docs contents rail) need this: Blazor's router intercepts
+        // in-app hrefs, so it updates the URL but never performs the browser's native jump to the
+        // anchor. scrollIntoView honours the target's scroll-margin-top, which keeps the heading
+        // clear of the sticky top bar.
+        window.riparrScroll = {
+            toId: id => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                // The URL first: replaceState during an in-flight smooth scroll can cancel it.
+                // replaceState rather than a hash assignment so this adds no history entry and
+                // doesn't hand the fragment back to Blazor's router.
+                history.replaceState(null, '', location.pathname + '#' + id);
+                // No explicit behavior — Bootstrap's reboot sets scroll-behavior: smooth under
+                // prefers-reduced-motion: no-preference, so animation follows the user's setting.
+                // block: 'start' honours the heading's scroll-margin-top, clearing the sticky bar.
+                el.scrollIntoView({ block: 'start' });
+            }
+        };
+
+        // Background scroll lock for the settings modal. Compensates for the scrollbar's width so
+        // locking doesn't shift the page sideways under the overlay.
+        (function () {
+            let previous = null;
+            window.riparrModal = {
+                lock: () => {
+                    if (previous !== null) return;
+                    const gap = window.innerWidth - document.documentElement.clientWidth;
+                    previous = { overflow: document.body.style.overflow, padding: document.body.style.paddingRight };
+                    document.body.style.overflow = 'hidden';
+                    if (gap > 0) document.body.style.paddingRight = gap + 'px';
+                },
+                unlock: () => {
+                    if (previous === null) return;
+                    document.body.style.overflow = previous.overflow;
+                    document.body.style.paddingRight = previous.padding;
+                    previous = null;
+                }
+            };
+        })();
     </script>
     <ImportMap />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />

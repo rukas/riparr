@@ -1,0 +1,269 @@
+/* App shell nav bar. Unlike the old sidebar (flat dark in both themes), the top bar
+   sits on the page surface and follows the light/dark toggle with the content. */
+
+.topbar {
+    position: sticky;
+    top: 0;
+    z-index: 1030;
+    /* Background and rule span the viewport; the row inside is what gets constrained. */
+    padding: 0.55rem 0;
+    background: var(--bs-body-bg);
+    border-bottom: 1px solid var(--bs-border-color);
+}
+
+.topbar-inner {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    min-height: 2.4rem;
+    max-width: var(--rip-page-max);
+    margin: 0 auto;
+    padding: 0 var(--rip-page-pad);
+}
+
+/* Translucent only where the browser can actually blur behind it — otherwise the
+   solid fallback above keeps the scrolling content from bleeding through. */
+@supports (backdrop-filter: blur(12px)) {
+    .topbar {
+        background: color-mix(in srgb, var(--bs-body-bg) 82%, transparent);
+        backdrop-filter: blur(12px);
+    }
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 1.05rem;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    color: var(--bs-body-color);
+    text-decoration: none;
+}
+
+.brand:hover {
+    color: var(--bs-body-color);
+}
+
+/* Placeholder brand mark until the real logo lands in wwwroot/logo.svg. */
+.brand-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.85rem;
+    height: 1.85rem;
+    border-radius: 0.5rem;
+    background: linear-gradient(135deg, #7c5cff 0%, #5b3bd6 100%);
+    color: #fff;
+    font-weight: 700;
+    font-size: 1rem;
+    line-height: 1;
+}
+
+.brand-logo {
+    width: 1.85rem;
+    height: 1.85rem;
+    object-fit: contain;
+}
+
+.topnav {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    margin-left: auto;
+}
+
+.iconbtn {
+    appearance: none;
+    display: inline-grid;
+    place-items: center;
+    position: relative;
+    width: 2.35rem;
+    height: 2.35rem;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 0.55rem;
+    background: transparent;
+    color: var(--bs-secondary-color);
+    font-size: 1rem;
+    line-height: 1;
+    cursor: pointer;
+    text-decoration: none;
+    transition: background-color 0.15s, color 0.15s;
+}
+
+.iconbtn:hover,
+.iconbtn.open {
+    background: var(--rip-accent-subtle);
+    color: var(--bs-body-color);
+}
+
+.iconbtn:focus-visible {
+    outline: 2px solid var(--rip-accent);
+    outline-offset: 2px;
+}
+
+.iconbtn svg {
+    width: 1.2rem;
+    height: 1.2rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .iconbtn {
+        transition: none;
+    }
+}
+
+/* Health verdict as a dot on the icon — readable without opening the panel. */
+.status-dot {
+    position: absolute;
+    top: 0.4rem;
+    right: 0.4rem;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px var(--bs-body-bg);
+}
+
+.status-dot.ok {
+    background: var(--bs-success);
+}
+
+.status-dot.warn {
+    background: var(--bs-warning);
+}
+
+/* Promote-ready count: the old sidebar badge, promoted to a labelled pill since the
+   top bar has no "Rips" nav item to hang a bare number off. */
+.reid-pill {
+    display: inline-flex;
+    align-items: center;
+    height: 1.75rem;
+    padding: 0 0.7rem;
+    margin-right: 0.35rem;
+    border-radius: 999px;
+    background: var(--rip-accent-subtle);
+    color: var(--bs-link-color);
+    font-size: 0.78rem;
+    font-weight: 650;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.reid-pill:hover {
+    background: var(--rip-accent);
+    color: #fff;
+}
+
+/* Narrow screens: the label plus the version stamp push the icon row off the right edge,
+   so drop to the bare count (the title attribute still carries the full explanation). */
+@media (max-width: 560px) {
+    .reid-pill .reid-label {
+        display: none;
+    }
+
+    .app-version {
+        display: none;
+    }
+}
+
+.sep {
+    width: 1px;
+    height: 1.5rem;
+    margin: 0 0.3rem;
+    background: var(--bs-border-color);
+}
+
+.app-version {
+    margin-left: 0.5rem;
+    font-size: 0.72rem;
+    /* tertiary-color put this at 4.43:1 — just under AA, and this is 11.5px text. */
+    color: var(--bs-secondary-color);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Show the icon of the currently active theme (data-bs-theme is set on <html> before first paint) */
+:root[data-bs-theme="light"] .theme-icon-dark {
+    display: none;
+}
+
+:root[data-bs-theme="dark"] .theme-icon-light {
+    display: none;
+}
+
+/* ---- Health flyout ---- */
+
+.flyout-anchor {
+    position: relative;
+    display: inline-flex;
+}
+
+.flyout {
+    position: absolute;
+    top: calc(100% + 0.5rem);
+    right: 0;
+    z-index: 1040;
+    width: min(21rem, calc(100vw - 2rem));
+    padding: 0.85rem 1rem;
+    background: var(--rip-surface);
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--bs-border-radius);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+
+.flyout-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 0.6rem;
+}
+
+.flyout-link {
+    font-size: 0.78rem;
+}
+
+.health-verdict {
+    padding: 0.4rem 0.6rem;
+    border-radius: var(--bs-border-radius-sm);
+    font-size: 0.85rem;
+    font-weight: 600;
+    margin-bottom: 0.7rem;
+}
+
+.health-verdict.ok {
+    background: var(--bs-success-bg-subtle);
+    color: var(--bs-success-text-emphasis);
+}
+
+.health-verdict.warn {
+    background: var(--bs-warning-bg-subtle);
+    color: var(--bs-warning-text-emphasis);
+}
+
+.health-grid {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.4rem 1rem;
+    margin: 0;
+    font-size: 0.85rem;
+}
+
+.health-grid dt {
+    color: var(--bs-secondary-color);
+    font-weight: 400;
+}
+
+.health-grid dd {
+    margin: 0;
+    justify-self: end;
+    text-align: right;
+}
+
+/* Catches the click that dismisses the panel. Transparent — the panel itself is the
+   only visible chrome, so this must not dim the page behind it. */
+.flyout-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 1035;
+}

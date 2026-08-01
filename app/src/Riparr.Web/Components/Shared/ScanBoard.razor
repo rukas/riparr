@@ -1,0 +1,159 @@
+@rendermode InteractiveServer
+@implements IDisposable
+@using Riparr.Core.Abstractions
+@using Riparr.Core.Models
+@using Riparr.Core.Releases
+@using Riparr.Infrastructure.Services
+@using Riparr.Web.Services
+@inject SessionState Session
+@inject IDriveService Drives
+@inject DriveMonitor Monitor
+
+@* The drive board: the monitor's per-drive pipeline state (insertion → identify → auto-scan),
+   shared across circuits. One card per row so it can live in the sticky left rail and stay in
+   view while the rips list scrolls. Transient scan notices live in ScanAlerts, above the grid. *@
+
+@if (_driveBoard.Count == 0)
+{
+    <div class="alert alert-warning py-2 small mb-0">
+        No optical drive detected. See <a href="health">host health</a> for details.
+    </div>
+}
+else
+{
+    <div class="drive-stack">
+        @foreach (var d in _driveBoard)
+        {
+            <div class="card">
+                <div class="card-body py-2">
+                    <div class="d-flex align-items-baseline gap-2 mb-1">
+                        <span class="fw-semibold">@d.Name</span>
+                        @if (!string.IsNullOrEmpty(d.Description))
+                        {
+                            <span class="text-muted small text-truncate">@d.Description</span>
+                        }
+                    </div>
+                    @switch (d.State)
+                    {
+                        case DriveDiscState.NoDisc:
+                            <div class="text-muted small">Empty — insert a disc and it's scanned automatically.</div>
+                            break;
+                        case DriveDiscState.Reading:
+                            <div class="small">
+                                <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                                Reading the disc…
+                            </div>
+                            break;
+                        case DriveDiscState.Detected:
+                            @if (d.MatchLabel is not null)
+                            {
+                                <div class="small text-success">✓ Identified: <strong>@d.MatchLabel</strong></div>
+                            }
+                            else
+                            {
+                                <div class="small text-muted">Disc detected.</div>
+                            }
+                            <button class="btn btn-primary btn-sm mt-1" @onclick="() => Monitor.RequestScan(d.Index)">Scan disc</button>
+                            break;
+                        case DriveDiscState.Scanning:
+                            <div class="small">
+                                <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                                @if (d.MatchLabel is not null)
+                                {
+                                    <span>✓ <strong>@d.MatchLabel</strong> — reading titles with MakeMKV…</span>
+                                }
+                                else
+                                {
+                                    <span>Reading titles with MakeMKV… this can take a minute.</span>
+                                }
+                            </div>
+                            break;
+                        case DriveDiscState.Scanned when d.Scan is not null:
+                            @if (d.Scan.Identified)
+                            {
+                                <div class="small text-success">
+                                    ✓ <strong>@(d.MatchLabel ?? d.Scan.DiscName)</strong> — identified, nothing to type.
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="small">
+                                    <span class="badge bg-warning text-dark">Not in TheDiscDB</span>
+                                    <strong class="ms-1">@d.Scan.DiscName</strong>
+                                </div>
+                            }
+                            <div class="d-flex gap-2 align-items-center mt-2 flex-wrap">
+                                <button class="btn btn-primary btn-sm" @onclick="() => ReviewAsync(d)">Review &amp; rip</button>
+                                <button class="btn btn-outline-secondary btn-sm" @onclick="() => EjectAsync(d.Index)">Eject</button>
+                            </div>
+                            @if (!d.Scan.Identified)
+                            {
+                                @* The full rationale lives on the tooltip rather than as body copy — it's
+                                   reference material, and the rail's job is at-a-glance drive status. *@
+                                <div class="input-group input-group-sm mt-2"
+                                     title="Fetches the title, year, and cover from Amazon so the disc stages with real metadata even when TheDiscDB has nothing. Also re-checks TheDiscDB by UPC, which occasionally matches a catalogued release whose disc hash isn't recorded.">
+                                    <input class="form-control" placeholder="UPC, e.g. 032429244482"
+                                           @bind="_upcInput[d.Index]" @bind:event="oninput" />
+                                    <button class="btn btn-outline-primary" disabled="@(!IsLikelyUpc(UpcFor(d.Index)))"
+                                            @onclick="() => Monitor.RequestScan(d.Index, UpcFor(d.Index))">Look up</button>
+                                </div>
+                            }
+                            break;
+                        case DriveDiscState.ScanFailed:
+                            <div class="small text-danger">@d.Error</div>
+                            <div class="d-flex gap-2 mt-1">
+                                <button class="btn btn-outline-primary btn-sm" @onclick="() => Monitor.RequestScan(d.Index)">Retry</button>
+                                <button class="btn btn-outline-secondary btn-sm" @onclick="() => EjectAsync(d.Index)">Eject</button>
+                            </div>
+                            break;
+                        case DriveDiscState.Ripping:
+                            <div class="small">
+                                <span class="badge bg-info">Ripping</span>
+                                <span class="ms-1">progress is under <strong>Active</strong>.</span>
+                            </div>
+                            break;
+                    }
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private IReadOnlyList<DriveStatus> _driveBoard = [];
+    private readonly Dictionary<int, string> _upcInput = [];
+
+    private static bool IsLikelyUpc(string upc) => upc.Length is 12 or 13 && upc.All(char.IsDigit);
+
+    protected override void OnInitialized()
+    {
+        Monitor.Changed += OnMonitorChanged;
+        RefreshBoard();
+        // Freshen the board right away — the background poll only comes around every few seconds,
+        // and the user may have just inserted a disc before opening the page.
+        _ = Monitor.PollOnceAsync();
+    }
+
+    private void RefreshBoard()
+    {
+        _driveBoard = Monitor.GetStatuses();
+        // Seed the per-drive UPC inputs so the indexer @bind never reads a missing key.
+        foreach (var d in _driveBoard) _upcInput.TryAdd(d.Index, "");
+    }
+
+    private string UpcFor(int index) => _upcInput.GetValueOrDefault(index, "").Trim();
+
+    // Pull a finished monitor scan into this session and enter Review.
+    private Task ReviewAsync(DriveStatus d) =>
+        d.Scan is null ? Task.CompletedTask : Session.AdoptScanAsync(d.Index, d.Scan);
+
+    private async Task EjectAsync(int index)
+    {
+        await Drives.EjectAsync(index);
+        _ = Monitor.PollOnceAsync();
+    }
+
+    private void OnMonitorChanged() => InvokeAsync(() => { RefreshBoard(); StateHasChanged(); });
+
+    public void Dispose() => Monitor.Changed -= OnMonitorChanged;
+}

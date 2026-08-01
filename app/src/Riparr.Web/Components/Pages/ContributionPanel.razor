@@ -1,6 +1,7 @@
 @using Riparr.Core.Contribution
 @using Riparr.Web.Services
 @inject SessionState Session
+@inject UiState Ui
 @inject IJSRuntime JS
 
 @if (Session.Contribution is { } plan)
@@ -84,8 +85,11 @@
     else
     {
         <div class="alert alert-secondary py-2">
+            @* Opens over this panel rather than navigating: routing away here would discard the
+               contribution the user is part-way through filling in. *@
             Want one-click submit? Paste your TheDiscDB session cookie in
-            <a href="settings">Settings</a> and Riparr can create the whole contribution for you. Otherwise,
+            <button type="button" class="linkish" @onclick='() => Ui.OpenSettings("discdb")'>Settings</button>
+            and Riparr can create the whole contribution for you. Otherwise,
             follow the guided steps below.
         </div>
     }
