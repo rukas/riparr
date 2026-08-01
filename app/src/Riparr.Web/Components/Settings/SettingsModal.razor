@@ -1,0 +1,423 @@
+@rendermode InteractiveServer
+@using System.IO
+@using Microsoft.Extensions.Options
+@using Riparr.Core.Configuration
+@using Riparr.Core.Naming
+@using Riparr.Web.Configuration
+@using Riparr.Web.Services
+@implements IAsyncDisposable
+@inject IOptionsMonitor<RiparrOptions> Options
+@inject SettingsWriter Writer
+@inject UiState Ui
+@inject IJSRuntime JS
+
+@* Settings as an overlay rather than a route: it's a place you dip into and come back from, not a
+   destination. Opening it in place also means the contextual "change this setting" links elsewhere
+   in the app don't navigate away from — and discard — work in progress. /settings still routes here
+   via Pages/Settings.razor for old bookmarks. *@
+
+@if (Ui.SettingsOpen)
+{
+    <div class="settings-scrim" @onclick="Close"></div>
+
+    @* tabindex makes the dialog focusable so Escape reaches this handler without a JS key listener. *@
+    <div class="settings-dialog" role="dialog" aria-modal="true" aria-label="Settings"
+         tabindex="-1" @ref="_dialog" @onkeydown="OnKeyDown">
+        <header class="settings-dialog-head">
+            <div>
+                <h2 class="settings-dialog-title">Settings</h2>
+                <p class="settings-dialog-sub">Stored in Riparr's database and applied immediately — no restart.</p>
+            </div>
+            <div class="settings-dialog-head-right">
+                <div class="autosave-hint" aria-live="polite">
+                    <span class="dot"></span> Changes save automatically
+                </div>
+                <button type="button" class="settings-close" @onclick="Close" aria-label="Close settings">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+                </button>
+            </div>
+        </header>
+
+        <div class="settings-body">
+            @* Vertical rail rather than a tab strip: six labels don't fit across the dialog without
+               scrolling sideways, and the rail keeps every section in view while you work. *@
+            <nav class="settings-rail" aria-label="Settings sections">
+                @foreach (var (id, label) in _tabs)
+                {
+                    <button type="button" class="rail-item @(_tab == id ? "active" : "")"
+                            @onclick="() => _tab = id" aria-current="@(_tab == id ? "page" : null)">@label</button>
+                }
+            </nav>
+
+            <div class="settings-panel">
+    @* ─────────────── LIBRARY ─────────────── *@
+    @if (_tab == "library")
+    {
+        <h3 class="panel-title">Library</h3>
+        <p class="text-secondary panel-lede">
+            Where finished rips land — the folders your media server watches. Riparr never creates library
+            roots, so a typo can't silently grow a library Plex never sees.
+        </p>
+
+        <SettingText Label="Movie library" Value="@_opts.Output.MoviesPath" Mono
+                     Locked="@Locked("Output:MoviesPath")" EnvVar="@Env("Output:MoviesPath")"
+                     OnCommit='v => Save("Output:MoviesPath", v)'>
+            <Hint>The folder your media server watches for movies. Absolute (e.g. <code>C:\Media\Movies</code>) or relative to the working directory. Must already exist.</Hint>
+            <Warning>
+                @if (MissingDir(_opts.Output.MoviesPath) is { } p)
+                {
+                    <div class="form-text text-danger">Folder not found: <code>@p</code> — rips and promotes into it will refuse until it exists.</div>
+                }
+            </Warning>
+        </SettingText>
+
+        <SettingText Label="TV library" Value="@_opts.Output.SeriesPath" Mono
+                     Locked="@Locked("Output:SeriesPath")" EnvVar="@Env("Output:SeriesPath")"
+                     OnCommit='v => Save("Output:SeriesPath", v)'>
+            <Hint>The folder your media server watches for TV series. Same rules as the movie library.</Hint>
+            <Warning>
+                @if (MissingDir(_opts.Output.SeriesPath) is { } p)
+                {
+                    <div class="form-text text-danger">Folder not found: <code>@p</code> — rips and promotes into it will refuse until it exists.</div>
+                }
+            </Warning>
+        </SettingText>
+
+        <SettingText Label="Identify staging" Value="@_opts.Output.IdentifyPath" Mono
+                     Locked="@Locked("Output:IdentifyPath")" EnvVar="@Env("Output:IdentifyPath")"
+                     OnCommit='v => Save("Output:IdentifyPath", v)'>
+            <Hint>Temporary space where unidentified discs are ripped for watching and naming. Created automatically; files move to the library via <em>Promote to library</em> on the Contributions page.</Hint>
+        </SettingText>
+
+        <h4 class="settings-subhead">Rip guardrails</h4>
+        <SettingText Label="Minimum free space (GB)" Type="number" Value="@Fmt(_opts.Output.MinFreeSpaceGb)"
+                     Locked="@Locked("Output:MinFreeSpaceGb")" EnvVar="@Env("Output:MinFreeSpaceGb")"
+                     OnCommit='v => Save("Output:MinFreeSpaceGb", v)'>
+            <Hint>Before a rip starts, Riparr checks the target volume keeps at least this much free after this disc plus any rips already in progress on the same volume. <code>0</code> disables the floor — a rip that won't physically fit is still blocked.</Hint>
+        </SettingText>
+
+        <SettingToggle Label="Skip copying cover image to the rip folder"
+                       Value="@_opts.Output.SkipCoverImageCopy"
+                       Locked="@Locked("Output:SkipCoverImageCopy")" EnvVar="@Env("Output:SkipCoverImageCopy")"
+                       OnCommit='v => SaveBool("Output:SkipCoverImageCopy", v)'>
+            <Hint>Don't download <code>front.jpg</code> alongside the rip.</Hint>
+        </SettingToggle>
+    }
+
+    @* ─────────────── MAKEMKV ─────────────── *@
+    else if (_tab == "makemkv")
+    {
+        <h3 class="panel-title">MakeMKV</h3>
+        <p class="text-secondary panel-lede">How Riparr talks to the MakeMKV command-line ripper.</p>
+
+        <SettingText Label="Executable path" Value="@_opts.MakeMkv.ExecutablePath" Mono
+                     Placeholder="blank = platform default (makemkvcon / makemkvcon64.exe)"
+                     Locked="@Locked("MakeMkv:ExecutablePath")" EnvVar="@Env("MakeMkv:ExecutablePath")"
+                     OnCommit='v => Save("MakeMkv:ExecutablePath", v)'>
+            <Hint>Leave blank to auto-resolve per platform.</Hint>
+        </SettingText>
+
+        <SettingText Label="Minimum title length (seconds)" Type="number" Value="@Fmt(_opts.MakeMkv.MinLengthSeconds)"
+                     Locked="@Locked("MakeMkv:MinLengthSeconds")" EnvVar="@Env("MakeMkv:MinLengthSeconds")"
+                     OnCommit='v => Save("MakeMkv:MinLengthSeconds", v)'>
+            <Hint>Titles shorter than this are ignored (MakeMKV <code>--minlength</code>). Filters out menu loops and short filler.</Hint>
+        </SettingText>
+    }
+
+    @* ─────────────── TRACK SELECTION ─────────────── *@
+    else if (_tab == "tracks")
+    {
+        <h3 class="panel-title">Track selection</h3>
+        <p class="text-secondary panel-lede">
+            Which audio and subtitle <strong>languages</strong> a rip keeps by default. Selection is by
+            language because that's what the MakeMKV command-line supports — every track of a kept language
+            comes along. These seed the per-title checkboxes on the Review screen. Video is always kept.
+        </p>
+
+        <h4 class="settings-subhead">Audio</h4>
+        <SettingText Label="Preferred languages" Value="@_opts.Tracks.PreferredAudioLanguages"
+                     Locked="@Locked("Tracks:PreferredAudioLanguages")" EnvVar="@Env("Tracks:PreferredAudioLanguages")"
+                     OnCommit='v => Save("Tracks:PreferredAudioLanguages", v)'>
+            <Hint>ISO 639-2 codes, comma-separated (e.g. <code>eng, jpn</code>). Blank keeps every language.</Hint>
+        </SettingText>
+        <SettingToggle Label="Keep audio with no language tag"
+                       Value="@_opts.Tracks.KeepUnknownLanguageAudio"
+                       Locked="@Locked("Tracks:KeepUnknownLanguageAudio")" EnvVar="@Env("Tracks:KeepUnknownLanguageAudio")"
+                       OnCommit='v => SaveBool("Tracks:KeepUnknownLanguageAudio", v)'>
+            <Hint>Often the only track on the disc.</Hint>
+        </SettingToggle>
+
+        <h4 class="settings-subhead">Subtitles</h4>
+        <div class="mb-3">
+            <label class="form-label d-flex align-items-center gap-2">
+                <span>Policy</span>
+                @if (Locked("Tracks:SubtitleMode"))
+                {
+                    <span class="lock" title="Locked by an environment variable">🔒</span>
+                }
+            </label>
+            <select class="form-select" style="max-width: 20rem" value="@_opts.Tracks.SubtitleMode"
+                    disabled="@Locked("Tracks:SubtitleMode")"
+                    @onchange='e => Save("Tracks:SubtitleMode", e.Value?.ToString())'>
+                <option value="@SubtitleMode.None">None</option>
+                <option value="@SubtitleMode.Preferred">Preferred languages</option>
+                <option value="@SubtitleMode.All">All</option>
+            </select>
+            @if (Locked("Tracks:SubtitleMode"))
+            {
+                <div class="form-text">Set by environment variable <code>@Env("Tracks:SubtitleMode")</code>. Unset it to edit here.</div>
+            }
+        </div>
+        <SettingText Label="Preferred languages" Value="@_opts.Tracks.PreferredSubtitleLanguages"
+                     Locked="@Locked("Tracks:PreferredSubtitleLanguages")" EnvVar="@Env("Tracks:PreferredSubtitleLanguages")"
+                     OnCommit='v => Save("Tracks:PreferredSubtitleLanguages", v)'>
+            <Hint>Used by the <em>Preferred languages</em> policy. Blank keeps every language.</Hint>
+        </SettingText>
+    }
+
+    @* ─────────────── NAMING ─────────────── *@
+    else if (_tab == "naming")
+    {
+        <h3 class="panel-title">Naming</h3>
+        <p class="text-secondary panel-lede">
+            Sonarr / Radarr-style format tokens for Plex &amp; Jellyfin. Available:
+            <code>{Movie Title}</code>, <code>{Release Year}</code>, <code>{Edition}</code>,
+            <code>{Series Title}</code>, <code>{Series Year}</code>, <code>{Season}</code>,
+            <code>{Episode}</code>, <code>{Episode Title}</code> — add <code>:00</code> to zero-pad numbers,
+            and <code>{ - {Token}}</code> for a separator that disappears when the token is empty.
+        </p>
+
+        <h4 class="settings-subhead">Movies</h4>
+        <SettingText Label="Movie folder" Value="@_opts.Naming.MovieFolderFormat" Mono
+                     Locked="@Locked("Naming:MovieFolderFormat")" EnvVar="@Env("Naming:MovieFolderFormat")"
+                     OnCommit='v => Save("Naming:MovieFolderFormat", v)' />
+        <SettingText Label="Movie file" Value="@_opts.Naming.MovieFileFormat" Mono
+                     Locked="@Locked("Naming:MovieFileFormat")" EnvVar="@Env("Naming:MovieFileFormat")"
+                     OnCommit='v => Save("Naming:MovieFileFormat", v)' />
+        <div class="alert alert-secondary py-2 small">
+            <div class="fw-semibold">Preview</div>
+            <code>@MediaNamer.PreviewMovie(_opts.Naming)</code>
+        </div>
+
+        <h4 class="settings-subhead">TV series</h4>
+        <SettingText Label="Series folder" Value="@_opts.Naming.SeriesFolderFormat" Mono
+                     Locked="@Locked("Naming:SeriesFolderFormat")" EnvVar="@Env("Naming:SeriesFolderFormat")"
+                     OnCommit='v => Save("Naming:SeriesFolderFormat", v)' />
+        <SettingText Label="Season folder" Value="@_opts.Naming.SeasonFolderFormat" Mono
+                     Locked="@Locked("Naming:SeasonFolderFormat")" EnvVar="@Env("Naming:SeasonFolderFormat")"
+                     OnCommit='v => Save("Naming:SeasonFolderFormat", v)' />
+        <SettingText Label="Episode file" Value="@_opts.Naming.EpisodeFileFormat" Mono
+                     Locked="@Locked("Naming:EpisodeFileFormat")" EnvVar="@Env("Naming:EpisodeFileFormat")"
+                     OnCommit='v => Save("Naming:EpisodeFileFormat", v)' />
+        <div class="alert alert-secondary py-2 small">
+            <div class="fw-semibold">Preview</div>
+            <code>@MediaNamer.PreviewEpisode(_opts.Naming)</code>
+        </div>
+    }
+
+    @* ─────────────── THEDISCDB ─────────────── *@
+    else if (_tab == "discdb")
+    {
+        <h3 class="panel-title">TheDiscDB</h3>
+        <p class="text-secondary panel-lede">
+            Disc-metadata lookups and, optionally, contributing new discs back to the community catalogue.
+        </p>
+
+        <SettingText Label="GraphQL API URL" Value="@_opts.DiscDb.ApiUrl" Mono
+                     Locked="@Locked("DiscDb:ApiUrl")" EnvVar="@Env("DiscDb:ApiUrl")"
+                     OnCommit='v => Save("DiscDb:ApiUrl", v)' />
+        <SettingText Label="Image base URL" Value="@_opts.DiscDb.ImageBaseUrl" Mono
+                     Locked="@Locked("DiscDb:ImageBaseUrl")" EnvVar="@Env("DiscDb:ImageBaseUrl")"
+                     OnCommit='v => Save("DiscDb:ImageBaseUrl", v)' />
+
+        <SettingToggle Label="Re-check unidentified discs against TheDiscDB"
+                       Value="@_opts.DiscDb.RecheckEnabled"
+                       Locked="@Locked("DiscDb:RecheckEnabled")" EnvVar="@Env("DiscDb:RecheckEnabled")"
+                       OnCommit='v => SaveBool("DiscDb:RecheckEnabled", v)'>
+            <Hint>Periodically re-query the catalogue by content hash for discs that weren't in TheDiscDB when you ripped them — if someone contributes one later, its names are applied automatically and it shows up on Contributions ready to promote.</Hint>
+        </SettingToggle>
+        <SettingText Label="Re-check interval (hours)" Type="number" Value="@Fmt(_opts.DiscDb.RecheckIntervalHours)"
+                     Locked="@Locked("DiscDb:RecheckIntervalHours")" EnvVar="@Env("DiscDb:RecheckIntervalHours")"
+                     OnCommit='v => Save("DiscDb:RecheckIntervalHours", v)'>
+            <Hint>Hours between scheduled re-checks (minimum 1). Keep it generous — TheDiscDB is a small community service.</Hint>
+        </SettingText>
+
+        <h4 class="settings-subhead">Contributing <span class="fw-normal text-secondary">— optional</span></h4>
+        <SettingText Label="Contribution site URL" Value="@_opts.Contribution.BaseUrl" Mono
+                     Placeholder="https://thediscdb.com"
+                     Locked="@Locked("Contribution:BaseUrl")" EnvVar="@Env("Contribution:BaseUrl")"
+                     OnCommit='v => Save("Contribution:BaseUrl", v)'>
+            <Hint>Host used for the contribute hand-off and the contribution GraphQL endpoint.</Hint>
+        </SettingText>
+
+        <div class="mb-3">
+            <label class="form-label">Session cookie <span class="text-secondary fw-normal">— for automated submit</span></label>
+            @if (Locked("Contribution:AuthCookie"))
+            {
+                <input class="form-control" value="@_opts.Contribution.AuthCookie" readonly />
+                <div class="form-text">Set by environment variable <code>@Env("Contribution:AuthCookie")</code>.</div>
+            }
+            else
+            {
+                <textarea class="form-control" rows="2" placeholder="Paste the .AspNetCore.Identity.Application cookie value"
+                          value="@_opts.Contribution.AuthCookie"
+                          @onchange='e => Save("Contribution:AuthCookie", e.Value?.ToString())'></textarea>
+                <div class="form-text">
+                    Lets Riparr submit contributions for you instead of the guided hand-off. Log in to TheDiscDB,
+                    open DevTools → Application → Cookies → copy the value of
+                    <code>.AspNetCore.Identity.Application</code>, and paste it here. It expires periodically — if a
+                    submit reports the cookie was rejected, paste a fresh one.
+                    @if (string.IsNullOrEmpty(_opts.Contribution.AuthCookie))
+                    {
+                        <span class="text-success fw-semibold">Not set.</span>
+                    }
+                </div>
+            }
+        </div>
+
+        <SettingText Label="Cookie-sync token" Value="@_opts.Contribution.CookieSyncToken"
+                     Placeholder="A shared secret you also paste into the extension"
+                     Locked="@Locked("Contribution:CookieSyncToken")" EnvVar="@Env("Contribution:CookieSyncToken")"
+                     OnCommit='v => Save("Contribution:CookieSyncToken", v)'>
+            <Hint>
+                Optional. Lets the companion browser extension push a fresh cookie to <code>@EndpointPath</code>
+                whenever TheDiscDB renews your session, so you skip the manual copy-paste above. Blank keeps the
+                endpoint disabled (it returns 403 without a matching token). Pick any hard-to-guess string.
+            </Hint>
+        </SettingText>
+    }
+
+    @* ─────────────── TMDB ─────────────── *@
+    else if (_tab == "tmdb")
+    {
+        <h3 class="panel-title">TMDB</h3>
+        <p class="text-secondary panel-lede">
+            Look up a title's TMDB id by name when assigning a contribution's external id, instead of pasting it.
+        </p>
+
+        <SettingText Label="API token" Value="@_opts.Tmdb.ApiReadAccessToken" Mono
+                     Placeholder="Paste your TMDB v4 API Read Access Token"
+                     Locked="@Locked("Tmdb:ApiReadAccessToken")" EnvVar="@Env("Tmdb:ApiReadAccessToken")"
+                     OnCommit='v => Save("Tmdb:ApiReadAccessToken", v)'>
+            <Hint>
+                With a token set, typing in a release's <strong>Title</strong> box (or a box set's
+                <strong>Movie</strong> boxes) suggests TMDB matches you can pick to fill the id — no browser lookup.
+                Free to get: sign in at
+                <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">themoviedb.org → Settings → API ↗</a>,
+                then copy the <strong>API Read Access Token</strong> (the long v4 token, not the short v3 key).
+                Blank turns the suggestions off — you can still paste ids manually.
+                @if (string.IsNullOrEmpty(_opts.Tmdb.ApiReadAccessToken))
+                {
+                    <span class="text-success fw-semibold">Not set.</span>
+                }
+            </Hint>
+        </SettingText>
+    }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private RiparrOptions _opts = new();
+    private string _tab = "library";
+    private ElementReference _dialog;
+    private bool _wasOpen;
+
+    private const string EndpointPath = "/api/contribution/cookie";
+
+    private static readonly (string Id, string Label)[] _tabs =
+    [
+        ("library", "Library"),
+        ("makemkv", "MakeMKV"),
+        ("tracks", "Track selection"),
+        ("naming", "Naming"),
+        ("discdb", "TheDiscDB"),
+        ("tmdb", "TMDB"),
+    ];
+
+    protected override void OnInitialized()
+    {
+        _opts = Options.CurrentValue;
+        Ui.Changed += OnUiChanged;
+    }
+
+    // Re-read on every open: a setting can be changed by an env var or another circuit between visits,
+    // and the modal — unlike the old page — is never re-initialised.
+    protected override void OnParametersSet()
+    {
+        if (Ui.SettingsOpen) _opts = Options.CurrentValue;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Ui.SettingsOpen == _wasOpen) return;
+        _wasOpen = Ui.SettingsOpen;
+
+        if (_wasOpen)
+        {
+            // Focus so Escape lands on the dialog rather than the page behind it.
+            await _dialog.FocusAsync();
+            await JS.InvokeVoidAsync("riparrModal.lock");
+        }
+        else
+        {
+            await JS.InvokeVoidAsync("riparrModal.unlock");
+        }
+    }
+
+    private void OnUiChanged() => InvokeAsync(() =>
+    {
+        // A contextual link can request a specific section on the way in.
+        if (Ui.SettingsOpen && Ui.SettingsTab is { } tab) _tab = tab;
+        if (Ui.SettingsOpen) _opts = Options.CurrentValue;
+        StateHasChanged();
+    });
+
+    private void Close() => Ui.CloseSettings();
+
+    private void OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") Close();
+    }
+
+    // Persist one setting, then re-read the effective options so previews and warnings refresh.
+    private void Save(string key, string? value)
+    {
+        Writer.Set(key, value);
+        _opts = Options.CurrentValue;
+    }
+
+    private void SaveBool(string key, bool value) => Save(key, SettingsWriter.Format(value));
+
+    private static string Fmt(object? value) => SettingsWriter.Format(value);
+
+    private static bool Locked(string key) => SettingKeys.IsEnvLocked(key);
+    private static string Env(string key) => SettingKeys.EnvVarName(key);
+
+    // The resolved path when the configured library root doesn't exist on disk, else null.
+    private static string? MissingDir(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        try
+        {
+            var full = Path.GetFullPath(path);
+            return Directory.Exists(full) ? null : full;
+        }
+        catch (Exception)
+        {
+            return path; // unparseable path — show it as-is
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Ui.Changed -= OnUiChanged;
+        // A circuit torn down with the modal open would otherwise leave the page unable to scroll.
+        if (_wasOpen)
+        {
+            try { await JS.InvokeVoidAsync("riparrModal.unlock"); }
+            catch (JSDisconnectedException) { /* circuit already gone — nothing to restore */ }
+        }
+    }
+}

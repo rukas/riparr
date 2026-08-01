@@ -44,6 +44,8 @@ builder.Services.AddSingleton<ISettingsStore>(settingsStore);
 // Per-circuit scan/rip flow state so navigation between pages doesn't lose an in-progress scan/rip.
 builder.Services.AddScoped<SessionState>();
 builder.Services.AddScoped<SettingsWriter>();
+// Shell overlay state (the settings modal), shared between the top bar and any page that raises it.
+builder.Services.AddScoped<UiState>();
 
 static int LastEnvironmentVariablesSourceIndex(IList<IConfigurationSource> sources)
 {

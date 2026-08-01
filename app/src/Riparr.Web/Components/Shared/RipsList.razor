@@ -1,7 +1,3 @@
-@page "/jobs"
-@* /contributions kept so old bookmarks + the TheDiscDB hand-off (which enters the Contributing
-   phase and expects to stay put) resolve to this now-merged page. *@
-@page "/contributions"
 @rendermode InteractiveServer
 @implements IDisposable
 @using Riparr.Core.Abstractions
@@ -13,190 +9,169 @@
 @inject IRipJobStore JobStore
 @inject IRipJobQueue Queue
 @inject IReleaseStore ReleaseStore
-@inject SessionState Session
 @inject IJSRuntime JS
-@inject ILogger<Jobs> Logger
+@inject ILogger<RipsList> Logger
 @inject Riparr.Infrastructure.Services.ContributionImportChecker ImportChecker
 
-<PageTitle>Riparr — Rips</PageTitle>
+@* Active / Contributions / Library. Extracted from the old /jobs page so it can sit below the
+   drive board on the unified page. Owns its own polling timer and release reloads. *@
 
-@if (Session.Current == SessionState.Phase.Contributing && Session.Contribution is not null)
+@if (_releases is null)
 {
-    @* The TheDiscDB hand-off takes over the whole page (it was previously hosted on /contributions). *@
-    <ContributionPanel />
+    <p><em>Loading…</em></p>
 }
 else
 {
-    <PageHeader Title="Rips" Subtitle="Rips in flight and everything you've ripped.">
-        <Actions>
-            <a class="btn btn-primary btn-sm" href="">Scan a disc</a>
-        </Actions>
-    </PageHeader>
+    // One pass over the job store drives the Active section; the resting sections read the
+    // release store. A release is "active" (shown only under Active) while any of its discs is
+    // ripping OR one failed within the recent window — so nothing appears in two sections.
+    var areaJobs = ActiveAreaJobs();
+    var releasesById = _releases.ToDictionary(r => r.Id);
+    var activeIds = areaJobs
+        .Where(j => j.ReleaseId is { } id && releasesById.ContainsKey(id))
+        .Select(j => j.ReleaseId!.Value)
+        .ToHashSet();
+    var activeCards = BuildActiveCards(areaJobs, releasesById);
 
-    @if (Session.Current == SessionState.Phase.Scanning)
+    // Contributions holds only unmatched releases that still need work (naming / submit / promote).
+    var contributions = _releases
+        .Where(r => !r.Identified && !IsCompleted(r) && !activeIds.Contains(r.Id))
+        .OrderByDescending(r => r.UpdatedAt)
+        .ToList();
+    // Library holds everything that's done: identified releases (ripped straight to the library)
+    // plus completed contributions (promoted and/or submitted upstream).
+    var library = _releases
+        .Where(r => (r.Identified || IsCompleted(r)) && !activeIds.Contains(r.Id))
+        .OrderByDescending(r => r.PromotedAt ?? r.UpdatedAt)
+        .ToList();
+
+    @if (activeCards.Count == 0 && contributions.Count == 0 && library.Count == 0)
     {
-        <div class="alert alert-info d-flex align-items-center gap-2">
-            <div class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></div>
-            <span>Scanning disc @Session.DriveIndex … <a href="">back to scan</a></span>
+        <EmptyState Message="Nothing ripped yet — insert a disc above to get started.">
+            <Icon>💿</Icon>
+        </EmptyState>
+    }
+
+    @* ── Active ─────────────────────────────────────────────────────────── *@
+    @if (activeCards.Count > 0)
+    {
+        <h3 class="h5 mb-2">Active</h3>
+        <div class="release-list mb-4">
+            @foreach (var card in activeCards)
+            {
+                var anyInflight = card.Jobs.Any(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running);
+                var anyFailed = card.Jobs.Any(j => j.Status == RipJobStatus.Failed);
+                var running = card.Jobs.FirstOrDefault(j => j.Status == RipJobStatus.Running);
+                var expanded = _expandedActive.Contains(card.Key);
+                <MediaRow Title="@card.Title" CoverUrl="@card.CoverUrl" DetailsOpen="expanded" @key="card.Key">
+                    <Info>
+                        @if (running is not null)
+                        {
+                            <span>Ripping@(running.DiscNumber is { } dn ? $" disc {dn}" : "") — @JobOverall(running)%</span>
+                        }
+                        else if (anyInflight)
+                        {
+                            <span>Queued</span>
+                        }
+                        else
+                        {
+                            <span>Rip failed</span>
+                        }
+                    </Info>
+                    <Badges>
+                        @if (card.Release is { } rel)
+                        {
+                            <StatusBadges Release="rel" Ripping="anyInflight" Failed="@(!anyInflight && anyFailed)" />
+                        }
+                        else if (anyInflight)
+                        {
+                            <span class="badge bg-info">Ripping</span>
+                        }
+                        else if (anyFailed)
+                        {
+                            <span class="badge bg-danger">Failed</span>
+                        }
+                    </Badges>
+                    <Actions>
+                        @* Active rips default collapsed — the Info line keeps the overall progress % in
+                           view, so the full per-title breakdown stays one click away without eating the page. *@
+                        <button class="btn btn-outline-secondary btn-sm" @onclick="() => ToggleActive(card.Key)">
+                            @(expanded ? "Hide titles" : "Show titles")
+                        </button>
+                    </Actions>
+                    <Details>
+                        @foreach (var j in card.Jobs)
+                        {
+                            var grouped = card.Jobs.Count > 1 || j.DiscCount > 1;
+                            var discCount = Math.Max(j.DiscCount, card.Jobs.Count);
+                            @JobBlock((j, grouped, discCount))
+                        }
+                    </Details>
+                </MediaRow>
+            }
         </div>
     }
 
-    @if (_releases is null)
+    @* ── Contributions ─────────────────────────────────────────────────── *@
+    @if (contributions.Count > 0)
     {
-        <p><em>Loading…</em></p>
-    }
-    else
-    {
-        // One pass over the job store drives the Active section; the resting sections read the
-        // release store. A release is "active" (shown only under Active) while any of its discs is
-        // ripping OR one failed within the recent window — so nothing appears in two sections.
-        var areaJobs = ActiveAreaJobs();
-        var releasesById = _releases.ToDictionary(r => r.Id);
-        var activeIds = areaJobs
-            .Where(j => j.ReleaseId is { } id && releasesById.ContainsKey(id))
-            .Select(j => j.ReleaseId!.Value)
-            .ToHashSet();
-        var activeCards = BuildActiveCards(areaJobs, releasesById);
-
-        // Contributions holds only unmatched releases that still need work (naming / submit / promote).
-        var contributions = _releases
-            .Where(r => !r.Identified && !IsCompleted(r) && !activeIds.Contains(r.Id))
-            .OrderByDescending(r => r.UpdatedAt)
-            .ToList();
-        // Library holds everything that's done: identified releases (ripped straight to the library)
-        // plus completed contributions (promoted and/or submitted upstream).
-        var library = _releases
-            .Where(r => (r.Identified || IsCompleted(r)) && !activeIds.Contains(r.Id))
-            .OrderByDescending(r => r.PromotedAt ?? r.UpdatedAt)
-            .ToList();
-
-        @if (activeCards.Count == 0 && contributions.Count == 0 && library.Count == 0)
-        {
-            <EmptyState Message="Nothing ripped yet — scan a disc to get started.">
-                <Icon>💿</Icon>
-                <Cta><a class="btn btn-primary btn-sm" href="">Scan a disc</a></Cta>
-            </EmptyState>
-        }
-
-        @* ── Active ─────────────────────────────────────────────────────────── *@
-        @if (activeCards.Count > 0)
-        {
-            <h2 class="h4">Active</h2>
-            <div class="release-list">
-                @foreach (var card in activeCards)
-                {
-                    var anyInflight = card.Jobs.Any(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running);
-                    var anyFailed = card.Jobs.Any(j => j.Status == RipJobStatus.Failed);
-                    var running = card.Jobs.FirstOrDefault(j => j.Status == RipJobStatus.Running);
-                    var expanded = _expandedActive.Contains(card.Key);
-                    <MediaRow Title="@card.Title" CoverUrl="@card.CoverUrl" DetailsOpen="expanded" @key="card.Key">
-                        <Info>
-                            @if (running is not null)
-                            {
-                                <span>Ripping@(running.DiscNumber is { } dn ? $" disc {dn}" : "") — @JobOverall(running)%</span>
-                            }
-                            else if (anyInflight)
-                            {
-                                <span>Queued</span>
-                            }
-                            else
-                            {
-                                <span>Rip failed</span>
-                            }
-                        </Info>
-                        <Badges>
-                            @if (card.Release is { } rel)
-                            {
-                                <StatusBadges Release="rel" Ripping="anyInflight" Failed="@(!anyInflight && anyFailed)" />
-                            }
-                            else if (anyInflight)
-                            {
-                                <span class="badge bg-info">Ripping</span>
-                            }
-                            else if (anyFailed)
-                            {
-                                <span class="badge bg-danger">Failed</span>
-                            }
-                        </Badges>
-                        <Actions>
-                            @* Active rips default collapsed — the Info line keeps the overall progress % in
-                               view, so the full per-title breakdown stays one click away without eating the page. *@
-                            <button class="btn btn-outline-secondary btn-sm" @onclick="() => ToggleActive(card.Key)">
-                                @(expanded ? "Hide titles" : "Show titles")
-                            </button>
-                        </Actions>
-                        <Details>
-                            @foreach (var j in card.Jobs)
-                            {
-                                var grouped = card.Jobs.Count > 1 || j.DiscCount > 1;
-                                var discCount = Math.Max(j.DiscCount, card.Jobs.Count);
-                                @JobBlock((j, grouped, discCount))
-                            }
-                        </Details>
-                    </MediaRow>
-                }
-            </div>
-        }
-
-        @* ── Contributions ─────────────────────────────────────────────────── *@
-        @if (contributions.Count > 0)
-        {
-            <h2 class="h4 mt-4 d-flex align-items-center gap-2">
-                Contributions <span class="badge bg-secondary rounded-pill">@contributions.Count</span>
-            </h2>
-            <p class="text-muted small mb-2">
-                Releases that aren't in TheDiscDB: name the ripped titles, promote them into your library, and optionally submit the release upstream.
-            </p>
+        <h3 class="h5 mb-2 d-flex align-items-center gap-2">
+            Contributions <span class="badge bg-secondary rounded-pill">@contributions.Count</span>
+        </h3>
+        <p class="text-muted small mb-2">
+            Releases that aren't in TheDiscDB: name the ripped titles, promote them into your library, and optionally submit the release upstream.
+        </p>
+        <div class="mb-4">
             @foreach (var release in contributions)
             {
                 <ContributionRow Release="release" OnChanged="ReloadAsync" @key="release.Id" />
             }
-        }
+        </div>
+    }
 
-        @* ── Library ───────────────────────────────────────────────────────── *@
-        @if (library.Count > 0)
-        {
-            <h2 class="h4 mt-4">Library</h2>
-            <div class="release-list">
-                @foreach (var r in library)
+    @* ── Library ───────────────────────────────────────────────────────── *@
+    @if (library.Count > 0)
+    {
+        <h3 class="h5 mb-2">Library</h3>
+        <div class="release-list">
+            @foreach (var r in library)
+            {
+                @if (!r.Identified)
                 {
-                    @if (!r.Identified)
-                    {
-                        @* A completed contribution — keep its editor so it can still be re-promoted,
-                           resubmitted, or corrected even after it's landed in the library. *@
-                        <ContributionRow Release="r" OnChanged="ReloadAsync" @key="r.Id" />
-                        continue;
-                    }
-                    <MediaRow Title="@r.DisplayName" CoverUrl="@r.CoverUrl" DetailsOpen="@(_expanded == r.Id)" @key="r.Id">
-                        <Info>
-                            <span title="@r.UpdatedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm")">@RelativeTime.Ago(r.UpdatedAt)</span>
-                            <span aria-hidden="true">·</span>
-                            <span>@r.RippedDiscCount/@r.DiscCount disc@(r.DiscCount == 1 ? "" : "s")</span>
-                        </Info>
-                        <Badges>
-                            <StatusBadges Release="r" />
-                        </Badges>
-                        <Actions>
-                            @if (r.Status == ReleaseStatus.Partial && !r.RipComplete)
-                            {
-                                <button class="btn btn-outline-primary btn-sm" @onclick="() => MarkCompleteAsync(r.Id)"
-                                        title="You've ripped the discs you want from this catalogued set — mark it done so it stops showing as still ripping and reads as a finished library item.">
-                                    Mark complete
-                                </button>
-                            }
-                            <button class="btn btn-outline-secondary btn-sm" @onclick="() => Toggle(r.Id)">
-                                @(_expanded == r.Id ? "Hide" : "Details")
-                            </button>
-                            <button class="btn btn-icon-danger btn-sm" @onclick="() => ConfirmDeleteAsync(r)"
-                                    title="Remove" aria-label="Remove release">✕</button>
-                        </Actions>
-                        <Details>
-                            <ReleaseDetails Release="r" />
-                        </Details>
-                    </MediaRow>
+                    @* A completed contribution — keep its editor so it can still be re-promoted,
+                       resubmitted, or corrected even after it's landed in the library. *@
+                    <ContributionRow Release="r" OnChanged="ReloadAsync" @key="r.Id" />
+                    continue;
                 }
-            </div>
-        }
+                <MediaRow Title="@r.DisplayName" CoverUrl="@r.CoverUrl" DetailsOpen="@(_expanded == r.Id)" @key="r.Id">
+                    <Info>
+                        <span title="@r.UpdatedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm")">@RelativeTime.Ago(r.UpdatedAt)</span>
+                        <span aria-hidden="true">·</span>
+                        <span>@r.RippedDiscCount/@r.DiscCount disc@(r.DiscCount == 1 ? "" : "s")</span>
+                    </Info>
+                    <Badges>
+                        <StatusBadges Release="r" />
+                    </Badges>
+                    <Actions>
+                        @if (r.Status == ReleaseStatus.Partial && !r.RipComplete)
+                        {
+                            <button class="btn btn-outline-primary btn-sm" @onclick="() => MarkCompleteAsync(r.Id)"
+                                    title="You've ripped the discs you want from this catalogued set — mark it done so it stops showing as still ripping and reads as a finished library item.">
+                                Mark complete
+                            </button>
+                        }
+                        <button class="btn btn-outline-secondary btn-sm" @onclick="() => Toggle(r.Id)">
+                            @(_expanded == r.Id ? "Hide" : "Details")
+                        </button>
+                        <button class="btn btn-icon-danger btn-sm" @onclick="() => ConfirmDeleteAsync(r)"
+                                title="Remove" aria-label="Remove release">✕</button>
+                    </Actions>
+                    <Details>
+                        <ReleaseDetails Release="r" />
+                    </Details>
+                </MediaRow>
+            }
+        </div>
     }
 }
 
@@ -213,7 +188,6 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        Session.Changed += OnSessionChanged;
         await ReloadAsync();
         _activeCount = ActiveCount();
         _timer = new System.Threading.Timer(_ => InvokeAsync(Tick), null, 1000, 1000);
@@ -262,9 +236,9 @@ else
             // A background tick must never fault the circuit. An exception dispatched via the timer
             // (a store read hiccuping, a render after disposal) would otherwise terminate the SignalR
             // circuit, which silently breaks navigation until a full page reload. Skip this tick; the
-            // next one recovers — same stance as NavMenu's cosmetic badge refresh. Log it though, so a
-            // real fault (a store/schema error) isn't invisible while the page quietly stops refreshing.
-            Logger.LogWarning(ex, "Rips page refresh tick failed; skipping this tick.");
+            // next one recovers — same stance as the top bar's cosmetic badge refresh. Log it though, so
+            // a real fault (a store/schema error) isn't invisible while the page quietly stops refreshing.
+            Logger.LogWarning(ex, "Rips list refresh tick failed; skipping this tick.");
         }
     }
 
@@ -309,8 +283,7 @@ else
     }
 
     // One in-flight/recently-failed rip, rendered inside a release row's Details: header, progress
-    // (while running), per-title table, output dir. This is the old JobCard minus its outer card
-    // wrapper — active rips now read as MediaRows like everything else.
+    // (while running), per-title table, output dir.
     private RenderFragment JobBlock((RipJob Job, bool Grouped, int DiscCount) ctx) => __builder =>
     {
         var j = ctx.Job;
@@ -409,8 +382,6 @@ else
         return cards;
     }
 
-    private void OnSessionChanged() => InvokeAsync(StateHasChanged);
-
     private void Toggle(Guid id) => _expanded = _expanded == id ? null : id;
 
     private void ToggleActive(string key)
@@ -419,7 +390,7 @@ else
     }
 
     // Remove a release after a confirmation that explains what happens: it only clears the entry from the
-    // Rips list — the files already in the library are kept (identified rips are ripped straight there).
+    // rips list — the files already in the library are kept (identified rips are ripped straight there).
     private async Task ConfirmDeleteAsync(Release r)
     {
         if (!await JS.InvokeAsync<bool>("confirm", ReleasePrompts.RemoveKeepingLibrary(r)))
@@ -493,7 +464,6 @@ else
     public void Dispose()
     {
         _disposed = true;
-        Session.Changed -= OnSessionChanged;
         _timer?.Dispose();
     }
 }
