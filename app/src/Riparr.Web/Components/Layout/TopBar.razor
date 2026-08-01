@@ -1,7 +1,10 @@
 @using Riparr.Core.Abstractions
 @using Riparr.Infrastructure.Services
+@using Riparr.Web.Components.Settings
+@using Riparr.Web.Services
 @implements IDisposable
 @inject HealthService HealthSvc
+@inject UiState Ui
 
 @* App shell nav. Replaces the old left sidebar: the only routed destination left is the
    unified scan+rips page (the brand links there), so the rest are icon affordances —
@@ -35,15 +38,21 @@
             </a>
         }
 
-        <a class="iconbtn" href="settings" title="Settings" aria-label="Settings">
+        @* Settings opens in place rather than routing: it's a dip-in-and-back surface, and opening
+           it over the current page means a mid-workflow visit doesn't discard unsaved work. *@
+        @* aria-expanded is spelled out rather than bound to the bool: Blazor renders a false bool
+           attribute as absent and a true one as aria-expanded="", neither a valid ARIA state. *@
+        <button type="button" class="iconbtn @(Ui.SettingsOpen ? "open" : "")" @onclick="() => Ui.OpenSettings()"
+                title="Settings" aria-label="Settings" aria-haspopup="dialog"
+                aria-expanded="@(Ui.SettingsOpen ? "true" : "false")">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
-        </a>
+        </button>
 
         @* Health is small and glanceable, so it opens in place rather than costing a navigation.
            /health still routes for deep links. *@
         <div class="flyout-anchor">
             <button type="button" class="iconbtn @(_healthOpen ? "open" : "")" @onclick="ToggleHealthAsync"
-                    title="@HealthTitle" aria-label="Host health" aria-expanded="@_healthOpen">
+                    title="@HealthTitle" aria-label="Host health" aria-expanded="@(_healthOpen ? "true" : "false")">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2" /></svg>
                 @if (_status is not null)
                 {
@@ -113,6 +122,9 @@
     <div class="flyout-scrim" @onclick="() => _healthOpen = false"></div>
 }
 
+@* Lives in the shell, not on a page, so it survives navigation and can be raised from anywhere. *@
+<SettingsModal />
+
 @code {
     // Stub — wire to the real build version later (e.g. <Version> in Riparr.Web.csproj / assembly info).
     private const string Version = "v0.0.0-dev";
@@ -147,6 +159,8 @@
         // Also refresh on navigation so the badge clears once the user promotes and moves on
         // (promotion itself raises no event; the layout otherwise renders once per circuit).
         Nav.LocationChanged += OnLocationChanged;
+        // The gear reflects the modal's state, which anywhere in the app can change.
+        Ui.Changed += OnUiChanged;
         await RefreshReidentifiedCountAsync();
         await RefreshHealthAsync();
     }
@@ -199,6 +213,13 @@
         StateHasChanged();
     });
 
+    private void OnUiChanged() => InvokeAsync(() =>
+    {
+        // Two overlays stacked reads as a glitch — the modal covers the bar the flyout hangs off.
+        if (Ui.SettingsOpen) _healthOpen = false;
+        StateHasChanged();
+    });
+
     private static MarkupString Badge(bool ok) =>
         new(ok
             ? "<span class=\"badge bg-success\">Yes</span>"
@@ -224,5 +245,6 @@
     {
         Recheck.Changed -= OnRecheckChanged;
         Nav.LocationChanged -= OnLocationChanged;
+        Ui.Changed -= OnUiChanged;
     }
 }
