@@ -2,34 +2,23 @@
     position: relative;
     display: flex;
     flex-direction: column;
+    min-height: 100vh;
 }
 
 main {
     flex: 1;
 }
 
-/* Flat dark sidebar in both themes (the content area follows the light/dark toggle). */
-.sidebar {
-    background-color: #171922;
-    border-right: 1px solid #262a35;
-}
-
-@media (min-width: 641px) {
-    .page {
-        flex-direction: row;
-    }
-
-    .sidebar {
-        width: 250px;
-        height: 100vh;
-        position: sticky;
-        top: 0;
-    }
-
-    article {
-        padding-left: 2rem !important;
-        padding-right: 1.5rem !important;
-    }
+/* One centred column now that the 250px sidebar is gone. Wide enough for the home page's
+   drive-rail-plus-rips-list pair on a large monitor; individual reading-width pages (Docs,
+   Settings) cap themselves well below this. */
+/* Shares the container tokens with the top bar's inner row so their left and right edges
+   line up at every width. Own the top gap here: pages no longer all open with a header
+   block to provide it. */
+.content {
+    max-width: var(--rip-page-max);
+    margin: 0 auto;
+    padding: 1.5rem var(--rip-page-pad) 3rem;
 }
 
 #blazor-error-ui {

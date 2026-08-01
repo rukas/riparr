@@ -1,0 +1,39 @@
+/* Single column by default: drives stacked above the rips list. */
+.home-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.25rem;
+}
+
+/* Wide screens: drives become a fixed-width rail beside the rips list, pinned so drive
+   state stays visible however far the rips list scrolls. 992px is where a ~320px rail
+   still leaves the rips rows enough width to keep title, badges and actions on one line. */
+@media (min-width: 992px) {
+    .home-grid {
+        /* Drive names and status lines fit on one line at 26rem, which a 1080p screen can
+           spare. The percentage keeps the rail from claiming that much on a narrower
+           two-column screen, where it would crowd the rips rows. */
+        grid-template-columns: minmax(19rem, min(26rem, 34%)) minmax(0, 1fr);
+        /* No column rule between the tracks: both already use bordered cards, so a rule
+           adds a third parallel edge in the gutter without separating anything the card
+           borders don't. The gap does the work. */
+        gap: 1.75rem;
+        align-items: start;
+    }
+
+    .drive-rail {
+        position: sticky;
+        /* Clears the sticky top bar (3.5rem) plus a little breathing room. */
+        top: 4.5rem;
+        /* Many drives shouldn't push the rail past the viewport — it scrolls internally instead. */
+        max-height: calc(100vh - 5.5rem);
+        overflow-y: auto;
+        /* Room for the scrollbar so it never sits on top of a card's edge. */
+        padding-right: 0.25rem;
+    }
+}
+
+/* The rips heading sits level with the first drive card, so it must not add top space. */
+.rips-pane > h1:first-child {
+    margin-top: 0;
+}
