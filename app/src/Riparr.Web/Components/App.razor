@@ -33,6 +33,27 @@
                 if ((localStorage.getItem(KEY) || 'auto') === 'auto') apply('auto');
             });
         })();
+
+        // Background scroll lock for the settings modal. Compensates for the scrollbar's width so
+        // locking doesn't shift the page sideways under the overlay.
+        (function () {
+            let previous = null;
+            window.riparrModal = {
+                lock: () => {
+                    if (previous !== null) return;
+                    const gap = window.innerWidth - document.documentElement.clientWidth;
+                    previous = { overflow: document.body.style.overflow, padding: document.body.style.paddingRight };
+                    document.body.style.overflow = 'hidden';
+                    if (gap > 0) document.body.style.paddingRight = gap + 'px';
+                },
+                unlock: () => {
+                    if (previous === null) return;
+                    document.body.style.overflow = previous.overflow;
+                    document.body.style.paddingRight = previous.padding;
+                    previous = null;
+                }
+            };
+        })();
     </script>
     <ImportMap />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
