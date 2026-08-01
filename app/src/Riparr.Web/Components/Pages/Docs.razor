@@ -1,41 +1,50 @@
 @page "/docs"
+@using Riparr.Web.Services
+@inject UiState Ui
+@inject IJSRuntime JS
 
-@* Static content — no interactivity needed, so no @rendermode. *@
+@* Reference reading, so this stays a real route rather than an overlay: the section links below are
+   deep-linkable, and docs are something people keep open in a second tab beside the app. *@
 
 <PageTitle>Riparr — Docs</PageTitle>
 
-<PageHeader Title="How to use Riparr"
-            Subtitle="Rip Blu-ray, 4K UHD, and DVD discs to .mkv files named the way Plex and Jellyfin expect." />
-<p class="text-muted" style="max-width: 48rem;">
+@* The page constrains itself — header included — to the width of the rail-plus-prose pair beneath
+   it. Letting the header run the full shell width while the prose sat at reading width left its
+   rule overhanging the content by several hundred pixels, which read as a layout bug. *@
+<div class="docs-page">
+    <PageHeader Title="How to use Riparr"
+                Subtitle="Rip Blu-ray, 4K UHD, and DVD discs to .mkv files named the way Plex and Jellyfin expect." />
+
+    <div class="docs-layout">
+        @* Contents lead in the DOM so reading and tab order match the visual order in both layouts
+           (rail-left when wide, stacked on top when narrow) — same stance as the home page's drive rail. *@
+        <nav class="docs-toc" aria-label="On this page">
+            <div class="toc-head">On this page</div>
+            @* The href stays a real deep link (right-click → copy, open in a new tab), but the click
+               is handled here: Blazor's router swallows same-page fragment navigation, updating the
+               URL without ever scrolling. The hrefs are route-qualified because <base href="/">
+               resolves a bare "#id" against the site root, i.e. the home page. *@
+            <ul class="toc-list">
+                @foreach (var (id, label) in _sections)
+                {
+                    <li>
+                        <a href="docs#@id" @onclick:preventDefault @onclick="() => ScrollTo(id)">@label</a>
+                    </li>
+                }
+            </ul>
+        </nav>
+
+@* The prose below is left at its original indentation — it is the bulk of the file, and re-indenting
+   it to sit under the wrapper would bury this layout change in hundreds of whitespace-only diff lines. *@
+<div class="docs-prose">
+<p class="text-muted lede">
     Riparr identifies discs against <a href="https://thediscdb.com" target="_blank" rel="noopener">TheDiscDB</a>
     so titles, extras, and multi-disc sets are recognised automatically — and lets you name and
     contribute the ones that aren't there yet.
 </p>
 
-@* ---------------- Table of contents ---------------- *@
-<div class="card mb-4" style="max-width: 48rem;">
-    <div class="card-body py-2">
-        <div class="fw-semibold mb-1">On this page</div>
-        @* Plain list — several titles carry their own workflow-step numbers ("1. Scan a disc"),
-           so an <ol> would double-number them. *@
-        <ul class="mb-0 small list-unstyled toc-list">
-            <li><a href="docs#overview">Overview &amp; concepts</a></li>
-            <li><a href="docs#requirements">Requirements &amp; host health</a></li>
-            <li><a href="docs#scan">1. Scan a disc</a></li>
-            <li><a href="docs#review">2. Review &amp; rip</a></li>
-            <li><a href="docs#multidisc">3. Multi-disc sets</a></li>
-            <li><a href="docs#contributions">4. Name, promote &amp; contribute</a></li>
-            <li><a href="docs#play">5. Play rips in VLC</a></li>
-            <li><a href="docs#rips">The Rips page</a></li>
-            <li><a href="docs#settings">Settings reference</a></li>
-            <li><a href="docs#deploy">Deployment (Docker / Unraid)</a></li>
-            <li><a href="docs#troubleshooting">Troubleshooting</a></li>
-        </ul>
-    </div>
-</div>
-
 @* ---------------- Overview ---------------- *@
-<section class="mb-5" style="max-width: 48rem;">
+<section class="mb-5">
     <h2 id="overview" class="h3 border-bottom pb-1">Overview &amp; concepts</h2>
 
     <p>Every disc you insert follows one of two paths, decided by whether Riparr can identify it:</p>
@@ -77,7 +86,7 @@
 </section>
 
 @* ---------------- Requirements ---------------- *@
-<section class="mb-5" style="max-width: 48rem;">
+<section class="mb-5">
     <h2 id="requirements" class="h3 border-bottom pb-1">Requirements &amp; host health</h2>
     <ul>
         <li><strong>An optical drive</strong> capable of the disc type you want to rip (a UHD-friendly
@@ -95,7 +104,7 @@
 </section>
 
 @* ---------------- Scan ---------------- *@
-<section class="mb-5" style="max-width: 48rem;">
+<section class="mb-5">
     <h2 id="scan" class="h3 border-bottom pb-1">1. Scan a disc</h2>
     <ol>
         <li>Insert a disc — that's it. Riparr notices the tray closing within seconds, identifies the
@@ -116,7 +125,7 @@
 </section>
 
 @* ---------------- Review ---------------- *@
-<section class="mb-5" style="max-width: 48rem;">
+<section class="mb-5">
     <h2 id="review" class="h3 border-bottom pb-1">2. Review &amp; rip</h2>
 
     <h5 class="mt-3">Track A — identified disc</h5>
@@ -142,7 +151,7 @@
         that's what the MakeMKV command-line supports — every track of a kept language comes along
         (commentary, extra mixes, forced subs included), and each language lists its tracks so you can
         see what's included. Picking one specific track within a language is a MakeMKV-GUI-only feature.
-        The languages start from your <a href="settings">Track selection</a> defaults and can be adjusted
+        The languages start from your <button type="button" class="linkish" @onclick='() => Ui.OpenSettings("tracks")'>Track selection</button> defaults and can be adjusted
         per title; on identified discs TheDiscDB's track names are shown alongside each track.
     </p>
 
@@ -155,7 +164,7 @@
 </section>
 
 @* ---------------- Multi-disc ---------------- *@
-<section class="mb-5" style="max-width: 48rem;">
+<section class="mb-5">
     <h2 id="multidisc" class="h3 border-bottom pb-1">3. Multi-disc sets</h2>
     <p>
         Riparr rips <strong>one disc at a time</strong> — insert a disc, rip it, then insert the next.
@@ -171,7 +180,7 @@
 </section>
 
 @* ---------------- Contributions ---------------- *@
-<section class="mb-5" style="max-width: 48rem;">
+<section class="mb-5">
     <h2 id="contributions" class="h3 border-bottom pb-1">4. Name, promote &amp; contribute</h2>
     <p>
         Unidentified rips appear under <strong>Contributions</strong> on the
@@ -200,7 +209,7 @@
 </section>
 
 @* ---------------- Play ---------------- *@
-<section class="mb-5" style="max-width: 48rem;">
+<section class="mb-5">
     <h2 id="play" class="h3 border-bottom pb-1">5. Play rips in VLC</h2>
     <p>
         Completed rips show a <strong>▶</strong> icon (next to the file name on the Contributions and Rips
@@ -212,7 +221,7 @@
 </section>
 
 @* ---------------- Rips ---------------- *@
-<section class="mb-5" style="max-width: 48rem;">
+<section class="mb-5">
     <h2 id="rips" class="h3 border-bottom pb-1">Rips</h2>
     <p class="mb-0">
         Below the drive board on the <a href="">home page</a>, <strong>Rips</strong> is your job history and
@@ -223,9 +232,9 @@
 </section>
 
 @* ---------------- Settings ---------------- *@
-<section class="mb-5" style="max-width: 48rem;">
+<section class="mb-5">
     <h2 id="settings" class="h3 border-bottom pb-1">Settings reference</h2>
-    <p>All <a href="settings">Settings</a> save automatically as you edit them (no Save button, no restart) and are stored in Riparr's database under the data directory. A setting fixed by an environment variable (e.g. <code>Riparr__Output__MoviesPath</code>) shows as locked in the UI.</p>
+    <p>All <button type="button" class="linkish" @onclick="() => Ui.OpenSettings()">Settings</button> save automatically as you edit them (no Save button, no restart) and are stored in Riparr's database under the data directory. A setting fixed by an environment variable (e.g. <code>Riparr__Output__MoviesPath</code>) shows as locked in the UI.</p>
 
     <div class="table-responsive">
         <table class="table table-sm">
@@ -281,7 +290,7 @@
 </section>
 
 @* ---------------- Deployment ---------------- *@
-<section class="mb-5" style="max-width: 48rem;">
+<section class="mb-5">
     <h2 id="deploy" class="h3 border-bottom pb-1">Deployment (Docker / Unraid)</h2>
     <p>
         Riparr ships as a Docker image with MakeMKV built in. Pass your optical drive through, map your
@@ -304,7 +313,7 @@
 </section>
 
 @* ---------------- Troubleshooting ---------------- *@
-<section class="mb-5" style="max-width: 48rem;">
+<section class="mb-5">
     <h2 id="troubleshooting" class="h3 border-bottom pb-1">Troubleshooting</h2>
     <dl class="row small">
         <dt class="col-sm-4">Health shows "Degraded mode"</dt>
@@ -332,3 +341,28 @@
             <em>Promote to library</em> is enabled. Name the flagged titles on the Contributions page.</dd>
     </dl>
 </section>
+</div>@* .docs-prose *@
+    </div>@* .docs-layout *@
+</div>@* .docs-page *@
+
+@code {
+    // Drives the contents rail. Kept in one place so a new section can't be added to the page and
+    // silently missed in the list. Several labels carry their own workflow-step numbers, which is
+    // why the rail renders an unordered list rather than an <ol>.
+    private static readonly (string Id, string Label)[] _sections =
+    [
+        ("overview", "Overview & concepts"),
+        ("requirements", "Requirements & host health"),
+        ("scan", "1. Scan a disc"),
+        ("review", "2. Review & rip"),
+        ("multidisc", "3. Multi-disc sets"),
+        ("contributions", "4. Name, promote & contribute"),
+        ("play", "5. Play rips in VLC"),
+        ("rips", "The Rips page"),
+        ("settings", "Settings reference"),
+        ("deploy", "Deployment (Docker / Unraid)"),
+        ("troubleshooting", "Troubleshooting"),
+    ];
+
+    private async Task ScrollTo(string id) => await JS.InvokeVoidAsync("riparrScroll.toId", id);
+}
