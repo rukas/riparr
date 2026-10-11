@@ -1,5 +1,6 @@
 using Riparr.Core.Configuration;
 using Riparr.Core.Models;
+using Riparr.Core.Releases;
 
 namespace Riparr.Core.Naming;
 
@@ -129,7 +130,7 @@ public static class MediaNamer
         };
     }
 
-    private static bool IsTv(DiscDbMediaItem? media) => media?.Type is "TV" or "Series";
+    private static bool IsTv(DiscDbMediaItem? media) => MediaTypeDetector.IsSeriesType(media?.Type);
 
     // Sanitize a single path segment; illegal chars -> underscore, spaces preserved (Plex edition braces survive).
     private static string Segment(string value) => FileNameSanitizer.SanitizePathSegment(value);

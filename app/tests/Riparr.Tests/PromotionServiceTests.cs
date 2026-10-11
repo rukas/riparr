@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Riparr.Core.Configuration;
 using Riparr.Core.Models;
 using Riparr.Core.Releases;
+using Riparr.Infrastructure.Jobs;
 using Riparr.Infrastructure.Promotion;
 using Riparr.Infrastructure.Releases;
 
@@ -29,11 +30,11 @@ public class PromotionServiceTests : IDisposable
         Output = new OutputOptions { MoviesPath = MoviesRoot, SeriesPath = SeriesRoot, IdentifyPath = IdentifyRoot },
     };
 
-    private (PromotionService Service, SqliteReleaseStore Store) NewService()
+    private (PromotionService Service, SqliteReleaseStore Store) NewService(InMemoryRipJobStore? jobs = null)
     {
         var options = TestOptionsMonitor.Of(Options());
         var store = new SqliteReleaseStore(options, NullLogger<SqliteReleaseStore>.Instance);
-        return (new PromotionService(store, options, NullLogger<PromotionService>.Instance), store);
+        return (new PromotionService(store, jobs ?? new InMemoryRipJobStore(), options, NullLogger<PromotionService>.Instance), store);
     }
 
     private string StageFile(string name)
@@ -607,5 +608,30 @@ public class PromotionServiceTests : IDisposable
     private sealed class DelegateProgress(Action<PromotionProgress> onReport) : IProgress<PromotionProgress>
     {
         public void Report(PromotionProgress value) => onReport(value);
+    }
+
+    // A rip still writing for this release blocks both destructive actions — otherwise its finished files
+    // would land in staging with no release pointing at them.
+    [Fact]
+    public async Task DeleteAndRemoveDiscRefusedWhileReleaseIsRipping()
+    {
+        var jobs = new InMemoryRipJobStore();
+        var (service, store) = NewService(jobs);
+        var release = TwoDiscStagedRelease();
+        await store.UpsertAsync(release);
+        jobs.Add(new RipJob
+        {
+            DriveIndex = 0, DiscName = "D", OutputDirectory = StagingDir, Titles = [], ReleaseId = release.Id,
+            Status = RipJobStatus.Running,
+        });
+
+        var delete = await service.DeleteReleaseAsync(release.Id);
+        var remove = await service.RemoveDiscAsync(release.Id, release.Discs[0].ContentHash);
+
+        Assert.False(delete.Success);
+        Assert.False(remove.Success);
+        Assert.Contains(delete.Errors, e => e.Contains("still ripping"));
+        Assert.NotNull(await store.GetAsync(release.Id));
+        Assert.All(release.Discs.SelectMany(d => d.Titles).Select(t => t.OutputPath!), path => Assert.True(File.Exists(path)));
     }
 }

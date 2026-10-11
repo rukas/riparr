@@ -263,6 +263,28 @@ public class RipJobWorkerTests : IDisposable
         }
     }
 
+    // Title 0 writes a partial file and then fails; any other title exits cleanly without writing
+    // anything (as makemkvcon can with exit code 0).
+    private sealed class PartialThenSilentMakeMkv : IMakeMkvClient
+    {
+        public Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(true);
+        public Task<MakeMkvScanResult> ScanDiscAsync(int driveIndex, int minLengthSec, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public async IAsyncEnumerable<RipProgress> RipTitleAsync(
+            int driveIndex, int titleIndex, string dir, int minLengthSec,
+            string? selectionRule = null, [EnumeratorCancellation] CancellationToken ct = default)
+        {
+            Directory.CreateDirectory(dir);
+            if (titleIndex == 0)
+            {
+                await File.WriteAllTextAsync(Path.Combine(dir, "title_t00.mkv"), "partial", ct);
+                throw new InvalidOperationException("MakeMKV ripping failed. Exit code: 5");
+            }
+            yield return new RipProgress(100, 100, "Saving to MKV file");
+        }
+    }
+
     // Fake whose rips block until released, to hold jobs in Running and observe concurrency.
     private sealed class GatedMakeMkv : IMakeMkvClient
     {
@@ -319,5 +341,45 @@ public class RipJobWorkerTests : IDisposable
         public Task<Release?> FindByContentHashAsync(string contentHash, CancellationToken ct = default) =>
             Task.FromResult<Release?>(null);
         public Task DeleteAsync(Guid id, CancellationToken ct = default) => Task.CompletedTask;
+    }
+
+    // A name collision renames the new file to " (2)"; the job must record where it really landed so the
+    // release points at the new rip, not the older file that kept the plain name.
+    [Fact]
+    public async Task RecordsCollisionRenamedOutputPath()
+    {
+        File.WriteAllText(Path.Combine(_outDir, "Movie 0.mkv"), "older rip");
+
+        var job = await RunToTerminalAsync(new FakeMakeMkv(), NewJob(0, "Movie", 0));
+
+        Assert.Equal(RipJobStatus.Completed, job.Titles[0].Status);
+        Assert.Equal(Path.Combine(_outDir, "Movie 0 (2).mkv"), job.Titles[0].OutputPath);
+        Assert.Equal("older rip", File.ReadAllText(Path.Combine(_outDir, "Movie 0.mkv")));
+    }
+
+    // A failed title's partial file must not be picked up as the next title's output.
+    [Fact]
+    public async Task FailedTitlesPartialIsNotFinalizedAsNextTitle()
+    {
+        var job = await RunToTerminalAsync(new PartialThenSilentMakeMkv(), NewJob(0, "Movie", 0, 1));
+
+        Assert.Equal(RipJobStatus.Failed, job.Titles[0].Status);
+        Assert.Equal(RipJobStatus.Failed, job.Titles[1].Status);
+        Assert.False(File.Exists(Path.Combine(_outDir, "Movie 1.mkv")), "the partial was moved as title 1");
+    }
+
+    [Fact]
+    public void ApplyRipResultsPrefersRecordedOutputPath()
+    {
+        var release = new Release
+        {
+            Discs = [new ReleaseDisc { ContentHash = "H", Titles = [new ReleaseTitle { Index = 0, Included = true }] }],
+        };
+        var renamed = Path.Combine(_outDir, "Movie 0 (2).mkv");
+        var title = new RipJobTitle { TitleIndex = 0, OutputFileName = "Movie 0", Status = RipJobStatus.Completed, OutputPath = renamed };
+
+        release.ApplyRipResults("H", _outDir, [title]);
+
+        Assert.Equal(renamed, release.Discs[0].Titles[0].OutputPath);
     }
 }

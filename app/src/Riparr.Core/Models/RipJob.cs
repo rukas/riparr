@@ -34,6 +34,10 @@ public sealed class RipJobTitle
 
     public RipJobStatus Status { get; set; } = RipJobStatus.Queued;
     public string? Error { get; set; }
+
+    /// <summary>Where the finished file actually landed, set by the worker once the title completes. Can
+    /// differ from <see cref="OutputFileName"/> when the name was taken and the file got a " (2)" suffix.</summary>
+    public string? OutputPath { get; set; }
 }
 
 /// <summary>

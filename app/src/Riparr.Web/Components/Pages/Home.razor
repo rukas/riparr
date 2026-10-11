@@ -235,7 +235,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
     }
 
     <div class="d-flex gap-2">
-        <button class="btn btn-success" @onclick="RipSelectedGuarded" disabled="@(KeptCount == 0)">
+        <button class="btn btn-success" @onclick="RipSelectedGuarded" disabled="@(KeptCount == 0 || Session.Enqueueing)">
             Rip selected (@KeptCount)
         </button>
         <button class="btn btn-outline-secondary" @onclick="Session.CancelScan"
@@ -372,7 +372,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
     }
 
     <div class="d-flex gap-2 flex-wrap">
-        <button class="btn btn-success" @onclick="Session.RipSelectedAsync" disabled="@(KeptCount == 0)">
+        <button class="btn btn-success" @onclick="Session.RipSelectedAsync" disabled="@(KeptCount == 0 || Session.Enqueueing)">
             Rip (@KeptCount)
         </button>
         <button class="btn btn-outline-secondary" @onclick="Session.CancelScan"
@@ -401,7 +401,7 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
                 </div>
                 <div class="modal-footer">
                     <button class="btn btn-secondary" @onclick="CancelLibraryConfirm">Cancel</button>
-                    <button class="btn btn-warning" @onclick="ConfirmLibraryRip">Rip anyway</button>
+                    <button class="btn btn-warning" @onclick="ConfirmLibraryRip" disabled="@Session.Enqueueing">Rip anyway</button>
                 </div>
             </div>
         </div>
