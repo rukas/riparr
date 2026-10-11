@@ -67,7 +67,7 @@ public sealed class Release
     /// <summary>Whether this is a TV release. Rows that predate <see cref="MediaType"/> fall back to
     /// "any title has a season" so their existing TV-style behavior (season-based disc slugs) is kept.</summary>
     public bool IsSeries =>
-        string.Equals(MediaType, "Series", StringComparison.OrdinalIgnoreCase)
+        MediaTypeDetector.IsSeriesType(MediaType)
         || (MediaType is null && Discs.Any(d => d.Titles.Any(t => t.Season is not null)));
 
     /// <summary>True when matched to a TheDiscDB release (Track A): we know the disc list + per-title names.</summary>
@@ -168,7 +168,9 @@ public sealed class Release
             rt.Error = jt.Error;
             if (jt.Status == RipJobStatus.Completed)
             {
-                rt.OutputPath = Path.Combine(outputDirectory, jt.OutputFileName + ".mkv");
+                // Prefer the worker-recorded path: a collision-renamed " (2)" file must not be recorded
+                // under the original name (which points at the older rip still sitting there).
+                rt.OutputPath = jt.OutputPath ?? Path.Combine(outputDirectory, jt.OutputFileName + ".mkv");
                 if (!string.IsNullOrEmpty(jt.TrackSummary)) rt.TrackSummary = jt.TrackSummary;
             }
         }

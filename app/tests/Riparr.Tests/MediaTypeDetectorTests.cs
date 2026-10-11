@@ -20,4 +20,18 @@ public class MediaTypeDetectorTests
     [InlineData("", "Movie")]
     public void GuessFromTitleDetectsSeriesMarkers(string? title, string expected) =>
         Assert.Equal(expected, MediaTypeDetector.GuessFromTitle(title));
+
+    // "TV" and "Series" (any case) both mean a series, so naming, the library root and promote agree.
+    [Theory]
+    [InlineData("Series", true)]
+    [InlineData("TV", true)]
+    [InlineData("tv", true)]
+    [InlineData("Movie", false)]
+    [InlineData(null, false)]
+    public void IsSeriesTypeAcceptsTvAndSeries(string? mediaType, bool expected) =>
+        Assert.Equal(expected, MediaTypeDetector.IsSeriesType(mediaType));
+
+    [Fact]
+    public void ReleaseWithTvMediaTypeIsSeries() =>
+        Assert.True(new Release { MediaType = "TV" }.IsSeries);
 }
