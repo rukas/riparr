@@ -254,12 +254,22 @@ public sealed class SqliteReleaseStore : IReleaseStore
 
     public async Task DeleteAsync(Guid id, CancellationToken ct = default)
     {
-        await using var conn = Open();
-        await conn.OpenAsync(ct);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "DELETE FROM releases WHERE Id = $id;";
-        cmd.Parameters.AddWithValue("$id", id.ToString());
-        await cmd.ExecuteNonQueryAsync(ct);
+        // Under the write lock too: a delete landing between an UpdateAsync's read and its
+        // INSERT OR REPLACE would otherwise be undone, resurrecting the release.
+        await _writeLock.WaitAsync(ct);
+        try
+        {
+            await using var conn = Open();
+            await conn.OpenAsync(ct);
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "DELETE FROM releases WHERE Id = $id;";
+            cmd.Parameters.AddWithValue("$id", id.ToString());
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
     }
 
     // Columns are read by name (see Read), so this order and the physical column order are both free to

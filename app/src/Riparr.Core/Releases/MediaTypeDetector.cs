@@ -9,6 +9,12 @@ namespace Riparr.Core.Releases;
 /// </summary>
 public static partial class MediaTypeDetector
 {
+    /// <summary>Whether a media-type value means TV. DiscDB items and older rows carry either "Series" or
+    /// "TV"; every series-vs-movie decision (naming, library root, promote) goes through this so they agree.</summary>
+    public static bool IsSeriesType(string? mediaType) =>
+        string.Equals(mediaType, "Series", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(mediaType, "TV", StringComparison.OrdinalIgnoreCase);
+
     public static string GuessFromTitle(string? title)
     {
         if (string.IsNullOrWhiteSpace(title)) return "Movie";
