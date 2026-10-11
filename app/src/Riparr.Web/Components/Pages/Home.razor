@@ -238,7 +238,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
         <button class="btn btn-success" @onclick="RipSelectedGuarded" disabled="@(KeptCount == 0 || Session.Enqueueing)">
             Rip selected (@KeptCount)
         </button>
-        <button class="btn btn-outline-secondary" @onclick="Session.CancelScan"
+        <button class="btn btn-outline-secondary" @onclick="Session.CancelScanAsync"
                 title="Discard this scan without ripping and go back to the scan form">Cancel</button>
     </div>
 }
@@ -266,7 +266,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
         </div>
         <div class="form-check">
             <input class="form-check-input" type="checkbox" id="partOfSet" checked="@Session.PartOfSet"
-                   @onchange="e => Session.PartOfSet = (bool)(e.Value ?? false)" />
+                   @onchange="e => Session.SetPartOfSetAsync((bool)(e.Value ?? false))" />
             <label class="form-check-label" for="partOfSet">This disc is part of a multi-disc set</label>
         </div>
         @if (Session.PartOfSet)
@@ -375,7 +375,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
         <button class="btn btn-success" @onclick="Session.RipSelectedAsync" disabled="@(KeptCount == 0 || Session.Enqueueing)">
             Rip (@KeptCount)
         </button>
-        <button class="btn btn-outline-secondary" @onclick="Session.CancelScan"
+        <button class="btn btn-outline-secondary" @onclick="Session.CancelScanAsync"
                 title="Discard this scan without ripping and go back to the scan form">Cancel</button>
     </div>
 }

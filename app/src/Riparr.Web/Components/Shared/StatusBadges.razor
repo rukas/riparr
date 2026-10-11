@@ -73,6 +73,9 @@
         // marked un-promoted until the copy fully lands, so it would otherwise read "Staging").
         if (promoting) return ("Copying to library", "info", null);
         if (ripping) return ("Ripping…", "info", null);
+        // Found in TheDiscDB by the background re-check after it was ripped to staging: identified now,
+        // but the files only reach the library once the user promotes them.
+        if (r.ReidentifiedAt is not null && r.PromotedAt is null) return ("Staging · ready to promote", "info", null);
         if (r.Identified)
         {
             return r.Status switch
