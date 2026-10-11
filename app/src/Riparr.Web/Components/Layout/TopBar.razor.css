@@ -138,6 +138,8 @@
 .reid-pill {
     display: inline-flex;
     align-items: center;
+    /* Flex drops the whitespace between the count and its label, so space them explicitly. */
+    gap: 0.3em;
     height: 1.75rem;
     padding: 0 0.7rem;
     margin-right: 0.35rem;
