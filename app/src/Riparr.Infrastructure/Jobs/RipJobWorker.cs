@@ -91,6 +91,7 @@ public sealed class RipJobWorker(
                 title.Status = RipJobStatus.Running;
                 try
                 {
+                    ClearStalePartials(job.StagingDirectory);
                     await foreach (var progress in makeMkv
                         .RipTitleAsync(job.DriveIndex, title.TitleIndex, job.StagingDirectory, minLength,
                             title.SelectionRule, ct)
@@ -150,6 +151,25 @@ public sealed class RipJobWorker(
         }
     }
 
+    // A completed title's file is moved out of staging right away, so any .mkv still there is the partial
+    // of an earlier title that failed. Remove it before the next rip so FinalizeTitleAsync can't mistake it
+    // for this title's output (e.g. when MakeMKV exits 0 without writing a file).
+    private void ClearStalePartials(string stagingDir)
+    {
+        if (!Directory.Exists(stagingDir)) return;
+        foreach (var partial in Directory.EnumerateFiles(stagingDir, "*.mkv"))
+        {
+            try
+            {
+                File.Delete(partial);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Failed to remove stale partial {File}", partial);
+            }
+        }
+    }
+
     // Write the finished rip's per-title outcomes back onto the persistent Release so it survives a restart
     // and the UI views reflect what ripped (best-effort; never fails the rip).
     private async Task RecordReleaseAsync(RipJob job)
@@ -191,6 +211,7 @@ public sealed class RipJobWorker(
             logger.LogWarning("Output file {File} still locked after waiting; attempting rename anyway.", newest.Name);
 
         File.Move(newest.FullName, target);
+        title.OutputPath = target;
         logger.LogInformation("Renamed '{Old}' -> '{New}'", newest.Name, Path.GetFileName(target));
     }
 
