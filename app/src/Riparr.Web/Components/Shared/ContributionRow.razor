@@ -8,6 +8,7 @@
 @using Riparr.Core.Abstractions
 @using Riparr.Core.Configuration
 @using Riparr.Core.Contribution
+@using Riparr.Core.Models
 @using Riparr.Core.Promotion
 @using Riparr.Core.Releases
 @using Riparr.Infrastructure.Promotion
@@ -65,7 +66,11 @@
                     + Add disc
                 </button>
             }
-            @if (release.ContributionSkipped)
+            @if (release.Identified)
+            {
+                @* Catalogued in TheDiscDB (re-identified after ripping) — there's nothing to contribute. *@
+            }
+            else if (release.ContributionSkipped)
             {
                 <button class="btn btn-sm btn-outline-secondary" @onclick="() => SetContributionSkippedAsync(release, false)"
                         title="Reopen this for contributing to TheDiscDB — brings back the submit options.">
@@ -95,6 +100,42 @@
             {
                 @* Finalized (in TheDiscDB / imported): a read-only breakdown, matching the catalogued rows. *@
                 <ReleaseDetails Release="release" />
+                @if (release.ReidentifiedAt is not null && release.PromotedAt is null
+                     && UncataloguedTitles(release) is { Count: > 0 } uncatalogued)
+                {
+                    @* The catalogue names (and locks) the titles it knows; ripped titles it doesn't know have
+                       no library name, so the only choice left is whether they go into the library at all. *@
+                    <div class="mt-3" style="max-width: 48rem;">
+                        <div class="fw-semibold small">Not in TheDiscDB's catalogue</div>
+                        <div class="form-text mt-0 mb-2">
+                            TheDiscDB named the titles it knows. These ripped titles aren't in its catalogue, so they
+                            have no library name — untick them to leave them out, then promote the rest. Files left
+                            out are deleted from staging when you promote.
+                        </div>
+                        <table class="table table-sm align-middle mb-0">
+                            <thead>
+                                <tr><th>Disc</th><th>#</th><th>Ripped file</th><th>Duration</th><th>Size</th><th>Library</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var (disc, title) in uncatalogued)
+                                {
+                                    <tr @key="(disc.ContentHash, title.Index)" class="@(title.PromoteToLibrary ? "" : "text-muted")">
+                                        <td>@disc.DiscNumber</td>
+                                        <td>@title.Index</td>
+                                        <td><code>@Path.GetFileName(title.OutputPath)</code></td>
+                                        <td>@title.Duration</td>
+                                        <td>@title.DisplaySize</td>
+                                        <td>
+                                            <input class="form-check-input" type="checkbox" checked="@title.PromoteToLibrary"
+                                                   aria-label="Promote @Path.GetFileName(title.OutputPath) to the library"
+                                                   @onchange="e => SetPromoteToLibraryAsync(release, disc.ContentHash, title.Index, (bool)(e.Value ?? false))" />
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
             }
             else
             {
@@ -624,11 +665,13 @@
                     }
                 </div>
             }
+            }
 
-            @if (release.PromotedAt is null)
+            @* Promote is independent of TheDiscDB submission: once the ripped titles are named, the staged
+               files can move into the library whether or not the user contributes. A release the background
+               re-check found in TheDiscDB is read-only, but its files still sit in staging until promoted. *@
+            @if (release.PromotedAt is null && (canEdit || release.ReidentifiedAt is not null))
             {
-                @* Promote is independent of TheDiscDB submission: once the ripped titles are named,
-                   the staged files can move into the library whether or not the user contributes. *@
                 var plan = BuildPlan(release);
                 var busy = Promoting;
                 <hr class="mt-3 mb-2" />
@@ -655,9 +698,15 @@
                 </div>
                 @if (!plan.CanPromote)
                 {
-                    <div class="form-text mb-0">@string.Join(" ", plan.Problems)</div>
+                    @* A re-identified release's titles can't be named here (the catalogue owns naming), so
+                       the planner's "name them" advice would be a dead end — point at the Library choices. *@
+                    var blocking = release.Identified ? UncataloguedTitles(release).Count(x => x.Title.PromoteToLibrary) : 0;
+                    <div class="form-text mb-0">
+                        @(blocking > 0
+                            ? $"{blocking} ripped title{(blocking == 1 ? " isn't" : "s aren't")} in TheDiscDB's catalogue — untick {(blocking == 1 ? "it" : "them")} above to promote the rest."
+                            : string.Join(" ", plan.Problems))
+                    </div>
                 }
-            }
             }
             @if (_promoteMessage is not null)
             {
@@ -887,6 +936,37 @@
 
     // Opt in/out of contributing this release to TheDiscDB. Skipping marks it done (moves to Library, hides
     // the submit prompts); it stays fully editable and promotable, and the choice is reversible.
+    // Ripped, still-staged titles the DiscDB re-check left unnamed (the catalogue didn't list them) — on a
+    // re-identified release these can't be named, only kept out of (or let into) the library.
+    private List<(ReleaseDisc Disc, ReleaseTitle Title)> UncataloguedTitles(Release release)
+    {
+        var identifyRoot = Path.GetFullPath(Opts.CurrentValue.Output.IdentifyPath);
+        return
+        [
+            .. from d in release.Discs.OrderBy(d => d.DiscNumber)
+               from t in d.Titles.OrderBy(t => t.Index)
+               where t.Included && t.RipStatus == RipJobStatus.Completed
+                     && t.OutputPath is { } path && PromotionPlanner.IsStaged(path, identifyRoot)
+                     && string.IsNullOrWhiteSpace(t.DiscDbName)
+               select (d, t),
+        ];
+    }
+
+    private async Task SetPromoteToLibraryAsync(Release release, string discHash, int titleIndex, bool promote)
+    {
+        _error = null;
+        try
+        {
+            await ReleaseStore.UpdateAsync(release.Id, fresh =>
+            {
+                if (fresh.FindDisc(discHash)?.Titles.FirstOrDefault(t => t.Index == titleIndex) is { } title)
+                    title.PromoteToLibrary = promote;
+            });
+            await NotifyChangedAsync();
+        }
+        catch (Exception ex) { _error = $"Could not update: {ex.Message}"; }
+    }
+
     private async Task SetContributionSkippedAsync(Release release, bool skipped)
     {
         _error = null;

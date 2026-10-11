@@ -33,15 +33,16 @@ else
         .ToHashSet();
     var activeCards = BuildActiveCards(areaJobs, releasesById);
 
-    // Contributions holds only unmatched releases that still need work (naming / submit / promote).
+    // Contributions holds releases that still need work here: unmatched ones (naming / submit / promote),
+    // plus ones the background re-check found in TheDiscDB whose files are still waiting in staging.
     var contributions = _releases
-        .Where(r => !r.Identified && !IsCompleted(r) && !activeIds.Contains(r.Id))
+        .Where(r => ((!r.Identified && !IsCompleted(r)) || AwaitingPromotion(r)) && !activeIds.Contains(r.Id))
         .OrderByDescending(r => r.UpdatedAt)
         .ToList();
     // Library holds everything that's done: identified releases (ripped straight to the library)
     // plus completed contributions (promoted and/or submitted upstream).
     var library = _releases
-        .Where(r => (r.Identified || IsCompleted(r)) && !activeIds.Contains(r.Id))
+        .Where(r => (r.Identified || IsCompleted(r)) && !AwaitingPromotion(r) && !activeIds.Contains(r.Id))
         .OrderByDescending(r => r.PromotedAt ?? r.UpdatedAt)
         .ToList();
 
@@ -120,11 +121,17 @@ else
         </h3>
         <p class="text-muted small mb-2">
             Releases that aren't in TheDiscDB: name the ripped titles, promote them into your library, and optionally submit the release upstream.
+            Ones TheDiscDB has since catalogued just need promoting.
         </p>
+        // The top bar's "ready to promote" pill links here.
+        var firstAwaiting = contributions.FirstOrDefault(AwaitingPromotion)?.Id;
         <div class="mb-4">
             @foreach (var release in contributions)
             {
-                <ContributionRow Release="release" OnChanged="ReloadAsync" @key="release.Id" />
+                @* scroll-margin keeps the jumped-to card clear of the sticky top bar. *@
+                <div id="@(release.Id == firstAwaiting ? "ready-to-promote" : null)" style="scroll-margin-top: 4.5rem;" @key="release.Id">
+                    <ContributionRow Release="release" OnChanged="ReloadAsync" />
+                </div>
             }
         </div>
     }
@@ -261,6 +268,10 @@ else
     // its ripped files were promoted, every disc has been submitted to TheDiscDB, or the user opted out of
     // contributing it entirely.
     private static bool IsCompleted(Release r) => r.PromotedAt is not null || r.AllSubmitted || r.ContributionSkipped;
+
+    // The background re-check found this release in TheDiscDB after it was ripped to staging: it reads as
+    // identified, but its files haven't moved — promoting it is the one thing left to do.
+    private static bool AwaitingPromotion(Release r) => r.ReidentifiedAt is not null && r.PromotedAt is null;
 
     private void Cancel(RipJob job) => job.Cancellation.Cancel();
 

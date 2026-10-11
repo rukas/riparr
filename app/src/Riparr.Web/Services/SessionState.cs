@@ -166,7 +166,7 @@ public sealed class SessionState
         Result = result;
         try
         {
-            await ResolveReleaseForScanAsync(result);
+            await AdoptAsync(result, carryHint: CurrentRelease, carriedBefore: CurrentRelease);
             SeedReviewState(result);
             Current = Phase.Review;
         }
@@ -178,9 +178,58 @@ public sealed class SessionState
         Notify();
     }
 
+    /// <summary>What opening the Review screen wrote to the release store, so it can be undone if the disc is
+    /// never ripped: either a brand-new release was created for the disc, or the disc was appended to an
+    /// existing release it wasn't part of. <see cref="CarriedBefore"/> is the set context to restore.</summary>
+    private sealed record PendingAdoption(Guid ReleaseId, string ContentHash, bool CreatedRelease, bool AppendedDisc, Release? CarriedBefore);
+
+    private PendingAdoption? _adoption;
+
+    // Resolve the release for a scan, recording what it persisted so Cancel (or un-ticking "part of a set")
+    // can roll it back. carryHint is the release offered as the set to join; carriedBefore is the session's
+    // set context to restore on undo.
+    private async Task AdoptAsync(ScanResult scan, Release? carryHint, Release? carriedBefore)
+    {
+        CurrentRelease = carryHint;
+        var (created, appended) = await ResolveReleaseForScanAsync(scan);
+        _adoption = new PendingAdoption(CurrentRelease!.Id, scan.DiscInfo.ContentHash, created, appended, carriedBefore);
+    }
+
+    /// <summary>Roll back what the pending adoption persisted (only while its disc is still un-ripped), and
+    /// restore the set context the session had before it.</summary>
+    private async Task UndoAdoptionAsync()
+    {
+        if (_adoption is not { } a) return;
+        _adoption = null;
+
+        if (a.CreatedRelease)
+        {
+            // Only ever this one disc, and nothing ripped from it — the release holds nothing worth keeping.
+            var release = await _releases.GetAsync(a.ReleaseId);
+            if (release is not null && release.Discs.All(d => d.RipState == RipDiscState.NotRipped)
+                && !_store.GetAll().Any(j => j.ReleaseId == a.ReleaseId))
+            {
+                await _releases.DeleteAsync(a.ReleaseId);
+            }
+        }
+        else if (a.AppendedDisc)
+        {
+            await _releases.UpdateAsync(a.ReleaseId, r =>
+            {
+                if (r.FindDisc(a.ContentHash) is { RipState: RipDiscState.NotRipped } disc)
+                    r.Discs.Remove(disc);
+            });
+        }
+
+        // Re-read the carried release: a rip of another of its discs may have landed meanwhile.
+        CurrentRelease = a.CarriedBefore is { } carried ? await _releases.GetAsync(carried.Id) ?? carried : null;
+        CurrentDisc = null;
+    }
+
     /// <summary>Find (or create) the <see cref="Release"/> this disc belongs to, add/update the disc keyed by
-    /// content hash, assign its disc number, and persist. Replaces the old in-memory-only session counters.</summary>
-    private async Task ResolveReleaseForScanAsync(ScanResult scan)
+    /// content hash, assign its disc number, and persist. Replaces the old in-memory-only session counters.
+    /// Returns whether it created a new release, or appended the disc to an existing one it wasn't in.</summary>
+    private async Task<(bool Created, bool Appended)> ResolveReleaseForScanAsync(ScanResult scan)
     {
         var hash = scan.DiscInfo.ContentHash;
 
@@ -200,13 +249,18 @@ public sealed class SessionState
             fresh.RecomputeStatus();
             await _releases.UpsertAsync(fresh);
             CurrentRelease = fresh;
-            return;
+            return (true, false);
         }
 
         // Existing release: apply the merge atomically onto the freshest copy so a concurrent worker
         // write (rip results) is never clobbered by this scan's whole-row overwrite.
         ReleaseDisc? affected = null;
-        var updated = await _releases.UpdateAsync(release.Id, r => affected = ReleaseScanMerger.Merge(r, scan));
+        var appended = false;
+        var updated = await _releases.UpdateAsync(release.Id, r =>
+        {
+            appended = r.FindDisc(hash) is null;
+            affected = ReleaseScanMerger.Merge(r, scan);
+        });
         if (updated is null)
         {
             // Not persisted yet (shouldn't normally happen) — create it.
@@ -214,10 +268,40 @@ public sealed class SessionState
             release.RecomputeStatus();
             await _releases.UpsertAsync(release);
             updated = release;
+            appended = false;
         }
 
         CurrentRelease = updated;
         CurrentDisc = affected ?? updated.FindDisc(hash);
+        return (false, appended);
+    }
+
+    /// <summary>
+    /// The Review screen's "part of a multi-disc set" checkbox. When this disc was appended to the carried
+    /// set, un-ticking it really detaches the disc into a release of its own (and re-ticking joins it back) —
+    /// the merge happens when Review opens, so a bare flag flip would still rip it into the carried set.
+    /// </summary>
+    public async Task SetPartOfSetAsync(bool partOfSet)
+    {
+        if (partOfSet == PartOfSet) return;
+        PartOfSet = partOfSet;
+
+        if (Result is { } result && _adoption is { CarriedBefore: { Identified: false } carried } a)
+        {
+            var joinedCarried = a.ReleaseId == carried.Id;
+            if (!partOfSet && joinedCarried)
+            {
+                await UndoAdoptionAsync();
+                await AdoptAsync(result, carryHint: null, carriedBefore: carried);
+            }
+            else if (partOfSet && !joinedCarried && a.CreatedRelease)
+            {
+                await UndoAdoptionAsync();
+                await AdoptAsync(result, carryHint: CurrentRelease, carriedBefore: carried);
+            }
+            SetFolderName = CurrentRelease?.MediaFolder ?? result.MediaFolder;
+        }
+        Notify();
     }
 
     // Seed the per-title Review UI state. Track A defaults to the DiscDB-mapped titles; Track B
@@ -274,6 +358,17 @@ public sealed class SessionState
     public bool CurrentReleaseHasActiveRip =>
         CurrentRelease is { } rel && _store.GetAll()
             .Any(j => j.ReleaseId == rel.Id && j.Status is RipJobStatus.Queued or RipJobStatus.Running);
+
+    /// <summary>Re-read the carried set release so the continuing-set prompt's ripped-disc count follows rips
+    /// that finish in the background (the worker writes results to the store, not to this snapshot).</summary>
+    public async Task RefreshCarriedReleaseAsync()
+    {
+        if (!ContinuingSet || CurrentRelease is not { } carried) return;
+        var fresh = await _releases.GetAsync(carried.Id);
+        // Only swap in the re-read if nothing replaced the snapshot during the await (e.g. a Review starting).
+        if (fresh is not null && ContinuingSet && ReferenceEquals(CurrentRelease, carried))
+            CurrentRelease = fresh;
+    }
 
     /// <summary>Break out of a continuing set to rip an unrelated release while the current rip runs: drop
     /// the carried release + set context (and its UPC) so the next scan resolves a fresh release instead of
@@ -440,8 +535,20 @@ public sealed class SessionState
         await _queue.EnqueueAsync(job);
 
         // Straight back to the scan form: the rip runs in the background and is tracked on /jobs.
-        // The release context is kept so the next disc of the set can be scanned right away
-        // (possibly in another drive, in parallel with this rip).
+        // The release context is kept only for a set — a catalogued multi-disc release, or a disc the user
+        // marked "part of a multi-disc set" — so its next disc can be scanned right away (possibly in another
+        // drive, in parallel with this rip). Carrying a one-off would make the next, unrelated disc default to
+        // joining it.
+        _adoption = null;
+        var isSet = CurrentRelease.Identified ? CurrentRelease.DiscCount > 1 : PartOfSet;
+        if (!isSet)
+        {
+            CurrentRelease = null;
+            CurrentDisc = null;
+            PartOfSet = false;
+            SetFolderName = "";
+            DiscFormat = "";
+        }
         RipStartedMessage = $"Rip of “{job.DiscName}” started";
         RipStartedIdentify = identifyMode;
         Result = null;
@@ -973,13 +1080,14 @@ public sealed class SessionState
     /// <summary>Start fresh for an unrelated disc: clear the active release/set.</summary>
     public void ScanAnother() => Reset();
 
-    /// <summary>Discard the just-scanned disc without ripping and return to the scan form. Mid-set (the
-    /// release already has another disc or a ripped one), the release context is kept so the next disc can
-    /// be scanned right away; for a one-off scan it's a full reset back to an empty form.</summary>
-    public void CancelScan()
+    /// <summary>Discard the just-scanned disc without ripping and return to the scan form. Whatever opening
+    /// Review persisted is rolled back (the disc is detached from the set it was appended to, or the release
+    /// created for it is dropped). Mid-set, the set context is kept so the next disc can be scanned right
+    /// away; for a one-off scan it's a full reset back to an empty form.</summary>
+    public async Task CancelScanAsync()
     {
-        var midSet = CurrentRelease is { } r && (r.Discs.Count > 1 || r.RippedDiscCount > 0);
-        if (midSet) ScanNextDisc();
+        await UndoAdoptionAsync();
+        if (CurrentRelease is not null) ScanNextDisc();
         else ScanAnother();
     }
 
@@ -994,6 +1102,7 @@ public sealed class SessionState
         RipStartedMessage = null;
         CurrentRelease = null;
         CurrentDisc = null;
+        _adoption = null;
         _submittingDisc = null;
         Contribution = null;
         ContributionUploaded = false;
