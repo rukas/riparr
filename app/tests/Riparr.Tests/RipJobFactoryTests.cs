@@ -272,4 +272,26 @@ public class RipJobFactoryTests : IDisposable
         Assert.StartsWith("title00", job.Titles[0].OutputFileName);
         Assert.DoesNotContain("My Custom Name", job.Titles[0].OutputFileName);
     }
+
+    // A user-typed name with ".." segments must not climb out of the output folder.
+    [Fact]
+    public void OverrideCannotEscapeOutputFolder()
+    {
+        var scan = ScanWith(Title(0, "Movie (2020)"));
+
+        var job = RipJobFactory.Create(scan, 0, [0], _base, new Dictionary<int, string> { [0] = "../../evil" });
+
+        Assert.DoesNotContain("..", job.Titles[0].OutputFileName.Split('/'));
+        var target = Path.GetFullPath(Path.Combine(job.OutputDirectory, job.Titles[0].OutputFileName + ".mkv"));
+        Assert.StartsWith(Path.GetFullPath(job.OutputDirectory), target);
+    }
+
+    [Theory]
+    [InlineData("..", "__")]
+    [InlineData(".", "_")]
+    [InlineData(" .. ", " __ ")]
+    [InlineData("S.W.A.T.", "S.W.A.T.")]
+    [InlineData("Movie (2020)", "Movie (2020)")]
+    public void SanitizePathSegmentNeutralizesDotSegments(string input, string expected) =>
+        Assert.Equal(expected, Riparr.Core.Naming.FileNameSanitizer.SanitizePathSegment(input));
 }

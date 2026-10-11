@@ -3,7 +3,6 @@ using Microsoft.Extensions.Options;
 using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
 using Riparr.Core.Hashing;
-using Riparr.Core.Matching;
 using Riparr.Core.Models;
 using Riparr.Core.Releases;
 
@@ -119,74 +118,9 @@ public sealed class DiscDbRecheckService(
     }
 
     // Rebuild the ScanResult the merger expects from the stored disc structure + the fresh DiscDB
-    // payload — the physical disc is long gone. Mirrors ScanService.ScanAsync minus the physical reads
-    // (structure probe, MakeMKV scan, library probe) and the Review-grid extras (per-title tracks)
-    // that the merger doesn't consume.
-    private ScanResult ComposeScanResult(ReleaseDisc storedDisc, ReleaseResult release)
-    {
-        var discInfo = storedDisc.DiscInfo;
-        var mapping = TitleMapper.GetDiscTitleMapping(
-            discInfo, release, discIndex: 0, namingOptions: options.CurrentValue.Naming);
-        var mappedByIndex = mapping.Titles.ToDictionary(t => t.Index);
-
-        var identified = release.Source == ReleaseSource.DiscDb;
-        var matchedDisc = release.Release?.Discs.FirstOrDefault(d => d.Index == mapping.MatchedDiscIndex);
-        var releaseDiscs = release.Release?.Discs
-            .Select(d => new ReleaseDiscSummary(d.Index, d.Name, d.Format))
-            .ToList() ?? [];
-
-        var titles = discInfo.Titles.Select(lt =>
-        {
-            mappedByIndex.TryGetValue(lt.Index, out var m);
-            var isMapped = m?.DiscDbTitle is not null;
-            return new ScanTitle(
-                LocalIndex: lt.Index,
-                Duration: lt.Duration,
-                DisplaySize: lt.DisplaySize,
-                Size: lt.Size,
-                ResolvedName: m?.FileName,
-                DiscDbName: m?.DiscDbTitle?.Item?.Title ?? m?.DiscDbTitle?.Description,
-                ItemType: m?.DiscDbTitle?.ItemType,
-                MatchTier: m?.MatchTier,
-                IsMapped: isMapped,
-                SuggestedKeep: isMapped,
-                SourceFile: lt.SourceFile,
-                Season: m?.DiscDbTitle?.Season ?? m?.DiscDbTitle?.Item?.Season,
-                Episode: m?.DiscDbTitle?.Episode ?? m?.DiscDbTitle?.Item?.Episode,
-                MovieFolder: m?.MovieFolder);
-        }).ToList();
-
-        var isBoxset = release.IsBoxset;
-
-        return new ScanResult(
-            DiscName: discInfo.Name,
-            Source: release.Source,
-            MediaTitle: isBoxset
-                ? release.Release?.Boxset?.Title ?? release.Release?.Title
-                : release.MediaItem?.Title,
-            Year: isBoxset ? release.Release?.Year : release.MediaItem?.Year,
-            ReleaseFullTitle: release.Release?.FullTitle,
-            CoverUrl: release.ImageUrl,
-            MatchedDiscIndex: mapping.MatchedDiscIndex,
-            DiscCount: release.Release?.Discs.Count ?? 0,
-            MediaFolder: mapping.MediaFolder,
-            Titles: titles,
-            Messages: [.. mapping.Warnings],
-            DiscInfo: discInfo,
-            RawMakeMkvOutput: storedDisc.RawLog,
-            Upc: release.Release?.Upc,
-            Asin: release.Release?.Asin,
-            RegionCode: release.Release?.RegionCode,
-            Locale: release.Release?.Locale,
-            ReleaseTitle: release.Release?.Title ?? release.Release?.FullTitle,
-            ReleaseSlug: release.Release?.Slug,
-            DiscSlug: matchedDisc?.Slug,
-            ReleaseDate: release.Release?.ReleaseDate,
-            MediaType: release.MediaItem?.Type,
-            TmdbId: isBoxset ? null : release.MediaItem?.Externalids?.Tmdb,
-            Identified: identified,
-            DiscFormat: matchedDisc?.Format,
-            ReleaseDiscs: releaseDiscs,
-            IsBoxset: isBoxset);
-    }
+    // payload — the physical disc is long gone, so there's no structure probe, MakeMKV scan or library
+    // probe; the title mapping and release identity come from the same builder a live scan uses.
+    private ScanResult ComposeScanResult(ReleaseDisc storedDisc, ReleaseResult release) =>
+        ScanResultComposer.Compose(
+            storedDisc.DiscInfo, release, storedDisc.RawLog, discIndex: 0, options.CurrentValue.Naming);
 }

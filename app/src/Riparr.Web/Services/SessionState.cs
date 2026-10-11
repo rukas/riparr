@@ -326,9 +326,28 @@ public sealed class SessionState
         return msg;
     }
 
+    /// <summary>True while a rip is being enqueued — the Rip button is disabled so a double-click can't
+    /// interleave a second enqueue at the store await (duplicate job, or a null <see cref="Result"/>).</summary>
+    public bool Enqueueing { get; private set; }
+
     private async Task EnqueueAsync(IEnumerable<int> titleIndices)
     {
-        if (Result is null || CurrentRelease is null || CurrentDisc is null) return;
+        if (Enqueueing) return;
+        Enqueueing = true;
+        try
+        {
+            await EnqueueCoreAsync(titleIndices);
+        }
+        finally
+        {
+            Enqueueing = false;
+        }
+    }
+
+    private async Task EnqueueCoreAsync(IEnumerable<int> titleIndices)
+    {
+        // Snapshot the scan: Result is circuit state that can change across the awaits below.
+        if (Result is not { } result || CurrentRelease is null || CurrentDisc is null) return;
         var indices = titleIndices.ToList();
         var discHash = CurrentDisc.ContentHash;
 
@@ -400,13 +419,13 @@ public sealed class SessionState
             Identified: CurrentRelease.Identified,
             MediaFolderOverride: mediaFolderOverride,
             IdentifyMode: identifyMode,
-            SplitBoxset: Result.IsBoxset && TreatAsBoxset);
+            SplitBoxset: result.IsBoxset && TreatAsBoxset);
 
         // Compile each title's chosen languages into a MakeMKV selection string (+ a human-readable
         // summary for the job/rips views). Titles without parsed tracks get no rule (rip as-is).
         var selectionRules = new Dictionary<int, string?>();
         var trackSummaries = new Dictionary<int, string>();
-        foreach (var lt in Result.DiscInfo.Titles.Where(lt => indices.Contains(lt.Index) && lt.Tracks.Count > 0))
+        foreach (var lt in result.DiscInfo.Titles.Where(lt => indices.Contains(lt.Index) && lt.Tracks.Count > 0))
         {
             var fallback = TrackSelector.SelectDefault(lt.Tracks, _options.CurrentValue.Tracks);
             var audioLangs = AudioLangKeep.GetValueOrDefault(lt.Index) ?? fallback.AudioLanguages;
@@ -416,7 +435,7 @@ public sealed class SessionState
         }
 
         var job = RipJobFactory.Create(
-            Result, DriveIndex, indices, outputRoot, NameOverride, ctx, selectionRules, trackSummaries);
+            result, DriveIndex, indices, outputRoot, NameOverride, ctx, selectionRules, trackSummaries);
         _store.Add(job);
         await _queue.EnqueueAsync(job);
 
@@ -550,35 +569,56 @@ public sealed class SessionState
             return;
         }
 
+        var disc = _submittingDisc;
+        await RunContributionAsync(async () =>
+        {
+            var uploadResult = await _contrib.UploadLogsAsync(target, disc.RawLog);
+
+            ContributionUploaded = uploadResult.Success;
+            ContributionError = uploadResult.Success ? null : uploadResult.Error ?? "Upload failed.";
+
+            if (uploadResult.Success && CurrentRelease is not null)
+            {
+                var hash = disc.ContentHash;
+                var updated = await _releases.UpdateAsync(CurrentRelease.Id, r =>
+                {
+                    if (r.FindDisc(hash) is { } d) d.ContributeSubmitted = true;
+                });
+                if (updated is not null)
+                {
+                    CurrentRelease = updated;
+                    CurrentDisc = updated.FindDisc(hash) ?? CurrentDisc;
+                    _submittingDisc = updated.FindDisc(hash) ?? _submittingDisc;
+                }
+                else
+                {
+                    disc.ContributeSubmitted = true;
+                }
+            }
+        });
+    }
+
+    // Run one contribution action with the busy flag held. Whatever happens, including an exception the
+    // client doesn't map to a result (e.g. a malformed TheDiscDB base URL), the flag is cleared and the
+    // error surfaced, so the contribute buttons can't stay disabled for the rest of the circuit.
+    private async Task RunContributionAsync(Func<Task> action)
+    {
         ContributionBusy = true;
         ContributionError = null;
         Notify();
-
-        var uploadResult = await _contrib.UploadLogsAsync(target, _submittingDisc.RawLog);
-
-        ContributionBusy = false;
-        ContributionUploaded = uploadResult.Success;
-        ContributionError = uploadResult.Success ? null : uploadResult.Error ?? "Upload failed.";
-
-        if (uploadResult.Success && CurrentRelease is not null)
+        try
         {
-            var hash = _submittingDisc.ContentHash;
-            var updated = await _releases.UpdateAsync(CurrentRelease.Id, r =>
-            {
-                if (r.FindDisc(hash) is { } d) d.ContributeSubmitted = true;
-            });
-            if (updated is not null)
-            {
-                CurrentRelease = updated;
-                CurrentDisc = updated.FindDisc(hash) ?? CurrentDisc;
-                _submittingDisc = updated.FindDisc(hash) ?? _submittingDisc;
-            }
-            else
-            {
-                _submittingDisc.ContributeSubmitted = true;
-            }
+            await action();
         }
-        Notify();
+        catch (Exception ex)
+        {
+            ContributionError = ErrorHintProvider.GetHint(ex) ?? ex.Message;
+        }
+        finally
+        {
+            ContributionBusy = false;
+            Notify();
+        }
     }
 
     /// <summary>Whether an automated submit is possible: the user has pasted a TheDiscDB session cookie.</summary>
@@ -630,18 +670,19 @@ public sealed class SessionState
     public async Task SubmitContributionAutomaticallyAsync()
     {
         if (Contribution is null || ContributionBusy || _submittingDisc is null) return;
+        var plan = Contribution;
+        var disc = _submittingDisc;
+        await RunContributionAsync(() => SubmitDiscCoreAsync(plan, disc));
+    }
 
-        ContributionBusy = true;
-        ContributionError = null;
-        Notify();
-
+    private async Task SubmitDiscCoreAsync(ContributionPlan plan, ReleaseDisc disc)
+    {
         var result = await _contrib.SubmitContributionAsync(
-            Contribution, _submittingDisc.RawLog,
-            _submittingDisc.ContributionId, _submittingDisc.ContributionDiscId);
+            plan, disc.RawLog, disc.ContributionId, disc.ContributionDiscId);
 
         // Persist whatever ids were created (even on a partial failure) so a retry resumes instead of
         // creating a duplicate contribution.
-        var hash = _submittingDisc.ContentHash;
+        var hash = disc.ContentHash;
         if (CurrentRelease is not null && (result.ContributionId is not null || result.DiscId is not null))
         {
             var updated = await _releases.UpdateAsync(CurrentRelease.Id, r =>
@@ -661,10 +702,8 @@ public sealed class SessionState
             }
         }
 
-        ContributionBusy = false;
         ContributionUploaded = result.Success;
         ContributionError = result.Success ? null : result.Error ?? "Submit failed.";
-        Notify();
     }
 
     /// <summary>Discs of the current release that carry titles to contribute (skip empty discs).</summary>
@@ -698,10 +737,11 @@ public sealed class SessionState
         var discs = ReleaseDiscsToSubmit;
         if (discs.Count == 0) return;
 
-        ContributionBusy = true;
-        ContributionError = null;
-        Notify();
+        await RunContributionAsync(() => SubmitReleaseCoreAsync(CurrentRelease, discs));
+    }
 
+    private async Task SubmitReleaseCoreAsync(Release release, List<ReleaseDisc> discs)
+    {
         var baseUrl = _options.CurrentValue.Contribution.BaseUrl;
         // One contribution for the release: start from any disc that already has one.
         string? cid = discs.Select(d => d.ContributionId).FirstOrDefault(id => !string.IsNullOrEmpty(id));
@@ -709,7 +749,7 @@ public sealed class SessionState
 
         foreach (var disc in discs)
         {
-            var plan = ContributionPlanBuilder.BuildFromRelease(CurrentRelease, disc, baseUrl);
+            var plan = ContributionPlanBuilder.BuildFromRelease(release, disc, baseUrl);
 
             // Only resume this disc's own disc-id when it belongs to the contribution we're building;
             // a disc from a different/old contribution is re-created fresh in the shared one.
@@ -723,7 +763,7 @@ public sealed class SessionState
             var (rc, rd, ok) = (result.ContributionId, result.DiscId, result.Success);
             if (rc is not null || rd is not null)
             {
-                var updated = await _releases.UpdateAsync(CurrentRelease.Id, r =>
+                var updated = await _releases.UpdateAsync(release.Id, r =>
                 {
                     if (r.FindDisc(hash) is { } d)
                     {
@@ -732,7 +772,7 @@ public sealed class SessionState
                         if (ok) d.ContributeSubmitted = true;
                     }
                 });
-                if (updated is not null) CurrentRelease = updated;
+                if (updated is not null) CurrentRelease = release = updated;
             }
 
             if (!result.Success)
@@ -743,10 +783,8 @@ public sealed class SessionState
             }
         }
 
-        ContributionBusy = false;
         ContributionUploaded = allOk;
         if (allOk) ContributionError = null;
-        Notify();
     }
 
     /// <summary>
@@ -779,28 +817,28 @@ public sealed class SessionState
             return;
         }
 
-        ContributionBusy = true;
-        ContributionError = null;
-        Notify();
+        var release = CurrentRelease;
+        await RunContributionAsync(() => SubmitBoxsetCoreAsync(release, discs, movies));
+    }
 
+    private async Task SubmitBoxsetCoreAsync(Release release, List<ReleaseDisc> discs, IReadOnlyList<BoxsetMovie> movies)
+    {
         var baseUrl = _options.CurrentValue.Contribution.BaseUrl;
         var allOk = true;
 
         // 1. The boxset draft (resume from the persisted id).
-        var boxsetId = CurrentRelease.BoxsetContributionId;
+        var boxsetId = release.BoxsetContributionId;
         if (string.IsNullOrEmpty(boxsetId))
         {
-            var created = await _contrib.CreateBoxsetAsync(ContributionPlanBuilder.BuildBoxsetPlan(CurrentRelease));
+            var created = await _contrib.CreateBoxsetAsync(ContributionPlanBuilder.BuildBoxsetPlan(release));
             if (!created.Success)
             {
-                ContributionBusy = false;
                 ContributionError = $"createBoxset: {created.Error ?? "failed."}";
-                Notify();
                 return;
             }
             boxsetId = created.BoxsetId;
-            var persisted = await _releases.UpdateAsync(CurrentRelease.Id, r => r.BoxsetContributionId = boxsetId);
-            if (persisted is not null) CurrentRelease = persisted;
+            var persisted = await _releases.UpdateAsync(release.Id, r => r.BoxsetContributionId = boxsetId);
+            if (persisted is not null) CurrentRelease = release = persisted;
         }
 
         // 2. Per-movie contribution ids, threaded across this run (seeded from persisted resume state).
@@ -811,10 +849,10 @@ public sealed class SessionState
 
         foreach (var disc in discs)
         {
-            var owner = BoxsetMovies.OwnerOf(CurrentRelease, disc) ?? movies[0];
+            var owner = BoxsetMovies.OwnerOf(release, disc) ?? movies[0];
             cidByMovie.TryGetValue(owner.Id, out var cid);
 
-            var plan = ContributionPlanBuilder.BuildFromReleaseForMovie(CurrentRelease, disc, owner, boxsetId, baseUrl);
+            var plan = ContributionPlanBuilder.BuildFromReleaseForMovie(release, disc, owner, boxsetId, baseUrl);
             var resumeDiscId = !string.IsNullOrEmpty(cid) && cid == disc.ContributionId ? disc.ContributionDiscId : null;
             var result = await _contrib.SubmitContributionAsync(plan, disc.RawLog, cid ?? disc.ContributionId, resumeDiscId);
 
@@ -825,7 +863,7 @@ public sealed class SessionState
             var (rc, rd, ok) = (result.ContributionId, result.DiscId, result.Success);
             if (rc is not null || rd is not null)
             {
-                var updated = await _releases.UpdateAsync(CurrentRelease.Id, r =>
+                var updated = await _releases.UpdateAsync(release.Id, r =>
                 {
                     if (r.FindDisc(hash) is { } d)
                     {
@@ -839,7 +877,7 @@ public sealed class SessionState
                     if (rc is not null && r.Movies.FirstOrDefault(m => m.Id == ownerId) is { } rm)
                         rm.ContributionId = rc;
                 });
-                if (updated is not null) CurrentRelease = updated;
+                if (updated is not null) CurrentRelease = release = updated;
             }
 
             if (!result.Success)
@@ -850,10 +888,8 @@ public sealed class SessionState
             }
         }
 
-        ContributionBusy = false;
         ContributionUploaded = allOk;
         if (allOk) ContributionError = null;
-        Notify();
     }
 
     /// <summary>Whether this disc has any submission state worth resetting (submitted flag or stored ids).</summary>

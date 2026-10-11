@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
+using Riparr.Core.Models;
 using Riparr.Core.Promotion;
 using Riparr.Core.Releases;
 using Riparr.Infrastructure.Io;
@@ -40,6 +41,7 @@ public sealed record DiscRemovalResult(
 /// </summary>
 public sealed class PromotionService(
     IReleaseStore releases,
+    IRipJobStore jobs,
     IOptionsMonitor<RiparrOptions> options,
     ILogger<PromotionService> logger)
 {
@@ -169,6 +171,11 @@ public sealed class PromotionService(
     /// </summary>
     public async Task<DiscRemovalResult> RemoveDiscAsync(Guid releaseId, string contentHash, CancellationToken ct = default)
     {
+        // Same guards as DeleteReleaseAsync: never delete files a live promote is moving or a live rip is
+        // still writing (the rip's write-back would then find no disc and its files would be orphaned).
+        if (BusyReason(releaseId) is { } busy)
+            return new DiscRemovalResult(false, 0, false, [busy]);
+
         var release = await releases.GetAsync(releaseId, ct);
         if (release is null)
             return new DiscRemovalResult(false, 0, false, ["Release not found."]);
@@ -217,8 +224,11 @@ public sealed class PromotionService(
         // the move loop would make File.Move throw "used by another process" or leave the promote half-done
         // with files split across staging and the library. The promote's single-flight guard only blocks a
         // second promote; block delete against a live promote here too.
-        if (_inFlight.ContainsKey(releaseId))
-            return new DiscRemovalResult(false, 0, false, ["A promotion for this release is in progress — try again once it finishes."]);
+        //
+        // Likewise a rip still writing into staging: deleting the release now would leave its finished files
+        // orphaned under _identify with no release pointing at them.
+        if (BusyReason(releaseId) is { } busy)
+            return new DiscRemovalResult(false, 0, false, [busy]);
 
         var release = await releases.GetAsync(releaseId, ct);
         if (release is null)
@@ -232,6 +242,16 @@ public sealed class PromotionService(
             "Deleted release {ReleaseId}: removed {Deleted} staged file(s), {Errors} error(s)",
             releaseId, deleted, errors.Count);
         return new DiscRemovalResult(errors.Count == 0, deleted, true, errors);
+    }
+
+    // Why files of this release can't be deleted right now (a promote or rip is touching them), or null.
+    private string? BusyReason(Guid releaseId)
+    {
+        if (_inFlight.ContainsKey(releaseId))
+            return "A promotion for this release is in progress — try again once it finishes.";
+        if (jobs.GetAll().Any(j => j.ReleaseId == releaseId && j.Status is RipJobStatus.Queued or RipJobStatus.Running))
+            return "A disc of this release is still ripping — cancel the rip or wait for it to finish.";
+        return null;
     }
 
     // Delete a disc's ripped files (each included/ripped title's OutputPath), then tidy the directories
