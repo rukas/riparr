@@ -32,9 +32,9 @@
         @if (_reidentifiedCount > 0)
         {
             @* The one piece of state a user can't otherwise see without scrolling the rips list. *@
-            <a class="reid-pill" href=""
+            <a class="reid-pill" href="#ready-to-promote"
                title="@_reidentifiedCount release@(_reidentifiedCount == 1 ? " was" : "s were") found in TheDiscDB by the background re-check — ready to promote">
-                @_reidentifiedCount<span class="reid-label"> ready to promote</span>
+                <span>@_reidentifiedCount</span><span class="reid-label">ready to promote</span>
             </a>
         }
 
@@ -133,6 +133,7 @@
     [Inject] private IReleaseStore ReleaseStore { get; set; } = default!;
     [Inject] private DiscDbRecheckService Recheck { get; set; } = default!;
     [Inject] private NavigationManager Nav { get; set; } = default!;
+    [Inject] private Riparr.Infrastructure.Promotion.PromotionService Promoter { get; set; } = default!;
 
     private string? _logoPath;
     private int _reidentifiedCount;
@@ -156,6 +157,8 @@
         }
 
         Recheck.Changed += OnRecheckChanged;
+        // Promoting from the Rips list clears the pill without any navigation to piggyback on.
+        Promoter.Changed += OnPromotionChanged;
         // Also refresh on navigation so the badge clears once the user promotes and moves on
         // (promotion itself raises no event; the layout otherwise renders once per circuit).
         Nav.LocationChanged += OnLocationChanged;
@@ -207,6 +210,12 @@
         if (_healthOpen) await RefreshHealthAsync();
     }
 
+    // Changed also fires per progress tick — recount only once the promote has finished.
+    private void OnPromotionChanged(Guid releaseId)
+    {
+        if (!Promoter.IsPromoting(releaseId)) OnRecheckChanged();
+    }
+
     private void OnRecheckChanged() => InvokeAsync(async () =>
     {
         await RefreshReidentifiedCountAsync();
@@ -244,6 +253,7 @@
     public void Dispose()
     {
         Recheck.Changed -= OnRecheckChanged;
+        Promoter.Changed -= OnPromotionChanged;
         Nav.LocationChanged -= OnLocationChanged;
         Ui.Changed -= OnUiChanged;
     }
