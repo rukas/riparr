@@ -64,7 +64,25 @@
     // the carried release so the next scan resolves a fresh, independent release (rippable in parallel).
     private bool _ripTargetContinue = true;
 
-    protected override void OnInitialized() => Session.Changed += OnSessionChanged;
+    // The job store raises no events, so the continuing-set prompt polls while it's showing — otherwise its
+    // "still ripping" wording (and the ripped-disc count) would stay frozen after the rip finishes.
+    private System.Threading.Timer? _timer;
+    private bool _disposed;
+
+    protected override void OnInitialized()
+    {
+        Session.Changed += OnSessionChanged;
+        _timer = new System.Threading.Timer(_ => InvokeAsync(Tick), null, 2000, 2000);
+    }
+
+    // A tick can land after disposal (the timer fires off-Dispatcher); Dispose sets the flag on the
+    // Dispatcher too, so checking it here can't race the teardown.
+    private async Task Tick()
+    {
+        if (_disposed || !Session.ContinuingSet) return;
+        await Session.RefreshCarriedReleaseAsync();
+        if (!_disposed) StateHasChanged();
+    }
 
     private void OnSessionChanged() => InvokeAsync(StateHasChanged);
 
@@ -76,5 +94,10 @@
         Session.StartDifferentRelease();
     }
 
-    public void Dispose() => Session.Changed -= OnSessionChanged;
+    public void Dispose()
+    {
+        _disposed = true;
+        Session.Changed -= OnSessionChanged;
+        _timer?.Dispose();
+    }
 }
