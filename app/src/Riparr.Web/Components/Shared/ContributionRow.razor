@@ -451,7 +451,7 @@
                             }
                             else
                             {
-                                var gap = EvidenceGap(release);
+                                var gap = _aiGap;
                                 var sheetsOn = Opts.CurrentValue.Features.ContactSheets;
                                 var offerSheets = sheetsOn && gap.NoSheet > 0 && !Sheets.IsRunning(release.Id);
                                 @if (sheetsOn && Sheets.IsRunning(release.Id))
@@ -461,7 +461,15 @@
                                         sheet the AI only sees a title's length and labels.
                                     </div>
                                 }
-                                else if (offerSheets)
+                                @if (gap.Gone > 0)
+                                {
+                                    <div class="text-warning mb-2">
+                                        @(gap.Gone >= preview.Titles.Count ? $"None of the {preview.Titles.Count} ripped files are" : $"{gap.Gone} of the {preview.Titles.Count} ripped files {(gap.Gone == 1 ? "is" : "are")}")
+                                        on disk any more (moved or deleted), so no contact sheets can be made for
+                                        @(gap.Gone == 1 ? "it" : "them") — the AI only gets lengths and labels. Re-rip the disc for better suggestions.
+                                    </div>
+                                }
+                                @if (offerSheets)
                                 {
                                     <div class="text-warning mb-2">
                                         @(gap.NoSheet >= preview.Titles.Count
@@ -1027,17 +1035,21 @@
     {
         _aiMessage = null;
         _aiPreview = await Ai.BuildEvidenceAsync(release.Id);
+        _aiGap = EvidenceGap(release);
         if (_aiPreview is null) _aiMessage = "Save the release first.";
     }
 
     private bool _sheetsThenSend;
+    private (int NoSheet, int Gone, int Ripping) _aiGap;
 
-    // Ripped titles the AI would see without a contact sheet, and titles whose rip hasn't finished (left out).
-    private static (int NoSheet, int Ripping) EvidenceGap(Release release)
+    // For the preview: ripped titles without a contact sheet that can still get one, ripped titles whose file
+    // is gone (no sheet possible), and titles still ripping (left out). Checked once, when the preview opens.
+    private static (int NoSheet, int Gone, int Ripping) EvidenceGap(Release release)
     {
         var titles = release.Discs.SelectMany(d => d.Titles).ToList();
-        return (titles.Count(t => t.RipStatus == RipJobStatus.Completed && !t.HasContactSheet && t.OutputPath is { Length: > 0 }),
-                titles.Count(t => t.RipStatus is RipJobStatus.Running or RipJobStatus.Queued));
+        var unsheeted = titles.Where(t => t.RipStatus == RipJobStatus.Completed && !t.HasContactSheet).ToList();
+        var gone = unsheeted.Count(t => t.OutputPath is not { Length: > 0 } p || !File.Exists(p));
+        return (unsheeted.Count - gone, gone, titles.Count(t => t.RipStatus is RipJobStatus.Running or RipJobStatus.Queued));
     }
 
     private async Task MakeSheetsThenSuggestAsync(Release release)
