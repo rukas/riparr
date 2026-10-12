@@ -120,13 +120,14 @@ public sealed partial class AiIdentifyService(
     /// <summary>Progress text while a run is going, else null.</summary>
     public string? StatusFor(Guid releaseId) => _status.GetValueOrDefault(releaseId);
 
-    public async Task<ReleaseEvidence?> BuildEvidenceAsync(Guid releaseId, CancellationToken ct = default)
+    /// <param name="discNumber">Only that disc's titles (the others are still named for context); null for all.</param>
+    public async Task<ReleaseEvidence?> BuildEvidenceAsync(Guid releaseId, int? discNumber = null, CancellationToken ct = default)
     {
         var release = await releases.GetAsync(releaseId, ct);
-        return release is null ? null : await BuildEvidenceAsync(release, ct);
+        return release is null ? null : await BuildEvidenceAsync(release, discNumber, ct);
     }
 
-    public async Task<ReleaseEvidence> BuildEvidenceAsync(Release release, CancellationToken ct = default)
+    public async Task<ReleaseEvidence> BuildEvidenceAsync(Release release, int? discNumber = null, CancellationToken ct = default)
     {
         var preferred = TrackSelector.ParseLanguages(options.CurrentValue.Tracks.PreferredAudioLanguages);
         var titles = new List<TitleEvidence>();
@@ -136,6 +137,7 @@ public sealed partial class AiIdentifyService(
         foreach (var disc in release.Discs.OrderBy(d => d.DiscNumber))
         {
             discNames.Add($"Disc {disc.DiscNumber}: {disc.DiscName} ({disc.Format})");
+            if (discNumber is int only && disc.DiscNumber != only) continue;
             var local = disc.DiscInfo.Titles.ToDictionary(t => t.Index);
             var features = options.CurrentValue.Features;
             var roles = features.PlaylistGraph
@@ -243,17 +245,21 @@ public sealed partial class AiIdentifyService(
         return candidates;
     }
 
-    /// <summary>Run the identifier for a release and record its proposals. Doesn't touch the names.</summary>
-    public async Task<IdentificationResult> SuggestAsync(Guid releaseId, CancellationToken ct = default)
+    /// <summary>Run the identifier for a release — or one of its discs — and record its proposals (other
+    /// discs' proposals are left as they are). Doesn't touch the names.</summary>
+    public async Task<IdentificationResult> SuggestAsync(Guid releaseId, int? discNumber = null, CancellationToken ct = default)
     {
         if (!_status.TryAdd(releaseId, "Gathering evidence…"))
             return IdentificationResult.Fail("Suggestions are already running for this release.");
         Changed?.Invoke(releaseId);
         try
         {
-            var evidence = await BuildEvidenceAsync(releaseId, ct);
+            var evidence = await BuildEvidenceAsync(releaseId, discNumber, ct);
             if (evidence is null) return IdentificationResult.Fail("Release not found.");
 
+            logger.LogInformation("AI identify for {Release}{Disc}: starting ({Titles} titles, {Sheets} contact sheets)",
+                evidence.ReleaseTitle, discNumber is int n ? $" disc {n}" : "", evidence.Titles.Count,
+                evidence.Titles.Count(t => t.ContactSheet is not null));
             var progress = new Progress<string>(text =>
             {
                 _status[releaseId] = text;
@@ -290,14 +296,17 @@ public sealed partial class AiIdentifyService(
         }
     }
 
-    /// <summary>After an identify rip: when the user opted in (AI enabled + an auto-apply confidence),
-    /// suggest names and fill blank ones at or above that confidence.</summary>
-    public async Task AutoSuggestAsync(Guid releaseId, CancellationToken ct = default)
+    /// <summary>After an identify rip of one disc: when the user opted in (AI enabled + automatic
+    /// suggestions), suggest names for that disc's titles and fill blank ones at or above the confidence.
+    /// Per disc, so a set's first disc is named while the next one rips.</summary>
+    public async Task AutoSuggestAsync(Guid releaseId, int? discNumber = null, CancellationToken ct = default)
     {
         var ai = options.CurrentValue.Ai;
         if (!ai.Enabled || !ai.AutoSuggest) return;
         var threshold = Math.Clamp(ai.AutoApplyConfidence, 0, 1);
-        var result = await SuggestAsync(releaseId, ct);
+        // Another disc of the set finished first and is still being named: queue behind it, don't skip.
+        while (_status.ContainsKey(releaseId)) await Task.Delay(1000, ct);
+        var result = await SuggestAsync(releaseId, discNumber, ct);
         if (result.Ok)
             await releases.UpdateAsync(releaseId, r => ProposalApplier.Apply(r, threshold), ct);
     }
