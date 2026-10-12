@@ -29,6 +29,53 @@ public static class SelectionStringBuilder
         return string.Join(",", parts);
     }
 
+    /// <summary>
+    /// One rule for a one-pass rip of several titles, or null (with <paramref name="merged"/> false) when no
+    /// single rule keeps the same tracks on every title. Each title's own rule lists only the languages it
+    /// has, so the strings differ even under the same settings (a gallery has no subtitle clause); the union
+    /// of their languages is equivalent exactly when, for every title, the union narrowed to the languages
+    /// that title has equals what its own rule kept.
+    /// </summary>
+    public static string? Merge(IEnumerable<(string? Rule, IReadOnlyList<LocalTrack> Tracks)> titles, out bool merged)
+    {
+        var list = titles.ToList();
+        merged = true;
+        if (list.All(t => t.Rule is null)) return null; // every title on MakeMKV's defaults
+
+        var parsed = list.Select(t => (t.Tracks, Rule: Parse(t.Rule))).ToList();
+        if (parsed.Any(t => t.Rule is null && t.Tracks.Count > 0)) { merged = false; return null; }
+
+        var audio = parsed.Where(t => t.Rule is not null).SelectMany(t => t.Rule!.Value.Audio).ToHashSet();
+        var subs = parsed.Where(t => t.Rule is not null).SelectMany(t => t.Rule!.Value.Subtitles).ToHashSet();
+        foreach (var (tracks, rule) in parsed.Where(t => t.Rule is not null))
+        {
+            var presentAudio = TrackSelector.DistinctLanguages(tracks, TrackType.Audio).ToHashSet();
+            var presentSubs = TrackSelector.DistinctLanguages(tracks, TrackType.Subtitles).ToHashSet();
+            if (!audio.Intersect(presentAudio).ToHashSet().SetEquals(rule!.Value.Audio)
+                || !subs.Intersect(presentSubs).ToHashSet().SetEquals(rule.Value.Subtitles))
+            {
+                merged = false;
+                return null;
+            }
+        }
+        return Build([new LocalTrack()], audio.Order().ToList(), subs.Order().ToList());
+    }
+
+    // Languages a Build() rule keeps per type ("nolang" back to the untagged sentinel); null for no rule.
+    private static (HashSet<string> Audio, HashSet<string> Subtitles)? Parse(string? rule)
+    {
+        if (string.IsNullOrEmpty(rule)) return null;
+        HashSet<string> Languages(string type)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(rule, $@"\+sel:\({type}&\(([^)]*)\)\)");
+            return m.Success
+                ? m.Groups[1].Value.Split('|', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(l => l == "nolang" ? TrackSelector.UnknownLanguage : l).ToHashSet()
+                : [];
+        }
+        return (Languages("audio"), Languages("subtitle"));
+    }
+
     /// <summary>Human-readable "what's kept" line for job/rips views, e.g.
     /// <c>Audio: eng, jpn — Subtitles: eng</c>.</summary>
     public static string Summarize(
