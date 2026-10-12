@@ -304,8 +304,8 @@ public sealed class SessionState
         Notify();
     }
 
-    // Seed the per-title Review UI state. Track A defaults to the DiscDB-mapped titles; Track B
-    // default-selects the largest title (probable main feature) so the rip button isn't disabled at 0.
+    // Seed the per-title Review UI state. Track A defaults to the DiscDB-mapped titles; Track B keeps
+    // every title except those the playlist graph found redundant (play-alls, duplicates, region variants).
     private void SeedReviewState(ScanResult result)
     {
         Keep.Clear();
@@ -328,9 +328,9 @@ public sealed class SessionState
 
         foreach (var t in result.Titles)
         {
-            // Track A keeps the DiscDB-mapped titles; Track B now defaults to keeping every title (the
-            // user pares down with "Keep largest only" / "Keep un-ripped only" as needed).
-            Keep[t.LocalIndex] = result.Identified ? t.SuggestedKeep : true;
+            // Track A keeps the DiscDB-mapped titles; Track B keeps every title whose content isn't already
+            // in another title (the identify rip only needs each piece once — the user can still tick more).
+            Keep[t.LocalIndex] = result.Identified ? t.SuggestedKeep : t.Role is not { Redundant: true };
             // Track A seeds the destination from the naming template; Track B seeds an editable name from
             // the local title so the user can rename before ripping.
             NameOverride[t.LocalIndex] = SeedName(result, t);

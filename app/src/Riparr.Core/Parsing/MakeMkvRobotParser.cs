@@ -38,7 +38,9 @@ public static partial class MakeMkvRobotParser
                     case 8: if (int.TryParse(value, out var ch)) title.Chapters = ch; break;
                     case 16: title.SourceFile = value; break;                              // e.g. 00001.mpls
                     case 30: title.SourceDescription = value; break;
-                    case 33: title.SegmentMap = value; break;
+                    case 24: title.OriginalTitleId = value; break;                          // DVD title number
+                    case 26: title.SegmentMap = value; break;                              // ap_iaSegmentsMap (33 is OrderWeight)
+                    case 49: title.Comment = value; break;                                 // BD authoring label
                 }
             }
             else if (line.StartsWith("SINFO:", StringComparison.Ordinal))
@@ -62,12 +64,13 @@ public static partial class MakeMkvRobotParser
             else if (line.StartsWith("MSG:", StringComparison.Ordinal))
             {
                 // MSG:Code,Flags,Count,"Message",... — treat codes 2000-4999 as potential issues
-                // (2xxx hardware/OS, 3xxx content/AACS, 4xxx app).
+                // (2xxx hardware/OS, 3xxx content/AACS, 4xxx app), minus the 3xxx codes MakeMKV uses for
+                // routine scan progress, which every real disc emits by the dozen.
                 var m = MsgLine().Match(line);
                 if (!m.Success) continue;
                 var code = int.Parse(m.Groups[1].Value);
                 var text = m.Groups[2].Value;
-                if (code >= 2000 && code < 5000 && seenErrors.Add(text))
+                if (code >= 2000 && code < 5000 && !InformationalCodes.Contains(code) && seenErrors.Add(text))
                 {
                     discInfo.Errors.Add($"{code} - {text}");
                 }
@@ -76,6 +79,21 @@ public static partial class MakeMkvRobotParser
 
         return discInfo;
     }
+
+    // MSG codes in the 2000-4999 range that are routine information, not problems. Listed by code (not
+    // the whole 3xxx block) so an unrecognised 3xxx message still surfaces. Seen on real scans:
+    private static readonly HashSet<int> InformationalCodes =
+    [
+        3007, // Using direct disc access mode
+        3025, // Title #N has length of N seconds which is less than minimum title length … skipped
+        3028, // Title #N was added (N cell(s), h:mm:ss)
+        3029, // Audio stream #N is identical to stream #N and was skipped
+        3030, // Subtitle stream #N is identical to stream #N and was skipped
+        3034, // Audio stream #N in title #N looks empty and was skipped
+        3307, // File NNNNN.mpls was added as title #N
+        3309, // Title NNNNN.mpls is equal to title NNNNN.mpls and was skipped
+        3344, // Using Java runtime from <path>
+    ];
 
     /// <summary>Return title <paramref name="index"/>, growing the list (with correctly-indexed
     /// placeholders) if the disc reported titles out of order or with gaps.</summary>

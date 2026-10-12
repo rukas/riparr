@@ -52,15 +52,27 @@ public static class TitleMatcher
                 return tSrc == dbSrc || tSrcLeaf == dbSrcLeaf;
             });
             if (hit is not null) return new TitleMatch(hit, MatchTier.SourceFile);
+
+            // DVD: TheDiscDB's sourceFile is the DVD title number ("02"), which MakeMKV reports as the
+            // original title id (TINFO 24) — DVD titles have no playlist file of their own.
+            if (int.TryParse(dbSrc, out var dbTitleNo))
+            {
+                hit = available.FirstOrDefault(t =>
+                    string.IsNullOrEmpty(t.SourceFile)
+                    && int.TryParse(t.OriginalTitleId, out var no) && no == dbTitleNo);
+                if (hit is not null) return new TitleMatch(hit, MatchTier.SourceFile);
+            }
         }
 
-        // Tier 2: SegmentMap (exact). Robust against re-presses that renumber playlists.
+        // Tier 2: SegmentMap (exact). Robust against re-presses that renumber playlists. Only when the map
+        // picks out exactly one title: DVD maps are cell numbers within each title ("1" on nearly every
+        // extra), and Blu-ray duplicates share a map, so an ambiguous map must fall through to duration.
         if (!string.IsNullOrEmpty(dbTitle.SegmentMap))
         {
             var dbSeg = dbTitle.SegmentMap.Trim();
-            var hit = available.FirstOrDefault(t =>
-                !string.IsNullOrEmpty(t.SegmentMap) && t.SegmentMap.Trim() == dbSeg);
-            if (hit is not null) return new TitleMatch(hit, MatchTier.SegmentMap);
+            var hits = available.Where(t =>
+                !string.IsNullOrEmpty(t.SegmentMap) && t.SegmentMap.Trim() == dbSeg).Take(2).ToList();
+            if (hits.Count == 1) return new TitleMatch(hits[0], MatchTier.SegmentMap);
         }
 
         // Tier 3: Duration within tolerance. Pick the closest match.

@@ -1,4 +1,5 @@
 using Riparr.Core.Configuration;
+using Riparr.Core.Evidence;
 using Riparr.Core.Matching;
 using Riparr.Core.Models;
 using Riparr.Core.Tracks;
@@ -18,6 +19,8 @@ internal static class ScanResultComposer
     /// <param name="structure">The on-disc structure, when it was read — the format fallback for an
     /// unmatched disc. Null for the re-check (the disc is long gone).</param>
     /// <param name="upc">A user-typed UPC, used when the resolved release carries none.</param>
+    /// <param name="preferredLanguages">Preferred audio languages (comma/space separated); picks which
+    /// region variant of a title the playlist graph keeps.</param>
     public static ScanResult Compose(
         DiscInfo discInfo,
         ReleaseResult? release,
@@ -25,13 +28,15 @@ internal static class ScanResultComposer
         int discIndex,
         NamingOptions naming,
         DiscStructure? structure = null,
-        string? upc = null)
+        string? upc = null,
+        string? preferredLanguages = null)
     {
         // No cross-disc main-feature dedup here: this is one disc, so HighestOnly would wrongly drop
         // *this* disc's main feature when a higher-res copy exists on another disc of the release. That
         // dedup belongs to the multi-disc queue, which sees the whole release at once.
         var mapping = TitleMapper.GetDiscTitleMapping(discInfo, release, discIndex, namingOptions: naming);
         var mappedByIndex = mapping.Titles.ToDictionary(t => t.Index);
+        var roles = PlaylistGraph.Classify(discInfo.Titles, TrackSelector.ParseLanguages(preferredLanguages));
 
         // Track fork: a real TheDiscDB release means we know the disc list + per-title names (Track A).
         var identified = release?.Source == ReleaseSource.DiscDb;
@@ -60,7 +65,10 @@ internal static class ScanResultComposer
                 Season: m?.DiscDbTitle?.Season ?? m?.DiscDbTitle?.Item?.Season,
                 Episode: m?.DiscDbTitle?.Episode ?? m?.DiscDbTitle?.Item?.Episode,
                 Tracks: BuildScanTracks(lt, m?.DiscDbTitle),
-                MovieFolder: m?.MovieFolder);
+                MovieFolder: m?.MovieFolder,
+                Role: roles.GetValueOrDefault(lt.Index),
+                // Blu-ray only: a DVD's comment is just its VTS/PGC id ("B1"), not a useful label.
+                Comment: string.IsNullOrEmpty(lt.Comment) || string.IsNullOrEmpty(lt.SourceFile) ? null : lt.Comment);
         }).ToList();
 
         // A box set headline shows the set's name/year (the per-movie identities ride in the title
