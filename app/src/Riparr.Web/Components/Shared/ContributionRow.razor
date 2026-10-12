@@ -421,77 +421,9 @@
                     {
                         <span class="text-muted small"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Making contact sheets, then suggesting names…</span>
                     }
-                    else if (_aiPreview is { } preview)
+                    else if (_aiPreview is { } preview && _aiPreviewDisc is null)
                     {
-                        var settings = Ai.Settings;
-                        var (images, bytes) = preview.Payload;
-                        <div class="border rounded p-2 small">
-                            @if (settings.Problem is { } problem)
-                            {
-                                <div class="text-warning mb-2">@problem</div>
-                                <button class="btn btn-sm btn-outline-secondary" @onclick='() => Ui.OpenSettings("ai")'>Open AI settings</button>
-                                <button class="btn btn-sm btn-link" @onclick="() => _aiPreview = null">Close</button>
-                            }
-                            else
-                            {
-                                var gap = _aiGap;
-                                var sheetsOn = Opts.CurrentValue.Features.ContactSheets;
-                                var offerSheets = sheetsOn && gap.NoSheet > 0 && !Sheets.IsRunning(release.Id);
-                                @if (sheetsOn && Sheets.IsRunning(release.Id))
-                                {
-                                    <div class="text-warning mb-2">
-                                        Contact sheets are still being made. Wait for them for better suggestions: without a
-                                        sheet the AI only sees a title's length and labels.
-                                    </div>
-                                }
-                                @if (gap.Gone > 0)
-                                {
-                                    <div class="text-warning mb-2">
-                                        @(gap.Gone >= preview.Titles.Count ? $"None of the {preview.Titles.Count} ripped files are" : $"{gap.Gone} of the {preview.Titles.Count} ripped files {(gap.Gone == 1 ? "is" : "are")}")
-                                        on disk any more (moved or deleted), so no contact sheets can be made for
-                                        @(gap.Gone == 1 ? "it" : "them") — the AI only gets lengths and labels. Re-rip the disc for better suggestions.
-                                    </div>
-                                }
-                                @if (offerSheets)
-                                {
-                                    <div class="text-warning mb-2">
-                                        @(gap.NoSheet >= preview.Titles.Count
-                                            ? $"None of the {preview.Titles.Count} ripped titles has a contact sheet yet"
-                                            : $"{gap.NoSheet} of the {preview.Titles.Count} ripped titles {(gap.NoSheet == 1 ? "has" : "have")} no contact sheet yet"),
-                                        so the AI would only see @(gap.NoSheet == 1 ? "its" : "their") length and labels and the names would be guesses.
-                                        Making them takes a few seconds per title, on this machine.
-                                    </div>
-                                }
-                                @if (gap.Ripping > 0)
-                                {
-                                    <div class="text-muted mb-2">
-                                        @gap.Ripping title@(gap.Ripping == 1 ? " is" : "s are") still ripping and won't be included —
-                                        suggest again once the rip finishes.
-                                    </div>
-                                }
-                                <div class="mb-2">
-                                    Will send
-                                    @if (images > 0)
-                                    {
-                                        <strong>@images contact sheet@(images == 1 ? "" : "s")</strong> <span>(~@(bytes / 1024) KB) and</span>
-                                    }
-                                    the metadata of @preview.Titles.Count title@(preview.Titles.Count == 1 ? "" : "s") (lengths, the disc's own
-                                    labels and menus@(preview.TmdbCandidates.Count > 0 ? ", TMDB matches" : "")) to
-                                    <strong>@settings.Provider.Name</strong> (<code>@settings.Model</code>), in about @(images + 1)
-                                    request@(images == 0 ? "" : "s"). No video, audio or files leave this machine.
-                                </div>
-                                @if (offerSheets)
-                                {
-                                    <button class="btn btn-sm btn-primary" @onclick="() => MakeSheetsThenSuggestAsync(release)">Make contact sheets, then send</button>
-                                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => SuggestNamesAsync(release)">Send without them</button>
-                                }
-                                else
-                                {
-                                    <button class="btn btn-sm btn-primary" @onclick="() => SuggestNamesAsync(release)">Send</button>
-                                }
-                                <button class="btn btn-sm btn-link" @onclick="() => _aiPreview = null">Cancel</button>
-                            }
-                        </div>
+                        @AiPreviewBox(release, preview)
                     }
                     else
                     {
@@ -553,6 +485,14 @@
                                 Make contact sheets
                             </button>
                         }
+                        @if (Ai.Enabled && release.Discs.Count > 1 && Ai.StatusFor(release.Id) is null
+                             && disc.Titles.Any(t => t.RipStatus == RipJobStatus.Completed))
+                        {
+                            <button class="btn btn-sm btn-outline-primary text-nowrap" @onclick="() => PreviewSuggestAsync(release, disc.DiscNumber)"
+                                    title="Suggest names for this disc's titles only (other discs' suggestions are kept)">
+                                Suggest names
+                            </button>
+                        }
                         <button class="btn btn-sm btn-outline-danger text-nowrap"
                                 @onclick="() => RemoveDiscAsync(release, disc)"
                                 title="Delete this disc from the contribution and remove its ripped files from disk">
@@ -560,6 +500,10 @@
                         </button>
                     </div>
                 </div>
+                @if (_aiPreview is { } discPreview && _aiPreviewDisc == disc.DiscNumber && Ai.StatusFor(release.Id) is null)
+                {
+                    <div style="max-width: 48rem;">@AiPreviewBox(release, discPreview)</div>
+                }
 
                 @* Whole-disc shortcut: a disc usually holds one movie (e.g. the DVD of a single film), so
                    set them all at once, then override any exceptions per title below. *@
@@ -643,7 +587,7 @@
                                 <td class="text-nowrap">@title.DisplaySize</td>
                                 <td>
                                     <input class="form-control form-control-sm" @bind="title.DiscDbName"
-                                           placeholder="@NamePlaceholder(release, title)" title="@NameHint(title)"
+                                           title="@NameHint(title)"
                                            disabled="@(!title.Included)" />
                                     @if (title.Proposal is { } proposal)
                                     {
@@ -722,7 +666,9 @@
                                            title="@(title.Included ? "In the contribution — uncheck to exclude this title" : "Excluded — check to include it in the contribution")" />
                                 </td>
                                 <td class="text-center">
-                                    <input class="form-check-input" type="checkbox" @bind="title.PromoteToLibrary"
+                                    @* An excluded title never reaches the library, so it shows unticked whatever its flag says. *@
+                                    <input class="form-check-input" type="checkbox" checked="@(title.Included && title.PromoteToLibrary)"
+                                           @onchange="e => title.PromoteToLibrary = e.Value is true"
                                            disabled="@(!title.Included)"
                                            title="@(title.Included ? "Copy this title into the media library on promote" : "Excluded titles aren't promoted")" />
                                 </td>
@@ -956,6 +902,9 @@
                 freshTitle.Episode = editedTitle.Episode;
                 freshTitle.Included = editedTitle.Included;
                 freshTitle.PromoteToLibrary = editedTitle.PromoteToLibrary;
+                // The same suggestion run (not a newer one that landed since): keep whether it was used.
+                if (editedTitle.Proposal is { } ep && freshTitle.Proposal is { } fp && fp.CreatedAt == ep.CreatedAt)
+                    fp.Applied = ep.Applied;
                 // Box set: which movie (in fresh.Movies) this title belongs to.
                 freshTitle.MovieId = editedTitle.MovieId;
             }
@@ -1026,15 +975,93 @@
 
     // ---- AI suggestions ----
 
+    // The "what will be sent" confirmation for a suggestion run: release-wide (under Suggest names) or one
+    // disc's (under that disc's header), so it opens next to the button that asked for it.
+    private RenderFragment AiPreviewBox(Release release, ReleaseEvidence preview) => __builder =>
+    {
+        var settings = Ai.Settings;
+        var (images, bytes) = preview.Payload;
+                        <div class="border rounded p-2 small">
+                            @if (settings.Problem is { } problem)
+                            {
+                                <div class="text-warning mb-2">@problem</div>
+                                <button class="btn btn-sm btn-outline-secondary" @onclick='() => Ui.OpenSettings("ai")'>Open AI settings</button>
+                                <button class="btn btn-sm btn-link" @onclick="() => { _aiPreview = null; _aiPreviewDisc = null; }">Close</button>
+                            }
+                            else
+                            {
+                                var gap = _aiGap;
+                                var sheetsOn = Opts.CurrentValue.Features.ContactSheets;
+                                var offerSheets = sheetsOn && gap.NoSheet > 0 && !Sheets.IsRunning(release.Id);
+                                @if (sheetsOn && Sheets.IsRunning(release.Id))
+                                {
+                                    <div class="text-warning mb-2">
+                                        Contact sheets are still being made. Wait for them for better suggestions: without a
+                                        sheet the AI only sees a title's length and labels.
+                                    </div>
+                                }
+                                @if (gap.Gone > 0)
+                                {
+                                    <div class="text-warning mb-2">
+                                        @(gap.Gone >= preview.Titles.Count ? $"None of the {preview.Titles.Count} ripped files are" : $"{gap.Gone} of the {preview.Titles.Count} ripped files {(gap.Gone == 1 ? "is" : "are")}")
+                                        on disk any more (moved or deleted), so no contact sheets can be made for
+                                        @(gap.Gone == 1 ? "it" : "them") — the AI only gets lengths and labels. Re-rip the disc for better suggestions.
+                                    </div>
+                                }
+                                @if (offerSheets)
+                                {
+                                    <div class="text-warning mb-2">
+                                        @(gap.NoSheet >= preview.Titles.Count
+                                            ? $"None of the {preview.Titles.Count} ripped titles has a contact sheet yet"
+                                            : $"{gap.NoSheet} of the {preview.Titles.Count} ripped titles {(gap.NoSheet == 1 ? "has" : "have")} no contact sheet yet"),
+                                        so the AI would only see @(gap.NoSheet == 1 ? "its" : "their") length and labels and the names would be guesses.
+                                        Making them takes a few seconds per title, on this machine.
+                                    </div>
+                                }
+                                @if (gap.Ripping > 0)
+                                {
+                                    <div class="text-muted mb-2">
+                                        @gap.Ripping title@(gap.Ripping == 1 ? " is" : "s are") still ripping and won't be included —
+                                        suggest again once the rip finishes.
+                                    </div>
+                                }
+                                <div class="mb-2">
+                                    Will send
+                                    @if (images > 0)
+                                    {
+                                        <strong>@images contact sheet@(images == 1 ? "" : "s")</strong> <span>(~@(bytes / 1024) KB) and</span>
+                                    }
+                                    the metadata of @preview.Titles.Count title@(preview.Titles.Count == 1 ? "" : "s") (lengths, the disc's own
+                                    labels and menus@(preview.TmdbCandidates.Count > 0 ? ", TMDB matches" : "")) to
+                                    <strong>@settings.Provider.Name</strong> (<code>@settings.Model</code>), in about @(images + 1)
+                                    request@(images == 0 ? "" : "s")@(_aiPreviewDisc is int pd ? $", for disc {pd} only" : ""). No video, audio or files leave this machine.
+                                </div>
+                                @if (offerSheets)
+                                {
+                                    <button class="btn btn-sm btn-primary" @onclick="() => MakeSheetsThenSuggestAsync(release, _aiPreviewDisc)">Make contact sheets, then send</button>
+                                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => SuggestNamesAsync(release, _aiPreviewDisc)">Send without them</button>
+                                }
+                                else
+                                {
+                                    <button class="btn btn-sm btn-primary" @onclick="() => SuggestNamesAsync(release, _aiPreviewDisc)">Send</button>
+                                }
+                                <button class="btn btn-sm btn-link" @onclick="() => { _aiPreview = null; _aiPreviewDisc = null; }">Cancel</button>
+                            }
+                        </div>
+    };
+
     private ReleaseEvidence? _aiPreview;
     private string? _aiMessage;
     private bool _aiMessageIsError;
 
-    private async Task PreviewSuggestAsync(Release release)
+    private int? _aiPreviewDisc;
+
+    private async Task PreviewSuggestAsync(Release release, int? discNumber = null)
     {
+        _aiPreviewDisc = discNumber;
         _aiMessage = null;
-        _aiPreview = await Ai.BuildEvidenceAsync(release.Id);
-        _aiGap = EvidenceGap(release);
+        _aiPreview = await Ai.BuildEvidenceAsync(release.Id, discNumber);
+        _aiGap = EvidenceGap(release, discNumber);
         if (_aiPreview is null) _aiMessage = "Save the release first.";
     }
 
@@ -1048,15 +1075,16 @@
 
     // For the preview: ripped titles without a contact sheet that can still get one, ripped titles whose file
     // is gone (no sheet possible), and titles still ripping (left out). Checked once, when the preview opens.
-    private static (int NoSheet, int Gone, int Ripping) EvidenceGap(Release release)
+    private static (int NoSheet, int Gone, int Ripping) EvidenceGap(Release release, int? discNumber = null)
     {
-        var titles = release.Discs.SelectMany(d => d.Titles).ToList();
+        var titles = release.Discs.Where(d => discNumber is null || d.DiscNumber == discNumber).SelectMany(d => d.Titles).ToList();
         var unsheeted = titles.Where(t => t.RipStatus == RipJobStatus.Completed && !t.HasContactSheet).ToList();
         var gone = unsheeted.Count(t => t.OutputPath is not { Length: > 0 } p || !File.Exists(p));
-        return (unsheeted.Count - gone, gone, titles.Count(t => t.RipStatus is RipJobStatus.Running or RipJobStatus.Queued));
+        // Only included titles: ones left unticked at the scan stay "Queued" but never rip.
+        return (unsheeted.Count - gone, gone, titles.Count(t => t.Included && t.RipStatus is RipJobStatus.Running or RipJobStatus.Queued));
     }
 
-    private async Task MakeSheetsThenSuggestAsync(Release release)
+    private async Task MakeSheetsThenSuggestAsync(Release release, int? discNumber = null)
     {
         _aiPreview = null;
         _sheetsThenSend = true;
@@ -1069,13 +1097,14 @@
             _sheetsThenSend = false;
         }
         // Whatever came out, send: titles whose file is gone still go as metadata.
-        await SuggestNamesAsync(release);
+        await SuggestNamesAsync(release, discNumber);
     }
 
-    private async Task SuggestNamesAsync(Release release)
+    private async Task SuggestNamesAsync(Release release, int? discNumber = null)
     {
         _aiPreview = null;
-        var result = await Ai.SuggestAsync(release.Id);
+        _aiPreviewDisc = null;
+        var result = await Ai.SuggestAsync(release.Id, discNumber);
         _aiMessageIsError = !result.Ok;
         if (!result.Ok)
         {
@@ -1693,16 +1722,6 @@
     // Type-aware naming suggestion (placeholder) + rule (tooltip), matching how the DiscDB catalogue
     // names titles: exact movie title (+ cut in parens when a disc has several), bare episode title,
     // Title Case disc-menu names for extras.
-    private static string NamePlaceholder(Release release, ReleaseTitle title) => title.Type switch
-    {
-        "MainMovie" when !string.IsNullOrWhiteSpace(release.MediaTitle) => $"e.g. {release.MediaTitle}",
-        "MainMovie" => "Movie title",
-        "Episode" => "Episode title, e.g. Currahee",
-        "Trailer" => "e.g. Theatrical Trailer",
-        "DeletedScene" => "e.g. Deleted & Extended Scenes",
-        _ => "Menu name, e.g. Introduction by Ridley Scott",
-    };
-
     private static string NameHint(ReleaseTitle title) => title.Type switch
     {
         "MainMovie" => "The movie's exact title. If this disc has more than one cut, append the cut in parentheses — e.g. Kingdom of Heaven (Director's Cut), … (Theatrical), … (Extended Edition).",
