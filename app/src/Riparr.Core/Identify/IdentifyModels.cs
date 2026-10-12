@@ -75,7 +75,8 @@ public sealed record TitleProposal(
     int? Episode,
     bool Keep,
     double Confidence,
-    string Reason);
+    string Reason,
+    bool Contribute = true);
 
 /// <summary>Outcome of one identify run.</summary>
 public sealed record IdentificationResult(

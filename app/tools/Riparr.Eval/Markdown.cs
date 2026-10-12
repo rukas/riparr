@@ -25,8 +25,8 @@ public static class Markdown
         var proposals = r.Ai?.Proposals.ToDictionary(p => p.TitleIndex) ?? [];
         var truth = r.Truth?.ToDictionary(t => t.Index) ?? [];
         sb.AppendLine("## Titles").AppendLine();
-        sb.AppendLine("| # | length | source | label / menu | role | AI type | AI name | keep | conf | truth |");
-        sb.AppendLine("|---|---|---|---|---|---|---|---|---|---|");
+        sb.AppendLine("| # | length | source | label / menu | role | AI type | AI name | keep | contribute | conf | truth |");
+        sb.AppendLine("|---|---|---|---|---|---|---|---|---|---|---|");
         foreach (var t in r.Titles)
         {
             proposals.TryGetValue(t.Index, out var p);
@@ -34,7 +34,7 @@ public static class Markdown
             var labelOrMenu = t.AuthoringLabel ?? t.Menu ?? "";
             var sheet = t.ContactSheet is null ? "" : $" [sheet]({t.ContactSheet.Replace('\\', '/')})";
             sb.AppendLine($"| {t.Index}{sheet} | {t.Duration} | {Cell(t.SourceFile ?? (t.DvdTitle is null ? "" : $"DVD title {t.DvdTitle}"))} | {Cell(labelOrMenu)} | {t.Role ?? ""} | " +
-                          $"{p?.Type ?? ""} | {Cell(p?.Name ?? "")} | {(p is null ? "" : p.Keep ? "yes" : "no")} | {(p is null ? "" : p.Confidence.ToString("0.00"))} | " +
+                          $"{p?.Type ?? ""} | {Cell(p?.Name ?? "")} | {(p is null ? "" : p.Keep ? "yes" : "no")} | {(p is null ? "" : p.Contribute ? "yes" : "no")} | {(p is null ? "" : p.Confidence.ToString("0.00"))} | " +
                           $"{(tr is null ? "" : Cell($"{tr.Type}: {tr.Name}"))} |");
         }
         sb.AppendLine();

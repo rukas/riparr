@@ -104,7 +104,7 @@ public class AiIdentifyTests
         Assert.Equal(["MainMovie", "Trailer", "Trailer"], result.Proposals.Select(p => p.Type));
         Assert.False(result.Proposals.Single(p => p.TitleIndex == 2).Keep); // redundant → never kept
         Assert.DoesNotContain(result.Proposals, p => p.Name == "Ghost");
-        Assert.Equal("v1", result.PromptVersion);
+        Assert.Equal("v2", result.PromptVersion);
         Assert.Equal("gemini-3.8-flash", result.Model);
 
         // Stage B sees stage A's observations and the disc's own labels.
@@ -235,6 +235,41 @@ public class AiIdentifyTests
         Assert.Equal("My Own Name", titles[0].DiscDbName);
         Assert.Equal(("Main Menu", "Other", false), (titles[1].DiscDbName, titles[1].Type, titles[1].PromoteToLibrary));
         Assert.Null(titles[2].DiscDbName);
+    }
+
+    [Fact]
+    public void Titles_TheDiscDB_does_not_list_are_left_out_unnamed_and_only_once()
+    {
+        var warning = new ReleaseTitle { Index = 0, Proposal = new AiProposal { Name = "FBI Warning", Type = "Other", Keep = false, Contribute = false, Confidence = 0.95 } };
+        var trailer = new ReleaseTitle { Index = 1, Proposal = new AiProposal { Name = "Trailers", Type = "Trailer", Keep = false, Confidence = 0.9 } };
+        var release = new Release { Discs = [new ReleaseDisc { DiscNumber = 1, Titles = [warning, trailer] }] };
+
+        var (filled, leftOut) = ProposalApplier.ApplyCounts(release);
+
+        Assert.Equal((1, 1), (filled, leftOut));
+        Assert.Equal((null, false, false), (warning.DiscDbName, warning.Included, warning.PromoteToLibrary));
+        Assert.Equal(("Trailers", true, false), (trailer.DiscDbName, trailer.Included, trailer.PromoteToLibrary));
+
+        // The user puts the warning back and clears the trailer's name: applying again changes neither.
+        warning.Included = true;
+        trailer.DiscDbName = null;
+        Assert.Equal((0, 0), ProposalApplier.ApplyCounts(release));
+        Assert.True(warning.Included);
+        Assert.Null(trailer.DiscDbName);
+    }
+
+    [Fact]
+    public void Contribute_defaults_to_true_when_the_model_leaves_it_out()
+    {
+        var evidence = Evidence(Title(0, "1:50:00"), Title(1, "0:00:30"));
+        var proposals = OpenAiCompatibleIdentifier.ParseProposals("""
+            {"proposals":[
+              {"key":"d1t00","type":"MainMovie","name":"The Test Movie","season":0,"episode":0,"keep":true,"confidence":0.9,"reason":"Longest."},
+              {"key":"d1t01","type":"Other","name":"FBI Warning","season":0,"episode":0,"keep":false,"contribute":false,"confidence":0.9,"reason":"Warning card."}
+            ]}
+            """, evidence)!;
+
+        Assert.Equal([true, false], proposals.Select(p => p.Contribute));
     }
 
     [Fact]

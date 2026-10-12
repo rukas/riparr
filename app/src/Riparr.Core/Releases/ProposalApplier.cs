@@ -21,6 +21,7 @@ public static class ProposalApplier
                 Season = p.Season,
                 Episode = p.Episode,
                 Keep = p.Keep,
+                Contribute = p.Contribute,
                 Confidence = p.Confidence,
                 Reason = p.Reason,
                 Model = result.Model,
@@ -31,16 +32,33 @@ public static class ProposalApplier
     }
 
     /// <summary>Fill blank names (and their type, season, episode, library flag) from proposals at or
-    /// above <paramref name="minConfidence"/>. Returns how many titles changed.</summary>
-    public static int Apply(Release release, double minConfidence = 0)
+    /// above <paramref name="minConfidence"/>. Returns how many names were filled.</summary>
+    public static int Apply(Release release, double minConfidence = 0) => ApplyCounts(release, minConfidence).Filled;
+
+    /// <summary>
+    /// <see cref="Apply"/>, also counting the titles left out: a blank-named title the model says TheDiscDB
+    /// doesn't want (menu, logo, warning) is unticked from the contribution and the library instead of named.
+    /// Each proposal is applied once, so a later "use suggestions" doesn't redo what the user undid.
+    /// </summary>
+    public static (int Filled, int LeftOut) ApplyCounts(Release release, double minConfidence = 0)
     {
-        var changed = 0;
+        var (filled, leftOut) = (0, 0);
         foreach (var title in release.Discs.SelectMany(d => d.Titles))
         {
-            if (title.Proposal is not { } p || p.Confidence < minConfidence || !string.IsNullOrWhiteSpace(title.DiscDbName))
+            if (title.Proposal is not { Applied: false } p || p.Confidence < minConfidence || !string.IsNullOrWhiteSpace(title.DiscDbName))
                 continue;
-            if (string.IsNullOrWhiteSpace(p.Name)) continue;
+            if (!p.Contribute)
+            {
+                p.Applied = true;
+                if (!title.Included && !title.PromoteToLibrary) continue;
+                title.Included = false;
+                title.PromoteToLibrary = false;
+                leftOut++;
+                continue;
+            }
+            if (!title.Included || string.IsNullOrWhiteSpace(p.Name)) continue;
 
+            p.Applied = true;
             title.DiscDbName = p.Name;
             title.Type = p.Type;
             if (p.Type == "Episode")
@@ -49,8 +67,8 @@ public static class ProposalApplier
                 title.Episode ??= p.Episode;
             }
             if (!p.Keep) title.PromoteToLibrary = false;
-            changed++;
+            filled++;
         }
-        return changed;
+        return (filled, leftOut);
     }
 }

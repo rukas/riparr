@@ -59,6 +59,8 @@ public static partial class RunCommand
 
         var rips = args.Get("rips") is { } ripsDir ? MapRips(ripsDir, disc) : [];
         if (rips.Count == 0 && disc is null) throw new ArgumentException("Give --rips and/or --robot (or --fixture).");
+        // Contact sheets from an earlier run ("titleNN.jpg"), to re-run the AI once the rips are gone.
+        var savedSheets = args.Get("sheets") is { } sheetsArg && Directory.Exists(sheetsArg) ? sheetsArg : null;
 
         // ---- Deterministic analysis ----
         var roles = disc is null ? new Dictionary<int, TitleRole>() : PlaylistGraph.Classify(disc.Titles, preferred).ToDictionary();
@@ -85,7 +87,15 @@ public static partial class RunCommand
 
             byte[]? sheet = null, subtitleSheet = null;
             string? dialogue = null, sheetFile = null, subsFile = null;
-            if (file is not null && ffmpeg is not null)
+            if (file is null && savedSheets is not null && File.Exists(Path.Combine(savedSheets, $"title{index:00}.jpg")))
+            {
+                var sheetPath = Path.Combine(sheetsDir, $"title{index:00}.jpg");
+                if (!string.Equals(Path.GetFullPath(savedSheets), sheetsDir, StringComparison.OrdinalIgnoreCase))
+                    File.Copy(Path.Combine(savedSheets, $"title{index:00}.jpg"), sheetPath, overwrite: true);
+                sheet = await File.ReadAllBytesAsync(sheetPath);
+                sheetFile = Path.GetRelativePath(outDir, sheetPath);
+            }
+            else if (file is not null && ffmpeg is not null)
             {
                 var sheetPath = Path.Combine(sheetsDir, $"title{index:00}.jpg");
                 if (await frames.CreateContactSheetAsync(file, sheetPath))
@@ -115,7 +125,7 @@ public static partial class RunCommand
             var duration = lt?.Duration ?? "";
             titles.Add(new TitleReport(index, duration, lt?.DisplaySize, lt?.SourceFile, lt?.OriginalTitleId, lt?.SegmentMap,
                 label, role?.Kind.ToString(), role?.Reason, menu, file is null ? null : Path.GetFileName(file), sheetFile, subsFile, dialogue));
-            if (file is not null)
+            if (file is not null || sheet is not null)
             {
                 evidence.Add(new TitleEvidence(1, index, duration, lt?.DurationSeconds, lt?.DisplaySize ?? "", lt?.Chapters ?? 0,
                     string.IsNullOrEmpty(lt?.SourceFile) ? null : lt.SourceFile, label, role, menu,

@@ -372,6 +372,13 @@ public sealed class AiProposal
     /// <summary>False when the model thinks the title doesn't deserve a library slot (menu, logo, ad, play-all).</summary>
     public bool Keep { get; set; } = true;
 
+    /// <summary>False for titles TheDiscDB leaves unnamed (menus, logos, warnings, ads): the name stays a
+    /// suggestion and the title is left out of the contribution.</summary>
+    public bool Contribute { get; set; } = true;
+
+    /// <summary>Already applied to the title once, so applying again doesn't undo what the user changed since.</summary>
+    public bool Applied { get; set; }
+
     public double Confidence { get; set; }
     public string Reason { get; set; } = "";
     public string Model { get; set; } = "";
