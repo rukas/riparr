@@ -26,6 +26,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Riparr.Core\Riparr.Core.csproj" />
     <ProjectReference Include="..\..\src\Riparr.Infrastructure\Riparr.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\tools\Riparr.Eval\Riparr.Eval.csproj" />
   </ItemGroup>
 
 </Project>

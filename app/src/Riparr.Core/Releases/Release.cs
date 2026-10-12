@@ -345,6 +345,11 @@ public sealed class ReleaseTitle
     /// the evidence store by release id + disc + title. Rides in the discs JSON.</summary>
     public bool HasContactSheet { get; set; }
 
+    /// <summary>Subtitles were sampled for this title (episode-length titles of episodic releases): a
+    /// rendered strip and/or dialogue text sits next to the contact sheet. Set once tried, so a title
+    /// without subtitles isn't re-probed. Rides in the discs JSON.</summary>
+    public bool SubtitlesSampled { get; set; }
+
     /// <summary>The latest AI naming proposal for this title, kept for display and tuning (compare with
     /// what the user finally chose). Rides in the discs JSON.</summary>
     public AiProposal? Proposal { get; set; }

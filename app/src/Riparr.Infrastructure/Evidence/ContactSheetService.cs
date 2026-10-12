@@ -18,7 +18,8 @@ public sealed class ContactSheetService(
     IReleaseStore releases,
     IFrameExtractor frames,
     IOptionsMonitor<RiparrOptions> options,
-    ILogger<ContactSheetService> logger)
+    ILogger<ContactSheetService> logger,
+    ISpeechTranscriber? speech = null)
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly ConcurrentDictionary<Guid, byte> _running = new();
@@ -32,6 +33,17 @@ public sealed class ContactSheetService(
 
     public string SheetPath(Guid releaseId, int discNumber, int titleIndex) =>
         Path.Combine(ReleaseDirectory(releaseId), $"disc{discNumber:00}", $"title{titleIndex:00}.jpg");
+
+    /// <summary>Rendered subtitle strip (bitmap subtitles).</summary>
+    public string SubtitleSheetPath(Guid releaseId, int discNumber, int titleIndex) =>
+        Path.ChangeExtension(SheetPath(releaseId, discNumber, titleIndex), ".subs.jpg");
+
+    /// <summary>Dialogue text (text subtitles).</summary>
+    public string DialoguePath(Guid releaseId, int discNumber, int titleIndex) =>
+        Path.ChangeExtension(SheetPath(releaseId, discNumber, titleIndex), ".subs.txt");
+
+    /// <summary>Titles shorter than this aren't worth a subtitle sample (it's for telling episodes apart).</summary>
+    private const int MinSubtitleSeconds = 180;
 
     public bool IsRunning(Guid releaseId) => _running.ContainsKey(releaseId);
 
@@ -50,24 +62,44 @@ public sealed class ContactSheetService(
             if (release is null) return 0;
 
             var made = new List<(int Disc, int Title)>();
+            var sampled = new List<(int Disc, int Title)>();
+            var episodic = IsEpisodic(release);
+            var preferred = Core.Tracks.TrackSelector.ParseLanguages(options.CurrentValue.Tracks.PreferredAudioLanguages);
             foreach (var disc in release.Discs)
-            foreach (var title in disc.Titles.Where(NeedsSheet))
+            foreach (var title in disc.Titles.Where(t => t.RipStatus == RipJobStatus.Completed
+                                                         && t.OutputPath is { Length: > 0 } p && File.Exists(p)))
             {
                 ct.ThrowIfCancellationRequested();
-                var sheet = SheetPath(releaseId, disc.DiscNumber, title.Index);
-                if (File.Exists(sheet) || await frames.CreateContactSheetAsync(title.OutputPath!, sheet, ct))
-                    made.Add((disc.DiscNumber, title.Index));
+                if (!title.HasContactSheet)
+                {
+                    var sheet = SheetPath(releaseId, disc.DiscNumber, title.Index);
+                    if (File.Exists(sheet) || await frames.CreateContactSheetAsync(title.OutputPath!, sheet, ct))
+                        made.Add((disc.DiscNumber, title.Index));
+                }
+                if (episodic && !title.SubtitlesSampled && Seconds(title.Duration) >= MinSubtitleSeconds)
+                {
+                    var sample = await frames.SampleSubtitlesAsync(
+                        title.OutputPath!, SubtitleSheetPath(releaseId, disc.DiscNumber, title.Index), preferred, ct);
+                    var text = sample?.Text;
+                    // No subtitles at all: fall back to local speech-to-text when a model is configured.
+                    if (sample is null && speech is { Enabled: true })
+                        text = await speech.TranscribeAsync(title.OutputPath!, Seconds(title.Duration), ct);
+                    if (text is { Length: > 0 })
+                        await File.WriteAllTextAsync(DialoguePath(releaseId, disc.DiscNumber, title.Index), text, ct);
+                    sampled.Add((disc.DiscNumber, title.Index));
+                }
             }
 
-            if (made.Count > 0)
+            if (made.Count > 0 || sampled.Count > 0)
             {
                 await releases.UpdateAsync(releaseId, r =>
                 {
+                    ReleaseTitle? Find(int discNo, int index) =>
+                        r.Discs.FirstOrDefault(d => d.DiscNumber == discNo)?.Titles.FirstOrDefault(x => x.Index == index);
                     foreach (var (discNo, index) in made)
-                    {
-                        var t = r.Discs.FirstOrDefault(d => d.DiscNumber == discNo)?.Titles.FirstOrDefault(x => x.Index == index);
-                        if (t is not null) t.HasContactSheet = true;
-                    }
+                        if (Find(discNo, index) is { } t) t.HasContactSheet = true;
+                    foreach (var (discNo, index) in sampled)
+                        if (Find(discNo, index) is { } t) t.SubtitlesSampled = true;
                 }, ct);
             }
             logger.LogInformation("Made {Count} contact sheet(s) for release {Release}", made.Count, release.DisplayName);
@@ -110,7 +142,12 @@ public sealed class ContactSheetService(
         return removed;
     }
 
-    private static bool NeedsSheet(ReleaseTitle t) =>
-        t is { RipStatus: RipJobStatus.Completed, HasContactSheet: false, OutputPath: { Length: > 0 } path }
-        && File.Exists(path);
+    /// <summary>A TV release, or one shaped like one (several distinct episode-length titles).</summary>
+    public static bool IsEpisodic(Release release) =>
+        string.Equals(release.MediaType, "Series", StringComparison.OrdinalIgnoreCase)
+        || Core.Identify.ReleaseEvidence.LooksEpisodic(release.Discs
+            .SelectMany(d => d.Titles.Where(t => t.RipStatus == RipJobStatus.Completed))
+            .Select(t => (int?)Seconds(t.Duration)));
+
+    private static int Seconds(string duration) => Core.Util.DurationParser.ToSeconds(duration) ?? 0;
 }

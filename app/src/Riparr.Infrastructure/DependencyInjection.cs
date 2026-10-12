@@ -113,6 +113,7 @@ public static class DependencyInjection
         // Contact sheets (ffmpeg) for identify rips: made after a rip finishes, served by id on
         // /api/media, pruned once their release is promoted or deleted.
         services.AddSingleton<IFrameExtractor, FfmpegFrameExtractor>();
+        services.AddSingleton<ISpeechTranscriber, WhisperSpeechTranscriber>();
         services.AddSingleton<ContactSheetService>();
         services.AddHostedService<EvidenceJanitor>();
         // AI-assisted naming ("Suggest names"): one OpenAI-compatible identifier for every provider.

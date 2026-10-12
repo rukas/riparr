@@ -26,3 +26,7 @@ Use the metadata: length matters (a 25-second title is never the main feature), 
 from the disc (e.g. "SF_Trailer_01", "SF_SPEC_03", "FBI eng") is a strong hint about what the disc's
 author thought it was. Base everything on evidence. Use a low confidence when the frames are ambiguous;
 do not guess specific names you cannot see.
+
+Some titles come with a second image: subtitle lines sampled across the title, stacked top to bottom
+in play order. Transcribe them exactly into "dialogue" (it is used to tell TV episodes apart). Leave
+"dialogue" empty when there is no second image.

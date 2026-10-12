@@ -60,6 +60,11 @@ public sealed class AiOptions
     /// <summary>When set (0-1), names are suggested automatically after an identify rip's contact sheets
     /// are made, and proposals at or above this confidence fill blank names. Blank = off.</summary>
     public double? AutoApplyConfidence { get; set; }
+
+    /// <summary>Whisper model for transcribing episode-length titles that have no subtitles ("base.en",
+    /// "small.en", "tiny.en", …). Runs locally; the model (~75-500 MB) downloads once into
+    /// <c>{DataPath}/models</c>. Blank = off.</summary>
+    public string? SpeechModel { get; set; }
 }
 
 /// <summary>External tools Riparr shells out to besides MakeMKV.</summary>

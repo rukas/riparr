@@ -3,7 +3,9 @@ using Riparr.Core.Evidence;
 namespace Riparr.Core.Identify;
 
 /// <summary>Everything known about one ripped title, for the AI. <see cref="ContactSheet"/> is the JPEG
-/// (null when there's none — the title is then judged on metadata only).</summary>
+/// (null when there's none — the title is then judged on metadata only). <see cref="SubtitleSheet"/> is a
+/// stack of rendered subtitle lines and <see cref="Dialogue"/> text read from text subtitles or speech —
+/// gathered for episode-length titles, where frames alone can't tell episodes apart.</summary>
 public sealed record TitleEvidence(
     int DiscNumber,
     int TitleIndex,
@@ -16,7 +18,9 @@ public sealed record TitleEvidence(
     TitleRole? Role,
     string? MenuHint,
     IReadOnlyList<string> AudioLanguages,
-    byte[]? ContactSheet)
+    byte[]? ContactSheet,
+    byte[]? SubtitleSheet = null,
+    string? Dialogue = null)
 {
     /// <summary>"d1t07" — how prompts and responses refer to a title.</summary>
     public string Key => $"d{DiscNumber}t{TitleIndex:00}";
@@ -30,7 +34,8 @@ public sealed record ReleaseEvidence(
     IReadOnlyList<string> DiscNames,
     IReadOnlyList<TitleEvidence> Titles,
     IReadOnlyList<string> DiscHints,
-    IReadOnlyList<string> TmdbCandidates)
+    IReadOnlyList<string> TmdbCandidates,
+    IReadOnlyList<string>? Episodes = null)
 {
     /// <summary>Titles worth a look on their own: everything but play-alls and duplicates, whose content
     /// another title already shows.</summary>
@@ -39,7 +44,12 @@ public sealed record ReleaseEvidence(
 
     /// <summary>What a request will send: image count and bytes (shown to the user before sending).</summary>
     public (int Images, long Bytes) Payload =>
-        (TitlesToLookAt.Count(t => t.ContactSheet is not null), TitlesToLookAt.Sum(t => (long)(t.ContactSheet?.Length ?? 0)));
+        (TitlesToLookAt.Where(t => t.ContactSheet is not null).Sum(t => t.SubtitleSheet is null ? 1 : 2),
+         TitlesToLookAt.Where(t => t.ContactSheet is not null).Sum(t => (long)t.ContactSheet!.Length + (t.SubtitleSheet?.Length ?? 0)));
+
+    /// <summary>Two or more distinct titles of episode length (18-70 min): worth sampling dialogue for.</summary>
+    public static bool LooksEpisodic(IEnumerable<int?> distinctTitleSeconds) =>
+        distinctTitleSeconds.Count(s => s is >= 18 * 60 and <= 70 * 60) >= 2;
 }
 
 /// <summary>Stage A: what's on screen in one title, from its contact sheet.</summary>
@@ -49,7 +59,8 @@ public sealed record TitleObservation(
     string OnScreenText,
     string Description,
     string SuggestedName,
-    double Confidence);
+    double Confidence,
+    string Dialogue = "");
 
 /// <summary>The AI's proposal for one title, in Riparr's own vocabulary (<see cref="Type"/> is a
 /// <c>ReleaseTitle.Type</c>: MainMovie, Episode, Trailer, Featurette, DeletedScene, Interview, Short,
@@ -76,7 +87,9 @@ public sealed record IdentificationResult(
     long InputTokens,
     long OutputTokens,
     long TotalTokens,
-    int Requests)
+    int Requests,
+    IReadOnlyList<TitleObservation>? Observations = null,
+    string? DiscInput = null)
 {
     public static IdentificationResult Fail(string error, string model = "", string promptVersion = "") =>
         new(false, error, [], model, promptVersion, 0, 0, 0, 0);

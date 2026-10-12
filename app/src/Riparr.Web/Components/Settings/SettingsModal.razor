@@ -402,6 +402,18 @@
             </Hint>
         </SettingText>
 
+        <h4 class="settings-subhead">TV episodes</h4>
+        <SettingText Label="Speech model" Value="@_opts.Ai.SpeechModel" Mono Placeholder="blank = off"
+                     Locked="@Locked("Ai:SpeechModel")" EnvVar="@Env("Ai:SpeechModel")"
+                     OnCommit='v => Save("Ai:SpeechModel", v)'>
+            <Hint>
+                For telling episodes apart when a title has <em>no subtitles</em>: a Whisper model
+                (<code>base.en</code> ~150 MB, <code>small.en</code> ~500 MB, <code>tiny.en</code> ~75 MB) transcribes a
+                couple of minutes of each episode on this machine — nothing is uploaded. Downloads once into Riparr's data
+                folder on first use. Titles with subtitles never need it.
+            </Hint>
+        </SettingText>
+
         @if (ai.Problem is { } problem && _opts.Ai.Enabled)
         {
             <div class="alert alert-warning py-2 small">@problem</div>
