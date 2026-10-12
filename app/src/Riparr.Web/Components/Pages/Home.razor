@@ -296,16 +296,17 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
         <div class="btn-group btn-group-sm" role="group" aria-label="Title selection">
             @if (RedundantCount > 0)
             {
-                <button class="btn btn-outline-primary" @onclick="KeepDistinct"
+                <button class="btn btn-outline-primary @Pressed(IsDistinct)" @onclick="KeepDistinct" aria-pressed="@Matches(IsDistinct)"
                         title="Untick play-alls, duplicates and region variants — their content is already in another title">Keep distinct only</button>
             }
-            <button class="btn btn-outline-primary" @onclick="KeepLargest">Keep largest only</button>
-            <button class="btn btn-outline-primary" @onclick="KeepAll">Keep all</button>
+            <button class="btn btn-outline-primary @Pressed(IsLargest)" @onclick="KeepLargest" aria-pressed="@Matches(IsLargest)">Keep largest only</button>
+            <button class="btn btn-outline-primary @Pressed(_ => true)" @onclick="KeepAll" aria-pressed="@Matches(_ => true)">Keep all</button>
             @if (AnyAlreadyRipped)
             {
-                <button class="btn btn-outline-primary" @onclick="KeepUnripped" title="Select only titles that haven't been ripped yet">Keep un-ripped only</button>
+                <button class="btn btn-outline-primary @Pressed(IsUnripped)" @onclick="KeepUnripped" aria-pressed="@Matches(IsUnripped)"
+                        title="Select only titles that haven't been ripped yet">Keep un-ripped only</button>
             }
-            <button class="btn btn-outline-secondary" @onclick="KeepNone">Keep none</button>
+            <button class="btn btn-outline-secondary @Pressed(_ => false)" @onclick="KeepNone" aria-pressed="@Matches(_ => false)">Keep none</button>
         </div>
         @if (AnyTracks)
         {
@@ -512,7 +513,7 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
     {
         if (Session.Result is null) return;
         foreach (var t in Session.Result.Titles)
-            Session.Keep[t.LocalIndex] = PriorTitle(t.LocalIndex) is not { RipStatus: RipJobStatus.Completed };
+            Session.Keep[t.LocalIndex] = IsUnripped(t);
     }
 
     // Any title on the scanned disc already has a completed rip → the "Keep un-ripped only" affordance is
@@ -527,19 +528,44 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
 
     private int RedundantCount => Session.Result?.Titles.Count(t => Role(t) is { Redundant: true }) ?? 0;
 
-    // Play-alls/duplicates are unticked by default and folded away behind one toggle; one the user ticked
-    // stays visible so a kept title is never hidden.
+    // Play-alls/duplicates are unticked by default and folded away behind one toggle. One that's been on
+    // screen ticked stays visible after it's unticked (by its box or "Keep distinct only"), so the untick is
+    // seen instead of the row vanishing.
     private bool _showRedundant;
+    private readonly HashSet<int> _revealed = [];
+    private ScanResult? _revealedFor;
 
-    private bool ShowRow(ScanTitle t) =>
-        _showRedundant || Role(t) is not { Redundant: true } || Session.Keep.GetValueOrDefault(t.LocalIndex);
+    private bool ShowRow(ScanTitle t)
+    {
+        if (!ReferenceEquals(_revealedFor, Session.Result))
+        {
+            _revealed.Clear();
+            _revealedFor = Session.Result;
+        }
+        if (_showRedundant || Role(t) is not { Redundant: true }) return true;
+        if (Session.Keep.GetValueOrDefault(t.LocalIndex)) _revealed.Add(t.LocalIndex);
+        return _revealed.Contains(t.LocalIndex);
+    }
+
+    // Which selection preset (if any) the current ticks match, so its button shows as pressed.
+    private bool Matches(Func<ScanTitle, bool> preset) =>
+        Session.Result is { Titles.Count: > 0 } r && r.Titles.All(t => Session.Keep.GetValueOrDefault(t.LocalIndex) == preset(t));
+
+    private string? Pressed(Func<ScanTitle, bool> preset) => Matches(preset) ? "active" : null;
+
+    private bool IsDistinct(ScanTitle t) => Role(t) is not { Redundant: true };
+
+    private bool IsLargest(ScanTitle t) =>
+        Session.Result?.Titles.OrderByDescending(x => x.Size).FirstOrDefault()?.LocalIndex == t.LocalIndex;
+
+    private bool IsUnripped(ScanTitle t) => PriorTitle(t.LocalIndex) is not { RipStatus: RipJobStatus.Completed };
 
     private int HiddenRedundantCount => Session.Result?.Titles.Count(t => !ShowRow(t)) ?? 0;
 
     private void KeepDistinct()
     {
         if (Session.Result is null) return;
-        foreach (var t in Session.Result.Titles) Session.Keep[t.LocalIndex] = Role(t) is not { Redundant: true };
+        foreach (var t in Session.Result.Titles) Session.Keep[t.LocalIndex] = IsDistinct(t);
     }
 
     // The playlist (or DVD title number) plus MakeMKV's authoring label when the disc has one,
