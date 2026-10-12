@@ -53,7 +53,7 @@ public sealed class FeaturesOptions
 
     /// <summary>Rip all of a disc's titles in one MakeMKV run (deleting the unselected ones after) when
     /// that's estimated to be faster than one run per title, each of which rescans the disc.</summary>
-    public bool OnePassRipping { get; set; }
+    public bool OnePassRipping { get; set; } = true;
 }
 
 /// <summary>
