@@ -10,6 +10,7 @@
 @inject SettingsWriter Writer
 @inject UiState Ui
 @inject IJSRuntime JS
+@inject Riparr.Infrastructure.Identify.AiIdentifyService AiService
 
 @* Settings as an overlay rather than a route: it's a place you dip into and come back from, not a
    destination. Opening it in place also means the contextual "change this setting" links elsewhere
@@ -428,12 +429,51 @@
                      Locked="@Locked("Ai:BaseUrl")" EnvVar="@Env("Ai:BaseUrl")"
                      OnCommit='v => Save("Ai:BaseUrl", v)' />
 
-        <SettingText Label="Model" Value="@_opts.Ai.Model" Mono
-                     Placeholder="@(ai.Provider.DefaultModel is { } m ? m : "required")"
-                     Locked="@Locked("Ai:Model")" EnvVar="@Env("Ai:Model")"
-                     OnCommit='v => Save("Ai:Model", v)'>
-            <Hint>The model must accept images and JSON-schema output for the best results.</Hint>
-        </SettingText>
+        @if (Locked("Ai:Model") || _modelOther || _models is not { Count: > 0 } models)
+        {
+            <SettingText Label="Model" Value="@_opts.Ai.Model" Mono
+                         Placeholder="@(ai.Provider.DefaultModel is { } m ? m : "required")"
+                         Locked="@Locked("Ai:Model")" EnvVar="@Env("Ai:Model")"
+                         OnCommit='v => Save("Ai:Model", v)'>
+                <Hint>
+                    The model must accept images and JSON-schema output for the best results.
+                    @if (_modelsError is { } listError)
+                    {
+                        <span class="text-warning">Couldn't list the provider's models: @listError</span>
+                    }
+                    else if (_models is null)
+                    {
+                        <span>Loading the provider's models…</span>
+                    }
+                    else if (_modelOther && _models.Count > 0)
+                    {
+                        <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="() => _modelOther = false">Pick from the list</button>
+                    }
+                </Hint>
+            </SettingText>
+        }
+        else
+        {
+            <div class="mb-3">
+                <label class="form-label small fw-semibold mb-1" for="aiModel">Model</label>
+                <select id="aiModel" class="form-select form-select-sm" style="max-width: 24rem;"
+                        value="@(ai.Model ?? "")" @onchange="e => PickModel(e.Value?.ToString(), ai.Provider.DefaultModel)">
+                    @if (ai.Model is { } current && !models.Contains(current))
+                    {
+                        <option value="@current">@current (not listed by @ai.Provider.Name)</option>
+                    }
+                    @foreach (var id in models)
+                    {
+                        <option value="@id">@id@(id == ai.Provider.DefaultModel ? " (recommended)" : "")</option>
+                    }
+                    <option value="@OtherModel">Other…</option>
+                </select>
+                <div class="form-text">
+                    The @models.Count models @ai.Provider.Name lists that can name titles. It must accept images and
+                    JSON-schema output for the best results.
+                </div>
+            </div>
+        }
 
         <SettingText Label="Reasoning effort" Value="@_opts.Ai.ReasoningEffort" Mono Placeholder="the model's default"
                      Locked="@Locked("Ai:ReasoningEffort")" EnvVar="@Env("Ai:ReasoningEffort")"
@@ -542,6 +582,7 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (Ui.SettingsOpen && _tab == "ai") _ = InvokeAsync(LoadModelsAsync);
         if (Ui.SettingsOpen == _wasOpen) return;
         _wasOpen = Ui.SettingsOpen;
 
@@ -580,6 +621,41 @@
     }
 
     private void SaveBool(string key, bool value) => Save(key, SettingsWriter.Format(value));
+
+    // ---- AI model list ----
+
+    private const string OtherModel = "other";
+    private IReadOnlyList<string>? _models;
+    private string? _modelsError;
+    private string? _modelsFor;
+    private bool _modelOther;
+
+    // Fetch the provider's models when the AI tab is showing, again whenever the provider, URL or key change.
+    private async Task LoadModelsAsync()
+    {
+        var s = Riparr.Core.Identify.AiProviders.Resolve(_opts.Ai);
+        var key = $"{s.Provider.Name}|{s.BaseUrl}|{s.ApiKey}";
+        if (key == _modelsFor) return;
+        _modelsFor = key;
+        _models = null;
+        _modelsError = null;
+        var (models, error) = await AiService.ListModelsAsync();
+        if (key != _modelsFor) return; // settings changed while this was in flight
+        _models = models;
+        _modelsError = error ?? (models.Count == 0 ? $"{s.Provider.Name} listed no models that can name titles." : null);
+        StateHasChanged();
+    }
+
+    // Picking the provider's default saves nothing, so a newer default is picked up later.
+    private void PickModel(string? id, string? providerDefault)
+    {
+        if (id == OtherModel)
+        {
+            _modelOther = true;
+            return;
+        }
+        Save("Ai:Model", id == providerDefault ? null : id);
+    }
 
     // A cleared number field must revert to its default: "" doesn't bind to a number and would break every
     // option read. (Text fields keep "" — for some, empty is meaningful, e.g. "keep every language".)

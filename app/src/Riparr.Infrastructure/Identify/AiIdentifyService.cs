@@ -42,11 +42,7 @@ public sealed partial class AiIdentifyService(
         if (settings.Problem is { } problem) return (false, problem);
         try
         {
-            var client = new OpenAI.OpenAIClient(
-                    new System.ClientModel.ApiKeyCredential(settings.ApiKey ?? "none"),
-                    new OpenAI.OpenAIClientOptions { Endpoint = new Uri(settings.BaseUrl), NetworkTimeout = TimeSpan.FromSeconds(20) })
-                .GetOpenAIModelClient();
-            var models = (await client.GetModelsAsync(ct)).Value.Select(m => m.Id).ToList();
+            var models = (await ModelClient(settings).GetModelsAsync(ct)).Value.Select(m => m.Id).ToList();
             var model = settings.Model!;
             return models.Any(id => id == model || id.EndsWith("/" + model, StringComparison.Ordinal))
                 ? (true, $"{settings.Provider.Name} reachable · {model}")
@@ -57,6 +53,32 @@ public sealed partial class AiIdentifyService(
             return (false, OpenAiCompatibleIdentifier.Describe(ex));
         }
     }
+
+    /// <summary>
+    /// The provider's models that could name titles (<see cref="AiModelList.ForNaming"/>), for the Settings
+    /// dropdown; or why they couldn't be listed. Needs only the base URL and key, not a model.
+    /// </summary>
+    public async Task<(IReadOnlyList<string> Models, string? Error)> ListModelsAsync(CancellationToken ct = default)
+    {
+        var settings = Settings;
+        if (!Uri.TryCreate(settings.BaseUrl, UriKind.Absolute, out _)) return ([], "set a base URL first.");
+        if (settings.ApiKey is null && settings.Provider.KeyEnvVar is not null) return ([], "add an API key first.");
+        try
+        {
+            var ids = (await ModelClient(settings).GetModelsAsync(ct)).Value.Select(m => m.Id);
+            return (AiModelList.ForNaming(ids, settings.Provider.DefaultModel), null);
+        }
+        catch (Exception ex) when (ex is System.ClientModel.ClientResultException or HttpRequestException or TaskCanceledException)
+        {
+            return ([], OpenAiCompatibleIdentifier.Describe(ex));
+        }
+    }
+
+    private static OpenAI.Models.OpenAIModelClient ModelClient(ResolvedAiSettings settings) =>
+        new OpenAI.OpenAIClient(
+                new System.ClientModel.ApiKeyCredential(settings.ApiKey ?? "none"),
+                new OpenAI.OpenAIClientOptions { Endpoint = new Uri(settings.BaseUrl), NetworkTimeout = TimeSpan.FromSeconds(20) })
+            .GetOpenAIModelClient();
 
     /// <summary>Progress text while a run is going, else null.</summary>
     public string? StatusFor(Guid releaseId) => _status.GetValueOrDefault(releaseId);
