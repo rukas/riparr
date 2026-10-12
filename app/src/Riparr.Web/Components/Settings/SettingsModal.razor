@@ -414,7 +414,7 @@
         </div>
 
         <SettingText Label="API key" Type="password" Value="@_opts.Ai.ApiKey" Mono
-                     Placeholder="@(ai.Provider.KeyEnvVar is { } v ? $"blank = {v} environment variable" : "optional for local servers")"
+                     Placeholder="@(ai.Provider.KeyEnvVar is { } v ? $"{v} environment variable" : "optional for local servers")"
                      Locked="@Locked("Ai:ApiKey")" EnvVar="@Env("Ai:ApiKey")"
                      OnCommit='v => Save("Ai:ApiKey", v)'>
             <Hint>
@@ -424,18 +424,18 @@
         </SettingText>
 
         <SettingText Label="Base URL" Value="@_opts.Ai.BaseUrl" Mono
-                     Placeholder="@(string.IsNullOrEmpty(ai.Provider.BaseUrl) ? "required for Custom" : $"blank = {ai.Provider.BaseUrl}")"
+                     Placeholder="@(string.IsNullOrEmpty(ai.Provider.BaseUrl) ? "required for Custom" : ai.Provider.BaseUrl)"
                      Locked="@Locked("Ai:BaseUrl")" EnvVar="@Env("Ai:BaseUrl")"
                      OnCommit='v => Save("Ai:BaseUrl", v)' />
 
         <SettingText Label="Model" Value="@_opts.Ai.Model" Mono
-                     Placeholder="@(ai.Provider.DefaultModel is { } m ? $"blank = {m}" : "required")"
+                     Placeholder="@(ai.Provider.DefaultModel is { } m ? m : "required")"
                      Locked="@Locked("Ai:Model")" EnvVar="@Env("Ai:Model")"
                      OnCommit='v => Save("Ai:Model", v)'>
             <Hint>The model must accept images and JSON-schema output for the best results.</Hint>
         </SettingText>
 
-        <SettingText Label="Reasoning effort" Value="@_opts.Ai.ReasoningEffort" Mono Placeholder="blank = the model's default"
+        <SettingText Label="Reasoning effort" Value="@_opts.Ai.ReasoningEffort" Mono Placeholder="the model's default"
                      Locked="@Locked("Ai:ReasoningEffort")" EnvVar="@Env("Ai:ReasoningEffort")"
                      OnCommit='v => Save("Ai:ReasoningEffort", v)'>
             <Hint><code>low</code> is as accurate as higher settings for naming and much faster.</Hint>
@@ -447,7 +447,7 @@
             <Hint>0 = the provider default (@ai.Provider.DefaultRequestsPerMinute). Rate-limit errors are retried after the delay the server asks for.</Hint>
         </SettingText>
 
-        <SettingText Label="Auto-apply confidence" Value="@Fmt(_opts.Ai.AutoApplyConfidence)" Mono Placeholder="blank = off"
+        <SettingText Label="Auto-apply confidence" Value="@Fmt(_opts.Ai.AutoApplyConfidence)" Mono Placeholder="off"
                      Locked="@Locked("Ai:AutoApplyConfidence")" EnvVar="@Env("Ai:AutoApplyConfidence")"
                      OnCommit='v => SaveNumber("Ai:AutoApplyConfidence", v)'>
             <Hint>
@@ -457,16 +457,32 @@
         </SettingText>
 
         <h4 class="settings-subhead">TV episodes</h4>
-        <SettingText Label="Speech model" Value="@_opts.Ai.SpeechModel" Mono Placeholder="blank = off"
-                     Locked="@Locked("Ai:SpeechModel")" EnvVar="@Env("Ai:SpeechModel")"
-                     OnCommit='v => Save("Ai:SpeechModel", v)'>
-            <Hint>
-                For telling episodes apart when a title has <em>no subtitles</em>: a Whisper model
-                (<code>base.en</code> ~150 MB, <code>small.en</code> ~500 MB, <code>tiny.en</code> ~75 MB) transcribes a
-                couple of minutes of each episode on this machine — nothing is uploaded. Downloads once into Riparr's data
-                folder on first use. Titles with subtitles never need it.
-            </Hint>
-        </SettingText>
+        <div class="mb-3">
+            <label class="form-label small fw-semibold mb-1" for="aiSpeechModel">Speech model</label>
+            <select id="aiSpeechModel" class="form-select form-select-sm" style="max-width: 20rem;"
+                    value="@(_opts.Ai.SpeechModel ?? "")" disabled="@Locked("Ai:SpeechModel")"
+                    @onchange='e => Save("Ai:SpeechModel", e.Value?.ToString())'>
+                <option value="">Off</option>
+                @foreach (var (name, label) in SpeechModels)
+                {
+                    <option value="@name">@label</option>
+                }
+                @if (!string.IsNullOrEmpty(_opts.Ai.SpeechModel) && SpeechModels.All(m => m.Name != _opts.Ai.SpeechModel))
+                {
+                    <option value="@_opts.Ai.SpeechModel">@_opts.Ai.SpeechModel</option>
+                }
+            </select>
+            @if (Locked("Ai:SpeechModel"))
+            {
+                <div class="form-text">Set by environment variable <code>@Env("Ai:SpeechModel")</code>. Unset it to edit here.</div>
+            }
+            <div class="form-text">
+                For telling episodes apart when a title has <em>no subtitles</em>: a Whisper model transcribes a
+                couple of minutes of each episode on this machine — nothing is uploaded. Downloads once into Riparr's
+                data folder on first use. Titles with subtitles never need it. <code>base.en</code> is accurate enough
+                for English; the ones without <code>.en</code> handle other languages.
+            </div>
+        </div>
 
         @if (ai.Problem is { } problem && _opts.Ai.Enabled)
         {
@@ -557,6 +573,19 @@
     private void SaveNumber(string key, string? value) => Save(key, string.IsNullOrWhiteSpace(value) ? null : value.Trim());
 
     private static string Fmt(object? value) => SettingsWriter.Format(value);
+
+    // Whisper models WhisperSpeechTranscriber knows, with their one-time download sizes.
+    private static readonly (string Name, string Label)[] SpeechModels =
+    [
+        ("tiny.en", "tiny.en — 75 MB"),
+        ("base.en", "base.en — 140 MB (recommended)"),
+        ("small.en", "small.en — 470 MB"),
+        ("medium.en", "medium.en — 1.5 GB"),
+        ("tiny", "tiny — 75 MB, any language"),
+        ("base", "base — 140 MB, any language"),
+        ("small", "small — 470 MB, any language"),
+        ("medium", "medium — 1.5 GB, any language"),
+    ];
 
     private static bool Locked(string key) => SettingKeys.IsEnvLocked(key);
     private static string Env(string key) => SettingKeys.EnvVarName(key);
