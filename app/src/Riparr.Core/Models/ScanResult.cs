@@ -1,3 +1,5 @@
+using Riparr.Core.Evidence;
+
 namespace Riparr.Core.Models;
 
 /// <summary>
@@ -66,7 +68,12 @@ public sealed record ScanTitle(
     IReadOnlyList<ScanTrack>? Tracks = null,
     // Box set only: the movie's own library folder this title belongs to (or the boxset-level
     // fallback). Composed as "{MovieFolder}/{ResolvedName}" when the user keeps folder splitting on.
-    string? MovieFolder = null);
+    string? MovieFolder = null,
+    // The title's place in the disc's playlist graph (play-all, duplicate, region variant, …); null for
+    // results built before the graph existed. Drives the Review badges and the default selection.
+    TitleRole? Role = null,
+    // MakeMKV's comment for the title — on Blu-ray the authoring label, e.g. "SF_Trailer_01".
+    string? Comment = null);
 
 /// <summary>
 /// One stream of a title for the Review grid's track checkboxes: the parsed MakeMKV attributes

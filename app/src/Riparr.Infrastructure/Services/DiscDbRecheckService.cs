@@ -122,5 +122,6 @@ public sealed class DiscDbRecheckService(
     // probe; the title mapping and release identity come from the same builder a live scan uses.
     private ScanResult ComposeScanResult(ReleaseDisc storedDisc, ReleaseResult release) =>
         ScanResultComposer.Compose(
-            storedDisc.DiscInfo, release, storedDisc.RawLog, discIndex: 0, options.CurrentValue.Naming);
+            storedDisc.DiscInfo, release, storedDisc.RawLog, discIndex: 0, options.CurrentValue.Naming,
+            preferredLanguages: options.CurrentValue.Tracks.PreferredAudioLanguages);
 }

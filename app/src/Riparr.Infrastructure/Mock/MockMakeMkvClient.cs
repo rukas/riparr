@@ -39,6 +39,8 @@ public sealed class MockMakeMkvClient(
                     Chapters = t.Chapters,
                     SourceFile = t.SourceFile,
                     SegmentMap = t.SegmentMap,
+                    Comment = t.Comment ?? "",
+                    OriginalTitleId = t.OriginalTitleId ?? "",
                     Tracks = (t.Tracks ?? []).Select(tr => new LocalTrack
                     {
                         Index = tr.Index,

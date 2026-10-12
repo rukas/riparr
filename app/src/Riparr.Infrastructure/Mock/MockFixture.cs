@@ -48,7 +48,9 @@ public sealed record MockTitleFixture(
     string SourceFile,
     int Chapters = 0,
     string SegmentMap = "",
-    List<MockTrackFixture>? Tracks = null);
+    List<MockTrackFixture>? Tracks = null,
+    string? Comment = null,
+    string? OriginalTitleId = null);
 
 /// <summary>One stream of a title (mirrors <see cref="LocalTrack"/>); <c>Flags</c> is the raw
 /// AP_AVStreamFlag bitmask (1/2=commentary, 4=descriptive, 256/2048=core-derived, 4096=forced sub).</summary>
