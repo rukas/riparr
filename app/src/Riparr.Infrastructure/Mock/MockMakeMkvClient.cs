@@ -88,6 +88,32 @@ public sealed class MockMakeMkvClient(
         yield return new RipProgress(100, 100, op);
     }
 
+    public bool SupportsRipAll => true;
+
+    /// <summary>Mock one-pass rip: one placeholder per title of the scanned disc, MakeMKV-style <c>_tNN</c> names.</summary>
+    public async IAsyncEnumerable<RipProgress> RipAllAsync(
+        int driveIndex, string outDir, int minLengthSec, string? selectionRule = null,
+        [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        Directory.CreateDirectory(outDir);
+        var titles = Find(driveIndex)?.Disc.Titles
+            .Where(t => (DurationParser.ToSeconds(t.Duration) ?? 0) >= minLengthSec)
+            .Select(t => t.Index)
+            .ToList() ?? [];
+        var totalMs = Math.Max(1, options.CurrentValue.Mock.RipSeconds) * 1000;
+        const int stepMs = 150;
+        var steps = Math.Max(1, totalMs / stepMs);
+        for (var i = 1; i <= steps; i++)
+        {
+            await Task.Delay(stepMs, ct);
+            var pct = (int)(100L * i / steps);
+            yield return new RipProgress(pct, pct, "Saving all titles to MKV files");
+        }
+        foreach (var index in titles)
+            await File.WriteAllBytesAsync(Path.Combine(outDir, $"mock_t{index:00}.mkv"), new byte[64 * 1024], ct);
+        yield return new RipProgress(100, 100, "Saving all titles to MKV files");
+    }
+
     private MockDriveFixture? Find(int driveIndex) =>
         fixtures.Fixture.Drives.FirstOrDefault(d => d.Index == driveIndex);
 }

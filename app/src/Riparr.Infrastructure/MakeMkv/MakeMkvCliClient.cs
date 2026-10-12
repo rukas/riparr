@@ -34,6 +34,7 @@ public sealed class MakeMkvCliClient(IOptionsMonitor<RiparrOptions> options) : I
         if (!ExecutableExists(exe))
             throw new InvalidOperationException($"MakeMKV not found at: {exe}");
 
+        var timer = System.Diagnostics.Stopwatch.StartNew();
         var (exitCode, stdout) = await RunAsync(
             exe, [$"--minlength={minLengthSec}", "--robot", "info", $"disc:{driveIndex}"], ct);
 
@@ -41,12 +42,26 @@ public sealed class MakeMkvCliClient(IOptionsMonitor<RiparrOptions> options) : I
             throw new InvalidOperationException($"MakeMKV failed to read disc. Exit code: {exitCode}");
 
         var discInfo = MakeMkvRobotParser.Parse(stdout);
+        // Every rip run repeats this scan, so its length drives one-pass vs per-title ripping.
+        discInfo.ScanSeconds = timer.Elapsed.TotalSeconds;
         return new MakeMkvScanResult(discInfo, stdout);
     }
 
-    public async IAsyncEnumerable<RipProgress> RipTitleAsync(
+    public IAsyncEnumerable<RipProgress> RipTitleAsync(
         int driveIndex, int titleIndex, string outDir, int minLengthSec,
-        string? selectionRule = null, [EnumeratorCancellation] CancellationToken ct = default)
+        string? selectionRule = null, CancellationToken ct = default) =>
+        RipAsync(driveIndex, titleIndex.ToString(System.Globalization.CultureInfo.InvariantCulture), outDir, minLengthSec, selectionRule, ct);
+
+    public bool SupportsRipAll => true;
+
+    public IAsyncEnumerable<RipProgress> RipAllAsync(
+        int driveIndex, string outDir, int minLengthSec, string? selectionRule = null, CancellationToken ct = default) =>
+        RipAsync(driveIndex, "all", outDir, minLengthSec, selectionRule, ct);
+
+    // titleId is a title number or "all" (makemkvcon accepts nothing in between).
+    private async IAsyncEnumerable<RipProgress> RipAsync(
+        int driveIndex, string titleId, string outDir, int minLengthSec,
+        string? selectionRule, [EnumeratorCancellation] CancellationToken ct)
     {
         var exe = ResolveExecutable();
         if (!ExecutableExists(exe))
@@ -81,7 +96,7 @@ public sealed class MakeMkvCliClient(IOptionsMonitor<RiparrOptions> options) : I
         foreach (var a in new[]
                  {
                      "--robot", $"--minlength={minLengthSec}", "--progress=-same", "mkv",
-                     $"disc:{driveIndex}", titleIndex.ToString(), outDir,
+                     $"disc:{driveIndex}", titleId, outDir,
                  })
         {
             psi.ArgumentList.Add(a);
@@ -149,7 +164,7 @@ public sealed class MakeMkvCliClient(IOptionsMonitor<RiparrOptions> options) : I
         }
 
         if (proc.ExitCode != 0)
-            throw new InvalidOperationException($"MakeMKV ripping failed for title {titleIndex}. Exit code: {proc.ExitCode}");
+            throw new InvalidOperationException($"MakeMKV ripping failed for title {titleId}. Exit code: {proc.ExitCode}");
     }
 
     private string ResolveExecutable()
