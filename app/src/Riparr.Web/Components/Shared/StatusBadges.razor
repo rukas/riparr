@@ -59,7 +59,10 @@
         if (r.Identified) return ("In TheDiscDB", "success", null);
         if (r.AllSubmitted) return ("Submitted", "primary", null);
         if (r.ContributionSkipped) return ("Not contributing", "muted", null);
-        if (r.AllTitlesNamed) return ("Ready to submit", "info", null);
+        if (r.AllTitlesNamed)
+            return Riparr.Core.Contribution.ContributionRequirements.Missing(r).Count == 0
+                ? ("Ready to submit", "info", null)
+                : ("Needs release details", "warning", null);
         var n = r.UnnamedTitleCount;
         return ($"{n} title{(n == 1 ? "" : "s")} to name", "warning", null);
     }
