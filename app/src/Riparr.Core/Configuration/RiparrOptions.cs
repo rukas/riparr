@@ -279,7 +279,7 @@ public sealed class TrackSelectionOptions
 }
 
 /// <summary>
-/// Developer-only mock mode. When <see cref="Enabled"/>, the drive + MakeMKV + DiscDB/Amazon
+/// Developer-only mock mode. When <see cref="Enabled"/>, the drive + MakeMKV + DiscDB
 /// services are replaced with fixture-driven mocks so the whole scan → rip → history → contribute
 /// UI can be walked through in seconds with no hardware, no network, and no real rips. Selected at
 /// startup (the services are singletons), so toggling requires a restart. Defaults to on in
@@ -287,7 +287,7 @@ public sealed class TrackSelectionOptions
 /// </summary>
 public sealed class MockOptions
 {
-    /// <summary>Replace real drive/MakeMKV/DiscDB/Amazon services with fixture-driven mocks.</summary>
+    /// <summary>Replace real drive/MakeMKV/DiscDB services with fixture-driven mocks.</summary>
     public bool Enabled { get; set; }
 
     /// <summary>

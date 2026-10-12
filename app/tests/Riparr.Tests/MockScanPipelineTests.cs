@@ -7,14 +7,14 @@ using Riparr.Infrastructure.Services;
 namespace Riparr.Tests;
 
 // End-to-end through the real ScanService + ReleaseResolver + TitleMapper, but with the mock
-// drive/MakeMKV/DiscDB/Amazon services — i.e. exactly what mock mode runs in the Web app.
+// drive/MakeMKV/DiscDB services — i.e. exactly what mock mode runs in the Web app.
 public class MockScanPipelineTests
 {
     private static ScanService BuildScanService(MockFixtureProvider provider, RiparrOptions options)
     {
         var drives = new MockDriveService(provider);
         var makeMkv = new MockMakeMkvClient(provider, TestOptionsMonitor.Of(options));
-        var resolver = new ReleaseResolver(new MockDiscDbClient(provider), new MockAmazonScraper(), drives);
+        var resolver = new ReleaseResolver(new MockDiscDbClient(provider));
         return new ScanService(drives, makeMkv, resolver, TestOptionsMonitor.Of(options));
     }
 
