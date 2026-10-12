@@ -359,7 +359,7 @@
                 suggestions can tell episodes apart. Only runs with AI suggestions on.</Hint>
         </SettingToggle>
 
-        <SettingToggle Label="One-pass ripping (experimental)" Value="@_opts.Features.OnePassRipping"
+        <SettingToggle Label="One-pass ripping" Value="@_opts.Features.OnePassRipping"
                        Locked="@Locked("Features:OnePassRipping")" EnvVar="@Env("Features:OnePassRipping")"
                        OnCommit='v => SaveBool("Features:OnePassRipping", v)'>
             <Hint>MakeMKV re-reads the whole disc before every title it rips (about a minute on a Blu-ray, more on a
