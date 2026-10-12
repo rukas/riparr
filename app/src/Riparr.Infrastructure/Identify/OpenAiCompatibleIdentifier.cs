@@ -104,13 +104,15 @@ public sealed partial class OpenAiCompatibleIdentifier(
             }
         }
 
+        var trace = observations.Values.OrderBy(o => o.Key, StringComparer.Ordinal).ToList();
         if (proposals is null) return IdentificationResult.Fail(error ?? "No answer from the model.", model, PromptVersion) with
         {
             InputTokens = usage.Input, OutputTokens = usage.Output, TotalTokens = usage.Total, Requests = usage.Requests,
+            Observations = trace, DiscInput = input,
         };
 
         return new IdentificationResult(true, null, Finalize(proposals, evidence), model, PromptVersion,
-            usage.Input, usage.Output, usage.Total, usage.Requests);
+            usage.Input, usage.Output, usage.Total, usage.Requests, trace, input);
     }
 
     // ---- Stage A ---------------------------------------------------------------------------------
@@ -121,6 +123,7 @@ public sealed partial class OpenAiCompatibleIdentifier(
     {
         var user = new ChatMessage(ChatRole.User, [new Microsoft.Extensions.AI.TextContent(DescribeTitle(release, title))]);
         user.Contents.Add(new DataContent(title.ContactSheet!, "image/jpeg"));
+        if (title.SubtitleSheet is { } subtitles) user.Contents.Add(new DataContent(subtitles, "image/jpeg"));
         List<ChatMessage> messages = [new(ChatRole.System, Prompt("identify-title")), user];
 
         for (var attempt = 1; attempt <= 2; attempt++)
@@ -149,6 +152,9 @@ public sealed partial class OpenAiCompatibleIdentifier(
         if (t.AuthoringLabel is { } label) lines.Add($"Authoring label on the disc: {label}");
         if (t.Role is { Kind: not TitleRoleKind.Distinct } role) lines.Add($"Playlist role: {role.Kind} ({role.Reason})");
         if (t.MenuHint is { } menu) lines.Add($"Disc menu: {menu}");
+        if (t.SubtitleSheet is not null)
+            lines.Add("The second image stacks subtitle lines sampled across the title, in order: transcribe them into dialogue.");
+        if (t.Dialogue is { Length: > 0 } dialogue) lines.Add($"Dialogue sample:\n{Trim(dialogue, 1200)}");
         return string.Join('\n', lines);
     }
 
@@ -163,7 +169,8 @@ public sealed partial class OpenAiCompatibleIdentifier(
                 r.GetProperty("on_screen_text").GetString() ?? "",
                 r.GetProperty("description").GetString() ?? "",
                 r.GetProperty("suggested_name").GetString() ?? "",
-                Math.Clamp(r.GetProperty("confidence").GetDouble(), 0, 1));
+                Math.Clamp(r.GetProperty("confidence").GetDouble(), 0, 1),
+                r.TryGetProperty("dialogue", out var d) ? d.GetString() ?? "" : "");
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {
@@ -179,6 +186,7 @@ public sealed partial class OpenAiCompatibleIdentifier(
         {
             release = new { title = evidence.ReleaseTitle, year = evidence.Year, type = evidence.MediaType ?? "unknown" },
             tmdb_candidates = evidence.TmdbCandidates,
+            tmdb_episodes = evidence.Episodes,
             discs = evidence.DiscNames,
             disc_hints = evidence.DiscHints.Take(MaxHintStrings),
             titles = evidence.Titles.Select(t => new
@@ -193,6 +201,7 @@ public sealed partial class OpenAiCompatibleIdentifier(
                 role_detail = t.Role is { Kind: not TitleRoleKind.Distinct } r ? r.Reason : null,
                 menu = t.MenuHint,
                 audio = t.AudioLanguages,
+                dialogue = Dialogue(t, seen.GetValueOrDefault(t.Key)),
                 seen = seen.TryGetValue(t.Key, out var o)
                     ? new { kind = o.Kind, on_screen_text = o.OnScreenText, description = o.Description, suggested_name = o.SuggestedName, confidence = o.Confidence }
                     : null,
@@ -204,6 +213,14 @@ public sealed partial class OpenAiCompatibleIdentifier(
             DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
         });
     }
+
+    // Text subtitles/speech first (exact), else what stage A read off the rendered subtitles.
+    private static string? Dialogue(TitleEvidence t, TitleObservation? seen) =>
+        t.Dialogue is { Length: > 0 } text ? Trim(text, 600)
+        : seen is { Dialogue.Length: > 0 } ? Trim(seen.Dialogue, 600)
+        : null;
+
+    private static string Trim(string text, int max) => text.Length <= max ? text : text[..max] + "…";
 
     internal static IReadOnlyList<TitleProposal>? ParseProposals(string text, ReleaseEvidence evidence)
     {
@@ -350,9 +367,10 @@ public sealed partial class OpenAiCompatibleIdentifier(
             "on_screen_text": { "type": "string", "description": "Legible text from the frames, verbatim; empty if none." },
             "description": { "type": "string", "description": "One sentence on what the title shows." },
             "suggested_name": { "type": "string", "description": "Short human name, only from visible evidence." },
+            "dialogue": { "type": "string", "description": "Subtitle lines from the second image, verbatim and in order; empty if there is none." },
             "confidence": { "type": "number", "description": "0 to 1." }
           },
-          "required": ["kind", "on_screen_text", "description", "suggested_name", "confidence"]
+          "required": ["kind", "on_screen_text", "description", "suggested_name", "dialogue", "confidence"]
         }
         """).RootElement;
 

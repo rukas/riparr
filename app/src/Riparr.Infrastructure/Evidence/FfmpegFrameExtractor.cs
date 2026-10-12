@@ -64,6 +64,37 @@ public sealed class FfmpegFrameExtractor(IOptionsMonitor<RiparrOptions> options,
         return true;
     }
 
+    public async Task<SubtitleSample?> SampleSubtitlesAsync(
+        string videoPath, string imagePath, IReadOnlyCollection<string> preferredLanguages, CancellationToken ct = default)
+    {
+        var streams = await RunAsync(Ffprobe, SubtitleSampler.StreamsArgs(videoPath), ct);
+        if (streams is not { ExitCode: 0 } || SubtitleSampler.Choose(SubtitleSampler.ParseStreams(streams.Stdout), preferredLanguages) is not { } track)
+            return null;
+
+        if (track.IsText)
+        {
+            var srt = await RunAsync(Ffmpeg, SubtitleSampler.TextArgs(videoPath, track.Ordinal), ct);
+            var text = srt is { ExitCode: 0 } ? SubtitleSampler.SampleSrt(srt.Stdout) : "";
+            return text.Length == 0 ? null : new SubtitleSample(track.Language, false, text);
+        }
+
+        var cues = await RunAsync(Ffprobe, SubtitleSampler.CuesArgs(videoPath, track.Ordinal), ct);
+        var picks = cues is { ExitCode: 0 } ? SubtitleSampler.PickCues(SubtitleSampler.ParseCues(cues.Stdout)) : [];
+        if (picks.Count == 0) return null;
+
+        Directory.CreateDirectory(Path.GetDirectoryName(imagePath)!);
+        var temp = imagePath + ".tmp.jpg";
+        var sheet = await RunAsync(Ffmpeg, SubtitleSampler.SheetArgs(videoPath, track.Ordinal, picks, temp), ct);
+        if (sheet is not { ExitCode: 0 } || !File.Exists(temp))
+        {
+            logger.LogDebug("ffmpeg couldn't render subtitles of {File}: {Error}", videoPath, sheet?.Stderr.Trim());
+            TryDelete(temp);
+            return null;
+        }
+        File.Move(temp, imagePath, overwrite: true);
+        return new SubtitleSample(track.Language, true, null);
+    }
+
     private async Task<(double Duration, int Width, int Height)?> ProbeAsync(string videoPath, CancellationToken ct)
     {
         var result = await RunAsync(Ffprobe,
