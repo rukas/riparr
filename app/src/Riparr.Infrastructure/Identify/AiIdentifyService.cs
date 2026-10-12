@@ -1,0 +1,187 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Riparr.Core.Abstractions;
+using Riparr.Core.Configuration;
+using Riparr.Core.Evidence;
+using Riparr.Core.Identify;
+using Riparr.Core.Models;
+using Riparr.Core.Releases;
+using Riparr.Core.Tracks;
+using Riparr.Infrastructure.Evidence;
+
+namespace Riparr.Infrastructure.Identify;
+
+/// <summary>
+/// The "Suggest names" pipeline for a stored release: gather the evidence (contact sheets, playlist
+/// graph, disc hints, TMDB candidates), ask the <see cref="IDiscIdentifier"/>, and record the proposals
+/// on the release's titles. Applying them to the editable names is the caller's choice
+/// (<see cref="ProposalApplier"/>), except for the opt-in auto-apply after an identify rip.
+/// </summary>
+public sealed class AiIdentifyService(
+    IReleaseStore releases,
+    IDiscIdentifier identifier,
+    ContactSheetService sheets,
+    ITmdbClient tmdb,
+    IOptionsMonitor<RiparrOptions> options,
+    ILogger<AiIdentifyService> logger)
+{
+    private readonly ConcurrentDictionary<Guid, string> _status = new();
+
+    /// <summary>Raised when a release's run starts, progresses or ends.</summary>
+    public event Action<Guid>? Changed;
+
+    public bool Enabled => options.CurrentValue.Ai.Enabled;
+
+    public ResolvedAiSettings Settings => AiProviders.Resolve(options.CurrentValue.Ai);
+
+    /// <summary>Health check: can we reach the provider, and does it list the configured model?</summary>
+    public async Task<(bool Ok, string Message)> CheckProviderAsync(CancellationToken ct = default)
+    {
+        var settings = Settings;
+        if (settings.Problem is { } problem) return (false, problem);
+        try
+        {
+            var client = new OpenAI.OpenAIClient(
+                    new System.ClientModel.ApiKeyCredential(settings.ApiKey ?? "none"),
+                    new OpenAI.OpenAIClientOptions { Endpoint = new Uri(settings.BaseUrl), NetworkTimeout = TimeSpan.FromSeconds(20) })
+                .GetOpenAIModelClient();
+            var models = (await client.GetModelsAsync(ct)).Value.Select(m => m.Id).ToList();
+            var model = settings.Model!;
+            return models.Any(id => id == model || id.EndsWith("/" + model, StringComparison.Ordinal))
+                ? (true, $"{settings.Provider.Name} reachable · {model}")
+                : (false, $"{settings.Provider.Name} reachable, but it doesn't list model {model}.");
+        }
+        catch (Exception ex) when (ex is System.ClientModel.ClientResultException or HttpRequestException or TaskCanceledException)
+        {
+            return (false, OpenAiCompatibleIdentifier.Describe(ex));
+        }
+    }
+
+    /// <summary>Progress text while a run is going, else null.</summary>
+    public string? StatusFor(Guid releaseId) => _status.GetValueOrDefault(releaseId);
+
+    public async Task<ReleaseEvidence?> BuildEvidenceAsync(Guid releaseId, CancellationToken ct = default)
+    {
+        var release = await releases.GetAsync(releaseId, ct);
+        return release is null ? null : await BuildEvidenceAsync(release, ct);
+    }
+
+    public async Task<ReleaseEvidence> BuildEvidenceAsync(Release release, CancellationToken ct = default)
+    {
+        var preferred = TrackSelector.ParseLanguages(options.CurrentValue.Tracks.PreferredAudioLanguages);
+        var titles = new List<TitleEvidence>();
+        var hints = new List<string>();
+        var discNames = new List<string>();
+
+        foreach (var disc in release.Discs.OrderBy(d => d.DiscNumber))
+        {
+            discNames.Add($"Disc {disc.DiscNumber}: {disc.DiscName} ({disc.Format})");
+            var local = disc.DiscInfo.Titles.ToDictionary(t => t.Index);
+            var roles = PlaylistGraph.Classify(disc.DiscInfo.Titles, preferred);
+
+            if (disc.Hints?.BluRay is { } bd)
+            {
+                if (bd.Title is { } name) hints.Add($"Disc {disc.DiscNumber} metadata title: {name}");
+                if (bd.Metadata.FirstOrDefault(m => m.SetCount > 1) is { SetNumber: int n, SetCount: int of })
+                    hints.Add($"Disc {disc.DiscNumber} metadata: disc {n} of {of}");
+                hints.AddRange(bd.AuthoringStrings);
+            }
+
+            foreach (var t in disc.Titles.Where(t => t.RipStatus == RipJobStatus.Completed).OrderBy(t => t.Index))
+            {
+                local.TryGetValue(t.Index, out var lt);
+                var sheetPath = sheets.SheetPath(release.Id, disc.DiscNumber, t.Index);
+                byte[]? sheet = null;
+                if (t.HasContactSheet && File.Exists(sheetPath))
+                {
+                    try { sheet = await File.ReadAllBytesAsync(sheetPath, ct); }
+                    catch (IOException ex) { logger.LogDebug(ex, "Couldn't read contact sheet {Path}", sheetPath); }
+                }
+
+                string? menu = null;
+                if (disc.Hints?.Dvd is { } dvd && int.TryParse(lt?.OriginalTitleId, out var dvdTitle))
+                    menu = dvd.MenuSummary(dvdTitle);
+
+                titles.Add(new TitleEvidence(
+                    disc.DiscNumber, t.Index, t.Duration, lt?.DurationSeconds, t.DisplaySize, t.Chapters,
+                    string.IsNullOrEmpty(t.SourceFile) ? null : t.SourceFile,
+                    lt is { Comment.Length: > 0, SourceFile.Length: > 0 } ? lt.Comment : null,
+                    roles.GetValueOrDefault(t.Index),
+                    menu,
+                    lt is null ? [] : TrackSelector.DistinctLanguages(lt.Tracks, TrackType.Audio).ToList(),
+                    sheet));
+            }
+        }
+
+        return new ReleaseEvidence(
+            release.MediaTitle ?? release.DisplayName, release.Year, release.MediaType, discNames, titles,
+            hints.Distinct().ToList(), await TmdbCandidatesAsync(release, ct));
+    }
+
+    private async Task<IReadOnlyList<string>> TmdbCandidatesAsync(Release release, CancellationToken ct)
+    {
+        var candidates = new List<string>();
+        if (!string.IsNullOrEmpty(release.TmdbId)) candidates.Add($"Chosen by the user: TMDB {release.MediaType ?? "title"} {release.TmdbId}");
+        if (!tmdb.IsConfigured || string.IsNullOrWhiteSpace(release.MediaTitle)) return candidates;
+        try
+        {
+            var search = await tmdb.SearchAsync(release.MediaTitle, release.MediaType, ct);
+            candidates.AddRange(search.Hits.Take(5).Select(h => $"{h.Title}{(h.Year is int y ? $" ({y})" : "")} [{h.MediaType}, TMDB {h.Id}]"));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            logger.LogDebug(ex, "TMDB search for AI evidence failed");
+        }
+        return candidates;
+    }
+
+    /// <summary>Run the identifier for a release and record its proposals. Doesn't touch the names.</summary>
+    public async Task<IdentificationResult> SuggestAsync(Guid releaseId, CancellationToken ct = default)
+    {
+        if (!_status.TryAdd(releaseId, "Gathering evidence…"))
+            return IdentificationResult.Fail("Suggestions are already running for this release.");
+        Changed?.Invoke(releaseId);
+        try
+        {
+            var evidence = await BuildEvidenceAsync(releaseId, ct);
+            if (evidence is null) return IdentificationResult.Fail("Release not found.");
+
+            var progress = new Progress<string>(text =>
+            {
+                _status[releaseId] = text;
+                Changed?.Invoke(releaseId);
+            });
+            var result = await identifier.IdentifyAsync(evidence, progress, ct);
+            logger.LogInformation(
+                "AI identify for {Release}: {Ok} — {Count} proposal(s), {Requests} request(s), {Tokens} tokens ({Model})",
+                evidence.ReleaseTitle, result.Ok ? "ok" : result.Error, result.Proposals.Count, result.Requests,
+                result.TotalTokens, result.Model);
+
+            if (result.Ok)
+                await releases.UpdateAsync(releaseId, r => ProposalApplier.Record(r, result, DateTimeOffset.UtcNow), ct);
+            return result;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "AI identify failed for release {ReleaseId}", releaseId);
+            return IdentificationResult.Fail(ex.Message);
+        }
+        finally
+        {
+            _status.TryRemove(releaseId, out _);
+            Changed?.Invoke(releaseId);
+        }
+    }
+
+    /// <summary>After an identify rip: when the user opted in (AI enabled + an auto-apply confidence),
+    /// suggest names and fill blank ones at or above that confidence.</summary>
+    public async Task AutoSuggestAsync(Guid releaseId, CancellationToken ct = default)
+    {
+        var ai = options.CurrentValue.Ai;
+        if (!ai.Enabled || ai.AutoApplyConfidence is not double threshold) return;
+        var result = await SuggestAsync(releaseId, ct);
+        if (result.Ok)
+            await releases.UpdateAsync(releaseId, r => ProposalApplier.Apply(r, threshold), ct);
+    }
+}

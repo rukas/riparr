@@ -122,6 +122,14 @@
                      OnCommit='v => Save("MakeMkv:MinLengthSeconds", v)'>
             <Hint>Titles shorter than this are ignored (MakeMKV <code>--minlength</code>). Filters out menu loops and short filler.</Hint>
         </SettingText>
+
+        <h4 class="settings-subhead">Other tools</h4>
+        <SettingText Label="ffmpeg path" Value="@_opts.Tools.FfmpegPath" Mono
+                     Placeholder="blank = ffmpeg on PATH"
+                     Locked="@Locked("Tools:FfmpegPath")" EnvVar="@Env("Tools:FfmpegPath")"
+                     OnCommit='v => Save("Tools:FfmpegPath", v)'>
+            <Hint>Used for contact sheets of unidentified rips. <code>ffprobe</code> must sit next to it. The Docker image includes both.</Hint>
+        </SettingText>
     }
 
     @* ─────────────── TRACK SELECTION ─────────────── *@
@@ -313,6 +321,92 @@
             </Hint>
         </SettingText>
     }
+    @* ─────────────── AI ─────────────── *@
+    else if (_tab == "ai")
+    {
+        var ai = Riparr.Core.Identify.AiProviders.Resolve(_opts.Ai);
+        <h3 class="panel-title">AI</h3>
+        <p class="text-secondary panel-lede">
+            Suggest names for the titles of discs TheDiscDB doesn't know, from their contact sheets, the disc's
+            own labels and menus, and TMDB. Nothing is sent until you press <strong>Suggest names</strong> on a
+            release — and you see what will be sent first.
+        </p>
+
+        <SettingToggle Label="Enable AI suggestions" Value="@_opts.Ai.Enabled"
+                       Locked="@Locked("Ai:Enabled")" EnvVar="@Env("Ai:Enabled")"
+                       OnCommit='v => SaveBool("Ai:Enabled", v)'>
+            <Hint>Shows <strong>Suggest names</strong> on unidentified releases.</Hint>
+        </SettingToggle>
+
+        <div class="mb-3">
+            <label class="form-label small fw-semibold mb-1" for="aiProvider">Provider</label>
+            <select id="aiProvider" class="form-select form-select-sm" style="max-width: 16rem;"
+                    value="@ai.Provider.Name" disabled="@Locked("Ai:Provider")"
+                    @onchange='e => Save("Ai:Provider", e.Value?.ToString())'>
+                @foreach (var p in Riparr.Core.Identify.AiProviders.All)
+                {
+                    <option value="@p.Name">@p.Name</option>
+                }
+            </select>
+            <div class="form-text">
+                Fills in the defaults below. <strong>Custom</strong> is any OpenAI-compatible server — e.g. a local
+                Ollama (<code>http://host:11434/v1/</code>), llama.cpp or LM Studio.
+                @if (ai.Provider.Name == "Gemini")
+                {
+                    <span>A <strong>billing-enabled</strong> Gemini key is recommended: free-tier inputs may be used for
+                    training, and its per-minute and per-day limits are tight for a whole disc.</span>
+                }
+            </div>
+        </div>
+
+        <SettingText Label="API key" Type="password" Value="@_opts.Ai.ApiKey" Mono
+                     Placeholder="@(ai.Provider.KeyEnvVar is { } v ? $"blank = {v} environment variable" : "optional for local servers")"
+                     Locked="@Locked("Ai:ApiKey")" EnvVar="@Env("Ai:ApiKey")"
+                     OnCommit='v => Save("Ai:ApiKey", v)'>
+            <Hint>
+                @if (ai.ApiKey is null) { <span class="text-warning">No key found.</span> }
+                else { <span class="text-success">Key found.</span> }
+            </Hint>
+        </SettingText>
+
+        <SettingText Label="Base URL" Value="@_opts.Ai.BaseUrl" Mono
+                     Placeholder="@(string.IsNullOrEmpty(ai.Provider.BaseUrl) ? "required for Custom" : $"blank = {ai.Provider.BaseUrl}")"
+                     Locked="@Locked("Ai:BaseUrl")" EnvVar="@Env("Ai:BaseUrl")"
+                     OnCommit='v => Save("Ai:BaseUrl", v)' />
+
+        <SettingText Label="Model" Value="@_opts.Ai.Model" Mono
+                     Placeholder="@(ai.Provider.DefaultModel is { } m ? $"blank = {m}" : "required")"
+                     Locked="@Locked("Ai:Model")" EnvVar="@Env("Ai:Model")"
+                     OnCommit='v => Save("Ai:Model", v)'>
+            <Hint>The model must accept images and JSON-schema output for the best results.</Hint>
+        </SettingText>
+
+        <SettingText Label="Reasoning effort" Value="@_opts.Ai.ReasoningEffort" Mono Placeholder="blank = the model's default"
+                     Locked="@Locked("Ai:ReasoningEffort")" EnvVar="@Env("Ai:ReasoningEffort")"
+                     OnCommit='v => Save("Ai:ReasoningEffort", v)'>
+            <Hint><code>low</code> is as accurate as higher settings for naming and much faster.</Hint>
+        </SettingText>
+
+        <SettingText Label="Requests per minute" Type="number" Value="@Fmt(_opts.Ai.RequestsPerMinute)"
+                     Locked="@Locked("Ai:RequestsPerMinute")" EnvVar="@Env("Ai:RequestsPerMinute")"
+                     OnCommit='v => Save("Ai:RequestsPerMinute", v)'>
+            <Hint>0 = the provider default (@ai.Provider.DefaultRequestsPerMinute). Rate-limit errors are retried after the delay the server asks for.</Hint>
+        </SettingText>
+
+        <SettingText Label="Auto-apply confidence" Value="@Fmt(_opts.Ai.AutoApplyConfidence)" Mono Placeholder="blank = off"
+                     Locked="@Locked("Ai:AutoApplyConfidence")" EnvVar="@Env("Ai:AutoApplyConfidence")"
+                     OnCommit='v => Save("Ai:AutoApplyConfidence", v)'>
+            <Hint>
+                0-1. When set, names are suggested automatically after an identify rip and fill blank names at or above
+                this confidence. You still review and promote. Off by default.
+            </Hint>
+        </SettingText>
+
+        @if (ai.Problem is { } problem && _opts.Ai.Enabled)
+        {
+            <div class="alert alert-warning py-2 small">@problem</div>
+        }
+    }
             </div>
         </div>
     </div>
@@ -334,6 +428,7 @@
         ("naming", "Naming"),
         ("discdb", "TheDiscDB"),
         ("tmdb", "TMDB"),
+        ("ai", "AI"),
     ];
 
     protected override void OnInitialized()

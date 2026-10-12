@@ -66,9 +66,9 @@ LABEL org.opencontainers.image.title="Riparr" \
 
 # Runtime deps: MakeMKV's shared libs (ssl/expat/avcodec), eject(1) for the drive-eject fallback,
 # gosu for PUID/PGID privilege drop, curl for the MAKEMKV_KEY=BETA key fetch (see entrypoint),
-# ca-certificates for DiscDB/Amazon HTTPS.
+# ca-certificates for DiscDB/Amazon HTTPS, ffmpeg (+ffprobe) for contact sheets of identify rips.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates libssl3 libexpat1 libavcodec-extra gosu eject curl \
+        ca-certificates libssl3 libexpat1 libavcodec-extra gosu eject curl ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 # Bring in the compiled MakeMKV (binary + proprietary libs + data).

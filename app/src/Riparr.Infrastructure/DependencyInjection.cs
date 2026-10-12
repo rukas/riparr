@@ -4,6 +4,9 @@ using Riparr.Infrastructure.Amazon;
 using Riparr.Infrastructure.Degraded;
 using Riparr.Infrastructure.DiscDb;
 using Riparr.Infrastructure.Drives;
+using Riparr.Core.Identify;
+using Riparr.Infrastructure.Evidence;
+using Riparr.Infrastructure.Identify;
 using Riparr.Infrastructure.Jobs;
 using Riparr.Infrastructure.MakeMkv;
 using Riparr.Infrastructure.Mock;
@@ -107,6 +110,14 @@ public static class DependencyInjection
         // and is the durable backing for rip history and the contributions view.
         services.AddSingleton<IReleaseStore, SqliteReleaseStore>();
         services.AddHostedService<RipJobWorker>();
+        // Contact sheets (ffmpeg) for identify rips: made after a rip finishes, served by id on
+        // /api/media, pruned once their release is promoted or deleted.
+        services.AddSingleton<IFrameExtractor, FfmpegFrameExtractor>();
+        services.AddSingleton<ContactSheetService>();
+        services.AddHostedService<EvidenceJanitor>();
+        // AI-assisted naming ("Suggest names"): one OpenAI-compatible identifier for every provider.
+        services.AddSingleton<IDiscIdentifier, OpenAiCompatibleIdentifier>();
+        services.AddSingleton<AiIdentifyService>();
         // Moves named identify rips from staging into the library ("Promote to library" on /contributions).
         // Plain file+store I/O, so it works in mock mode too.
         services.AddSingleton<PromotionService>();

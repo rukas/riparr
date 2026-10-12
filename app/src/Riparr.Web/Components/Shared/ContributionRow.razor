@@ -11,6 +11,9 @@
 @using Riparr.Core.Models
 @using Riparr.Core.Promotion
 @using Riparr.Core.Releases
+@using Riparr.Core.Identify
+@using Riparr.Infrastructure.Evidence
+@using Riparr.Infrastructure.Identify
 @using Riparr.Infrastructure.Promotion
 @using Riparr.Infrastructure.Services
 @using Riparr.Web.Components.Pages
@@ -22,6 +25,9 @@
 @inject SessionState Session
 @inject NavigationManager Nav
 @inject PromotionService Promoter
+@inject ContactSheetService Sheets
+@inject AiIdentifyService Ai
+@inject UiState Ui
 @inject IOptionsMonitor<RiparrOptions> Opts
 @inject IJSRuntime JS
 
@@ -421,6 +427,52 @@
                 </ul>
             </details>
 
+            @if (Ai.Enabled)
+            {
+                <div class="ai-suggest mb-2" style="max-width: 48rem;">
+                    @if (Ai.StatusFor(release.Id) is { } aiStatus)
+                    {
+                        <span class="text-muted small"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> @aiStatus</span>
+                    }
+                    else if (_aiPreview is { } preview)
+                    {
+                        var settings = Ai.Settings;
+                        var (images, bytes) = preview.Payload;
+                        <div class="border rounded p-2 small">
+                            @if (settings.Problem is { } problem)
+                            {
+                                <div class="text-warning mb-2">@problem</div>
+                                <button class="btn btn-sm btn-outline-secondary" @onclick='() => Ui.OpenSettings("ai")'>Open AI settings</button>
+                                <button class="btn btn-sm btn-link" @onclick="() => _aiPreview = null">Close</button>
+                            }
+                            else
+                            {
+                                <div class="mb-2">
+                                    Will send <strong>@images contact sheet@(images == 1 ? "" : "s")</strong> (~@(bytes / 1024) KB) and the
+                                    metadata of @preview.Titles.Count title@(preview.Titles.Count == 1 ? "" : "s") (lengths, the disc's own
+                                    labels and menus@(preview.TmdbCandidates.Count > 0 ? ", TMDB matches" : "")) to
+                                    <strong>@settings.Provider.Name</strong> (<code>@settings.Model</code>), in about @(images + 1) requests.
+                                    No video, audio or files leave this machine.
+                                </div>
+                                <button class="btn btn-sm btn-primary" @onclick="() => SuggestNamesAsync(release)">Send</button>
+                                <button class="btn btn-sm btn-link" @onclick="() => _aiPreview = null">Cancel</button>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <button class="btn btn-sm btn-outline-primary" @onclick="() => PreviewSuggestAsync(release)"
+                                title="Ask the AI to propose names and types from the contact sheets and the disc's own labels">
+                            Suggest names
+                        </button>
+                        @if (_aiMessage is not null)
+                        {
+                            <span class="small ms-2 @(_aiMessageIsError ? "text-danger" : "text-success")">@_aiMessage</span>
+                        }
+                    }
+                </div>
+            }
+
             @foreach (var disc in release.Discs.OrderBy(d => d.DiscNumber))
             {
                 <div class="d-flex align-items-center gap-2 mt-3 mb-1" style="max-width: 48rem;" @key="disc.ContentHash">
@@ -445,11 +497,26 @@
                         <span class="text-warning" title="Unusual slug — convention is blu-ray / 4k / dvd, with -2, -3 for further discs of the same format">⚠</span>
                     }
                     @if (DiscBadge(disc) is { } b) { <span class="badge bg-@b.Color">@b.Text</span> }
-                    <button class="btn btn-sm btn-outline-danger ms-auto text-nowrap"
-                            @onclick="() => RemoveDiscAsync(release, disc)"
-                            title="Delete this disc from the contribution and remove its ripped files from disk">
-                        Remove disc
-                    </button>
+                    <div class="ms-auto d-flex align-items-center gap-2">
+                        @if (Sheets.IsRunning(release.Id))
+                        {
+                            <span class="text-muted small text-nowrap">
+                                <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Making contact sheets…
+                            </span>
+                        }
+                        else if (disc.Titles.Any(t => t.RipStatus == RipJobStatus.Completed && !t.HasContactSheet && t.OutputPath is not null))
+                        {
+                            <button class="btn btn-sm btn-outline-secondary text-nowrap" @onclick="() => MakeSheetsAsync(release)"
+                                    title="Grab nine frames from each ripped title so you can tell them apart without playing them">
+                                Make contact sheets
+                            </button>
+                        }
+                        <button class="btn btn-sm btn-outline-danger text-nowrap"
+                                @onclick="() => RemoveDiscAsync(release, disc)"
+                                title="Delete this disc from the contribution and remove its ripped files from disk">
+                            Remove disc
+                        </button>
+                    </div>
                 </div>
 
                 @* Whole-disc shortcut: a disc usually holds one movie (e.g. the DVD of a single film), so
@@ -510,6 +577,13 @@
                                     @if (title.OutputPath is { } path)
                                     {
                                         <span title="@path">@System.IO.Path.GetFileName(path)</span>
+                                        @if (title.HasContactSheet)
+                                        {
+                                            var sheetUrl = $"api/media/{release.Id}/{disc.DiscNumber}/{title.Index}/sheet.jpg";
+                                            <a class="d-block mt-1" href="@sheetUrl" target="_blank" title="Open the contact sheet full size">
+                                                <img class="contact-sheet-thumb" src="@sheetUrl" alt="Frames from title @title.Index" loading="lazy" />
+                                            </a>
+                                        }
                                     }
                                     else
                                     {
@@ -528,6 +602,20 @@
                                     <input class="form-control form-control-sm" @bind="title.DiscDbName"
                                            placeholder="@NamePlaceholder(release, title)" title="@NameHint(title)"
                                            disabled="@(!title.Included)" />
+                                    @if (title.Proposal is { } proposal)
+                                    {
+                                        <div class="form-text">
+                                            <span class="badge @ConfidenceCss(proposal.Confidence)" title="@ProposalTooltip(proposal)">
+                                                AI @proposal.Confidence.ToString("P0")
+                                            </span>
+                                            @if (!string.Equals(proposal.Name, title.DiscDbName, StringComparison.Ordinal))
+                                            {
+                                                <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline"
+                                                        title="Use the AI's suggestion for this title"
+                                                        @onclick="() => UseProposal(title, proposal)">use "@proposal.Name"</button>
+                                            }
+                                        </div>
+                                    }
                                 </td>
                                 <td>
                                     @* Options mirror the itemType vocabulary the DiscDB catalogue actually uses;
@@ -870,7 +958,96 @@
     protected override void OnInitialized()
     {
         Promoter.Changed += OnPromoterChanged;
+        Sheets.Changed += OnSheetsChanged;
+        Ai.Changed += OnAiChanged;
         _wasPromoting = Promoting;
+    }
+
+    // ---- AI suggestions ----
+
+    private ReleaseEvidence? _aiPreview;
+    private string? _aiMessage;
+    private bool _aiMessageIsError;
+
+    private async Task PreviewSuggestAsync(Release release)
+    {
+        _aiMessage = null;
+        _aiPreview = await Ai.BuildEvidenceAsync(release.Id);
+        if (_aiPreview is null) _aiMessage = "Save the release first.";
+    }
+
+    private async Task SuggestNamesAsync(Release release)
+    {
+        _aiPreview = null;
+        var result = await Ai.SuggestAsync(release.Id);
+        _aiMessageIsError = !result.Ok;
+        if (!result.Ok)
+        {
+            _aiMessage = result.Error;
+            return;
+        }
+        // Copy the recorded proposals onto the copy being edited, then fill only the blank names.
+        if (await ReleaseStore.GetAsync(release.Id) is { } fresh)
+        {
+            foreach (var disc in release.Discs)
+            foreach (var title in disc.Titles)
+                title.Proposal = fresh.FindDisc(disc.ContentHash)?.Titles.FirstOrDefault(t => t.Index == title.Index)?.Proposal ?? title.Proposal;
+        }
+        var filled = ProposalApplier.Apply(release);
+        _aiMessage = $"Suggested {result.Proposals.Count} title(s), filled {filled} blank name(s): review them, then Save. " +
+                     $"({result.Requests} requests, {result.TotalTokens:N0} tokens)";
+    }
+
+    private static void UseProposal(ReleaseTitle title, AiProposal proposal)
+    {
+        title.DiscDbName = proposal.Name;
+        title.Type = proposal.Type;
+        if (proposal.Type == "Episode")
+        {
+            title.Season = proposal.Season ?? title.Season;
+            title.Episode = proposal.Episode ?? title.Episode;
+        }
+        if (!proposal.Keep) title.PromoteToLibrary = false;
+    }
+
+    private static string ProposalTooltip(AiProposal p) =>
+        $"{p.Type}{(p.Keep ? "" : ", not for the library")}: {p.Reason} ({p.Model})";
+
+    private static string ConfidenceCss(double confidence) =>
+        confidence >= 0.8 ? "bg-success" : confidence >= 0.5 ? "bg-warning text-dark" : "bg-secondary";
+
+    private void OnAiChanged(Guid changedId)
+    {
+        if (changedId == Release.Id) InvokeAsync(StateHasChanged);
+    }
+
+    private async Task MakeSheetsAsync(Release release)
+    {
+        _error = null;
+        var made = await Sheets.GenerateAsync(release.Id);
+        if (made == 0)
+            _error = "No contact sheets were made — check that ffmpeg is installed (see Health) and the ripped files still exist.";
+    }
+
+    // Sheets are generated in the background (after a rip, or the button). When a run for this release
+    // ends, copy the fresh flags onto the in-memory copy being edited so the thumbnails appear without
+    // discarding unsaved edits.
+    private void OnSheetsChanged(Guid changedId)
+    {
+        if (changedId != Release.Id) return;
+        InvokeAsync(async () =>
+        {
+            if (!Sheets.IsRunning(changedId) && await ReleaseStore.GetAsync(changedId) is { } fresh)
+            {
+                foreach (var disc in Release.Discs)
+                foreach (var title in disc.Titles)
+                {
+                    title.HasContactSheet = fresh.FindDisc(disc.ContentHash)?.Titles
+                        .FirstOrDefault(t => t.Index == title.Index)?.HasContactSheet ?? title.HasContactSheet;
+                }
+            }
+            StateHasChanged();
+        });
     }
 
     // Reflect promote start/tick/finish. When a run this row was showing ends, reload the host list so the
@@ -895,6 +1072,8 @@
     public void Dispose()
     {
         Promoter.Changed -= OnPromoterChanged;
+        Sheets.Changed -= OnSheetsChanged;
+        Ai.Changed -= OnAiChanged;
         _debounceCts?.Cancel();
         _debounceCts?.Dispose();
     }

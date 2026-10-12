@@ -2,6 +2,7 @@
 @rendermode InteractiveServer
 @using Riparr.Infrastructure.Services
 @inject HealthService HealthSvc
+@inject Riparr.Infrastructure.Identify.AiIdentifyService Ai
 
 <PageTitle>Health</PageTitle>
 
@@ -43,6 +44,39 @@ else
                 <td>@Badge(_status.DriveAccess)</td>
             </tr>
             <tr>
+                <td>ffmpeg <span class="text-muted small">(contact sheets)</span></td>
+                <td>
+                    @if (_status.FfmpegVersion is { } ffmpeg)
+                    {
+                        <span class="badge bg-success" title="@ffmpeg">Yes</span>
+                        <span class="text-muted small ms-1">@ffmpeg.Replace("ffmpeg version ", "").Split(' ')[0]</span>
+                    }
+                    else
+                    {
+                        <span class="badge bg-secondary">No</span>
+                        <span class="text-muted small ms-1">set its path in Settings → MakeMKV</span>
+                    }
+                </td>
+            </tr>
+            <tr>
+                <td>AI suggestions</td>
+                <td>
+                    @if (!Ai.Enabled)
+                    {
+                        <span class="badge bg-secondary">Off</span>
+                    }
+                    else if (_ai is null)
+                    {
+                        <span class="text-muted small">checking…</span>
+                    }
+                    else
+                    {
+                        <span class="badge @(_ai.Value.Ok ? "bg-success" : "bg-warning text-dark")">@(_ai.Value.Ok ? "Yes" : "Problem")</span>
+                        <span class="text-muted small ms-1">@_ai.Value.Message</span>
+                    }
+                </td>
+            </tr>
+            <tr>
                 <td>Browser extension</td>
                 <td>
                     @if (!_status.ExtensionSyncEnabled)
@@ -70,10 +104,12 @@ else
 
 @code {
     private HealthStatus? _status;
+    private (bool Ok, string Message)? _ai;
 
     protected override async Task OnInitializedAsync()
     {
         _status = await HealthSvc.GetStatusAsync();
+        if (Ai.Enabled) _ai = await Ai.CheckProviderAsync();
     }
 
     private static MarkupString Badge(bool ok) =>

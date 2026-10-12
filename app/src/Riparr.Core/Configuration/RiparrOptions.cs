@@ -17,6 +17,8 @@ public sealed class RiparrOptions
     public TrackSelectionOptions Tracks { get; set; } = new();
     public MonitorOptions Monitor { get; set; } = new();
     public MockOptions Mock { get; set; } = new();
+    public ToolsOptions Tools { get; set; } = new();
+    public AiOptions Ai { get; set; } = new();
 
     /// <summary>
     /// Folder for app state (the SQLite job-history DB, the settings overrides file). Relative paths
@@ -24,6 +26,48 @@ public sealed class RiparrOptions
     /// container recreation (e.g. <c>Riparr__DataPath=/config</c>).
     /// </summary>
     public string DataPath { get; set; } = "data";
+}
+
+/// <summary>
+/// AI-assisted naming of unidentified discs. One OpenAI-compatible client serves every backend:
+/// <see cref="Provider"/> picks defaults for <see cref="BaseUrl"/>/<see cref="Model"/>/<see cref="RequestsPerMinute"/>
+/// (see <c>AiProviders</c>); "Custom" covers any other OpenAI-compatible server. Nothing is sent
+/// anywhere until the user asks for suggestions, unless <see cref="AutoApplyConfidence"/> is set.
+/// </summary>
+public sealed class AiOptions
+{
+    public bool Enabled { get; set; }
+
+    /// <summary>"Gemini" (default), "OpenAI" or "Custom".</summary>
+    public string Provider { get; set; } = "Gemini";
+
+    /// <summary>OpenAI-compatible base URL; blank uses the provider's.</summary>
+    public string? BaseUrl { get; set; }
+
+    /// <summary>API key; blank falls back to the provider's usual environment variable
+    /// (<c>GEMINI_API_KEY</c> / <c>OPENAI_API_KEY</c>).</summary>
+    public string? ApiKey { get; set; }
+
+    /// <summary>Model id; blank uses the provider's default.</summary>
+    public string? Model { get; set; }
+
+    /// <summary>"none", "minimal", "low", "medium", "high"; blank leaves the model's default.</summary>
+    public string? ReasoningEffort { get; set; } = "low";
+
+    /// <summary>Client-side request pacing; 0 uses the provider's default.</summary>
+    public int RequestsPerMinute { get; set; }
+
+    /// <summary>When set (0-1), names are suggested automatically after an identify rip's contact sheets
+    /// are made, and proposals at or above this confidence fill blank names. Blank = off.</summary>
+    public double? AutoApplyConfidence { get; set; }
+}
+
+/// <summary>External tools Riparr shells out to besides MakeMKV.</summary>
+public sealed class ToolsOptions
+{
+    /// <summary>Path to <c>ffmpeg</c> (contact sheets). Blank looks it up on PATH; <c>ffprobe</c> is
+    /// expected next to it. The Docker image installs both.</summary>
+    public string? FfmpegPath { get; set; }
 }
 
 public sealed class MakeMkvOptions
