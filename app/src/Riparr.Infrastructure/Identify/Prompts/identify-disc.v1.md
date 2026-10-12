@@ -31,4 +31,9 @@ Rules:
 - Names are short, human, and free of the film's title unless it's part of the on-screen name.
 - confidence (0-1) is how sure you are of the type AND name together. reason is one short sentence
   naming the evidence.
+- TV discs: when tmdb_episodes is given, match each episode title to an episode by its dialogue,
+  on-screen text and length (TMDB runtimes are approximate, usually rounded up). Name it with the
+  episode's TMDB name and fill season and episode. Episodes on a disc are usually consecutive and in
+  title order, but trust dialogue over order. Without dialogue, say the match is by order/length and
+  lower the confidence.
 - Answer for every title key you were given, exactly once.

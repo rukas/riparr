@@ -18,7 +18,7 @@ namespace Riparr.Infrastructure.Identify;
 /// on the release's titles. Applying them to the editable names is the caller's choice
 /// (<see cref="ProposalApplier"/>), except for the opt-in auto-apply after an identify rip.
 /// </summary>
-public sealed class AiIdentifyService(
+public sealed partial class AiIdentifyService(
     IReleaseStore releases,
     IDiscIdentifier identifier,
     ContactSheetService sheets,
@@ -103,6 +103,20 @@ public sealed class AiIdentifyService(
                 if (disc.Hints?.Dvd is { } dvd && int.TryParse(lt?.OriginalTitleId, out var dvdTitle))
                     menu = dvd.MenuSummary(dvdTitle);
 
+                byte[]? subtitles = null;
+                string? dialogue = null;
+                if (t.SubtitlesSampled)
+                {
+                    var subsPath = sheets.SubtitleSheetPath(release.Id, disc.DiscNumber, t.Index);
+                    var textPath = sheets.DialoguePath(release.Id, disc.DiscNumber, t.Index);
+                    try
+                    {
+                        if (File.Exists(subsPath)) subtitles = await File.ReadAllBytesAsync(subsPath, ct);
+                        if (File.Exists(textPath)) dialogue = await File.ReadAllTextAsync(textPath, ct);
+                    }
+                    catch (IOException ex) { logger.LogDebug(ex, "Couldn't read subtitle sample for {Title}", t.Index); }
+                }
+
                 titles.Add(new TitleEvidence(
                     disc.DiscNumber, t.Index, t.Duration, lt?.DurationSeconds, t.DisplaySize, t.Chapters,
                     string.IsNullOrEmpty(t.SourceFile) ? null : t.SourceFile,
@@ -110,14 +124,44 @@ public sealed class AiIdentifyService(
                     roles.GetValueOrDefault(t.Index),
                     menu,
                     lt is null ? [] : TrackSelector.DistinctLanguages(lt.Tracks, TrackType.Audio).ToList(),
-                    sheet));
+                    sheet, subtitles, dialogue));
             }
         }
 
         return new ReleaseEvidence(
             release.MediaTitle ?? release.DisplayName, release.Year, release.MediaType, discNames, titles,
-            hints.Distinct().ToList(), await TmdbCandidatesAsync(release, ct));
+            hints.Distinct().ToList(), await TmdbCandidatesAsync(release, ct), await EpisodesAsync(release, ct));
     }
+
+    /// <summary>A TV release's TMDB episode list for the season its discs hold: the season already set on
+    /// its titles, else one named in a disc name ("Season 2", "S02"), else season 1.</summary>
+    private async Task<IReadOnlyList<string>?> EpisodesAsync(Release release, CancellationToken ct)
+    {
+        if (!tmdb.IsConfigured || release.TmdbId is not { Length: > 0 } tvId
+            || !string.Equals(release.MediaType, "Series", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var season = release.Discs.SelectMany(d => d.Titles).Select(t => t.Season).OfType<int>()
+            .GroupBy(s => s).OrderByDescending(g => g.Count()).Select(g => (int?)g.Key).FirstOrDefault()
+            ?? release.Discs.Select(d => SeasonInName().Match(d.DiscName)).Where(m => m.Success)
+                .Select(m => (int?)int.Parse(m.Groups[1].Value)).FirstOrDefault()
+            ?? 1;
+        try
+        {
+            var found = await tmdb.GetSeasonAsync(tvId, season, ct);
+            return found?.Episodes.Select(e =>
+                    $"S{found.Number:00}E{e.Number:00} \"{e.Name}\" ({e.RuntimeMinutes?.ToString() ?? "?"} min): {e.Overview}")
+                .ToList();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            logger.LogDebug(ex, "TMDB season lookup failed");
+            return null;
+        }
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"(?:season\s*|\bs)0*(\d{1,2})\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex SeasonInName();
 
     private async Task<IReadOnlyList<string>> TmdbCandidatesAsync(Release release, CancellationToken ct)
     {

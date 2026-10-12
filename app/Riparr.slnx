@@ -4,6 +4,9 @@
     <Project Path="src/Riparr.Infrastructure/Riparr.Infrastructure.csproj" />
     <Project Path="src/Riparr.Web/Riparr.Web.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Riparr.Eval/Riparr.Eval.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Riparr.Tests/Riparr.Tests.csproj" />
   </Folder>
