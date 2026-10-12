@@ -26,7 +26,8 @@ public class AiSettingsBindingTests
         var options = Bind(new() { ["Riparr:Ai:SpeechModel"] = "", ["Riparr:Tracks:PreferredAudioLanguages"] = "" });
 
         Assert.Equal(0, options.Ai.RequestsPerMinute);
-        Assert.Null(options.Ai.AutoApplyConfidence);
+        Assert.False(options.Ai.AutoSuggest);
+        Assert.Equal(0.8, options.Ai.AutoApplyConfidence);
         Assert.Equal("", options.Tracks.PreferredAudioLanguages);
     }
 }

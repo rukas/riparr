@@ -60,7 +60,7 @@ public sealed class FeaturesOptions
 /// AI-assisted naming of unidentified discs. One OpenAI-compatible client serves every backend:
 /// <see cref="Provider"/> picks defaults for <see cref="BaseUrl"/>/<see cref="Model"/>/<see cref="RequestsPerMinute"/>
 /// (see <c>AiProviders</c>); "Custom" covers any other OpenAI-compatible server. Nothing is sent
-/// anywhere until the user asks for suggestions, unless <see cref="AutoApplyConfidence"/> is set.
+/// anywhere until the user asks for suggestions, unless <see cref="AutoSuggest"/> is on.
 /// </summary>
 public sealed class AiOptions
 {
@@ -85,9 +85,15 @@ public sealed class AiOptions
     /// <summary>Client-side request pacing; 0 uses the provider's default.</summary>
     public int RequestsPerMinute { get; set; }
 
-    /// <summary>When set (0-1), names are suggested automatically after an identify rip's contact sheets
-    /// are made, and proposals at or above this confidence fill blank names. Blank = off.</summary>
-    public double? AutoApplyConfidence { get; set; }
+    /// <summary>Suggest names automatically after an identify rip's contact sheets are made, filling blank
+    /// names whose suggestion reaches <see cref="AutoApplyConfidence"/>. Off: only the button sends anything.</summary>
+    public bool AutoSuggest { get; set; }
+
+    /// <summary>Minimum confidence (0-1) for an automatic suggestion to fill a blank name. 0.8 is where the
+    /// review screen marks a suggestion as confident.</summary>
+    public double AutoApplyConfidence { get; set; } = DefaultAutoApplyConfidence;
+
+    public const double DefaultAutoApplyConfidence = 0.8;
 
     /// <summary>Whisper model for transcribing episode-length titles that have no subtitles ("base.en",
     /// "small.en", "tiny.en", …). Runs locally; the model (~75-500 MB) downloads once into
