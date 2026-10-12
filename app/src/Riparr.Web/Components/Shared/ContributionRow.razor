@@ -165,20 +165,20 @@
                     }
                     else
                     {
-                        <input class="form-control form-control-sm" @bind="release.MediaTitle" />
+                        <input class="form-control form-control-sm @Needed(release, "Title")" @bind="release.MediaTitle" />
                     }
                 </div>
                 <div class="col-2">
                     <label class="form-label form-label-sm text-muted mb-1">Year</label>
-                    <input class="form-control form-control-sm" type="number" value="@release.Year"
+                    <input class="form-control form-control-sm @Needed(release, "Year")" type="number" value="@release.Year"
                            @onchange="e => release.Year = ParseNullableInt(e.Value?.ToString())" />
                 </div>
                 <div class="col-2">
                     <label class="form-label form-label-sm text-muted mb-1"
-                           title="This disc's release date (not the film's year). Sent to TheDiscDB; leave blank and it defaults to Jan 1 of the year.">
+                           title="This disc's release date (not the film's year). TheDiscDB requires it.">
                         Release date
                     </label>
-                    <input class="form-control form-control-sm" type="date" value="@ReleaseDateInput(release)"
+                    <input class="form-control form-control-sm @Needed(release, "Release date")" type="date" value="@ReleaseDateInput(release)"
                            @onchange="e => release.ReleaseDate = string.IsNullOrWhiteSpace(e.Value?.ToString()) ? null : e.Value!.ToString()" />
                 </div>
                 <div class="col-2">
@@ -193,22 +193,22 @@
                 </div>
                 <div class="col-2">
                     <label class="form-label form-label-sm text-muted mb-1">UPC</label>
-                    <input class="form-control form-control-sm" @bind="release.Upc" />
+                    <input class="form-control form-control-sm @Needed(release, "UPC")" @bind="release.Upc" />
                 </div>
                 <div class="col-2">
                     <label class="form-label form-label-sm text-muted mb-1"
                            title="Amazon Standard Identification Number — TheDiscDB links a release to its Amazon listing by ASIN. Auto-filled when the disc matched an Amazon listing; set or correct it here.">
                         ASIN
                     </label>
-                    <input class="form-control form-control-sm @(HasRealAsin(release) ? "" : "border-warning")"
+                    <input class="form-control form-control-sm"
                            value="@DisplayAsin(release)"
                            @onchange="e => OnAsinChangedAsync(release, e.Value?.ToString())"
                            placeholder="e.g. B00003CXI1"
                            title="Setting the ASIN pulls the disc's box cover from that Amazon listing." />
                     @if (!HasRealAsin(release))
                     {
-                        <div class="form-text text-warning mt-1 mb-0">
-                            No Amazon match — set the ASIN manually if you have it.
+                        <div class="form-text mt-1 mb-0">
+                            No Amazon match. Optional: set it if you have it.
                         </div>
                     }
                 </div>
@@ -235,7 +235,7 @@
                                title="TheDiscDB links a contribution to a TMDB title. Auto-filled when the disc matched DiscDB; set it here (id or themoviedb.org URL) so automated submit can run.">
                             TMDB id
                         </label>
-                        <input class="form-control form-control-sm" @bind="release.TmdbId"
+                        <input class="form-control form-control-sm @Needed(release, "TMDB id")" @bind="release.TmdbId"
                                placeholder="e.g. 68734" />
                     </div>
                 }
@@ -251,7 +251,7 @@
                         }
                         <div class="flex-grow-1">
                             <div class="input-group input-group-sm">
-                                <input class="form-control form-control-sm" @bind="release.CoverUrl"
+                                <input class="form-control form-control-sm @Needed(release, "Cover image")" @bind="release.CoverUrl"
                                        placeholder="https://…jpg — paste a box-cover image URL" />
                                 <button class="btn btn-outline-secondary" type="button"
                                         @onclick="() => LookupCoverAsync(release)"
@@ -769,9 +769,17 @@
                         {
                             @* Guided per-disc hand-off (no session cookie); auto mode uses the one
                                release-level submit button below instead. *@
-                            <button class="btn btn-sm btn-success" @onclick="() => SubmitDiscAsync(release, disc.ContentHash)">
+                            var discMissing = ContributionRequirements.Missing(release);
+                            <button class="btn btn-sm btn-success" disabled="@(discMissing.Count > 0)"
+                                    @onclick="() => SubmitDiscAsync(release, disc.ContentHash)">
                                 Submit disc @disc.DiscNumber to TheDiscDB
                             </button>
+                            @if (discMissing.Count > 0)
+                            {
+                                <span class="text-warning small align-self-center">
+                                    TheDiscDB needs: @ContributionRequirements.Describe(discMissing).
+                                </span>
+                            }
                         }
                     </div>
                 }
@@ -796,10 +804,16 @@
                 <div class="d-flex gap-2 align-items-center mb-2">
                     @if (unsubmitted > 0)
                     {
-                        @* Hidden once every ready disc is submitted/imported — resubmit only via Reset. *@
-                        <button class="btn btn-sm btn-success" @onclick="() => SubmitReleaseAsync(release)">
+                        @* Hidden once every ready disc is submitted/imported — resubmit only via Reset. Disabled
+                           until the release details TheDiscDB requires are filled in. *@
+                        var missing = ContributionRequirements.Missing(release);
+                        <button class="btn btn-sm btn-success" disabled="@(missing.Count > 0)" @onclick="() => SubmitReleaseAsync(release)">
                             Submit release to TheDiscDB (@readyDiscs.Count disc@(readyDiscs.Count == 1 ? "" : "s"))
                         </button>
+                        @if (missing.Count > 0)
+                        {
+                            <span class="text-warning small">TheDiscDB needs: @ContributionRequirements.Describe(missing).</span>
+                        }
                     }
                     else
                     {
@@ -1536,6 +1550,10 @@
         : m.Year is null ? ("Needs year", "warning")
         : string.IsNullOrWhiteSpace(m.TmdbId) ? ("Needs TMDB", "info")
         : ("Ready", "success");
+
+    // Outlines a release field TheDiscDB requires while it's empty (not once the user opted out of contributing).
+    private static string? Needed(Release release, string field) =>
+        !release.ContributionSkipped && ContributionRequirements.Missing(release).Contains(field) ? "border-warning" : null;
 
     // A disc is submit-ready when every included title has a name.
     private static bool DiscTitlesNamed(ReleaseDisc disc) =>
