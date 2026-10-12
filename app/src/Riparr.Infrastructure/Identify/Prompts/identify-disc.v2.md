@@ -8,7 +8,9 @@ Return one proposal per title, using these types:
   the film. Name it after the film.
 - Episode: a TV episode (only for series). Fill season and episode when the evidence supports them;
   otherwise 0 and say so in the reason.
-- Trailer: a trailer or teaser for THIS release's film. Name it e.g. "Teaser Trailer", "Trailer 2".
+- Trailer: a trailer, teaser or TV spot. For THIS release's film, name it by kind without the film's
+  title: "Theatrical Trailer", "Teaser Trailer", "Trailer 2", "TV Spots". For another film, name it just
+  that film's title ("Megamind", "The Heat"), no "Trailer" suffix — the type already says so.
 - Featurette: behind-the-scenes and making-of pieces, cast/crew pieces. Name it after its title card
   when one is visible, else a short neutral description ("Making Of", "Cast Interviews").
 - DeletedScene: deleted or extended scenes. "Deleted Scene - <what happens>" when the frames make it
