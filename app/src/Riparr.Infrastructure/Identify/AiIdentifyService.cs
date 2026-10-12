@@ -78,9 +78,13 @@ public sealed partial class AiIdentifyService(
         {
             discNames.Add($"Disc {disc.DiscNumber}: {disc.DiscName} ({disc.Format})");
             var local = disc.DiscInfo.Titles.ToDictionary(t => t.Index);
-            var roles = PlaylistGraph.Classify(disc.DiscInfo.Titles, preferred);
+            var features = options.CurrentValue.Features;
+            var roles = features.PlaylistGraph
+                ? PlaylistGraph.Classify(disc.DiscInfo.Titles, preferred)
+                : new Dictionary<int, TitleRole>();
+            var hintsOn = features.DiscHints;
 
-            if (disc.Hints?.BluRay is { } bd)
+            if (hintsOn && disc.Hints?.BluRay is { } bd)
             {
                 if (bd.Title is { } name) hints.Add($"Disc {disc.DiscNumber} metadata title: {name}");
                 if (bd.Metadata.FirstOrDefault(m => m.SetCount > 1) is { SetNumber: int n, SetCount: int of })
@@ -93,19 +97,19 @@ public sealed partial class AiIdentifyService(
                 local.TryGetValue(t.Index, out var lt);
                 var sheetPath = sheets.SheetPath(release.Id, disc.DiscNumber, t.Index);
                 byte[]? sheet = null;
-                if (t.HasContactSheet && File.Exists(sheetPath))
+                if (features.ContactSheets && t.HasContactSheet && File.Exists(sheetPath))
                 {
                     try { sheet = await File.ReadAllBytesAsync(sheetPath, ct); }
                     catch (IOException ex) { logger.LogDebug(ex, "Couldn't read contact sheet {Path}", sheetPath); }
                 }
 
                 string? menu = null;
-                if (disc.Hints?.Dvd is { } dvd && int.TryParse(lt?.OriginalTitleId, out var dvdTitle))
+                if (hintsOn && disc.Hints?.Dvd is { } dvd && int.TryParse(lt?.OriginalTitleId, out var dvdTitle))
                     menu = dvd.MenuSummary(dvdTitle);
 
                 byte[]? subtitles = null;
                 string? dialogue = null;
-                if (t.SubtitlesSampled)
+                if (features.DialogueSamples && t.SubtitlesSampled)
                 {
                     var subsPath = sheets.SubtitleSheetPath(release.Id, disc.DiscNumber, t.Index);
                     var textPath = sheets.DialoguePath(release.Id, disc.DiscNumber, t.Index);
@@ -120,7 +124,7 @@ public sealed partial class AiIdentifyService(
                 titles.Add(new TitleEvidence(
                     disc.DiscNumber, t.Index, t.Duration, lt?.DurationSeconds, t.DisplaySize, t.Chapters,
                     string.IsNullOrEmpty(t.SourceFile) ? null : t.SourceFile,
-                    lt is { Comment.Length: > 0, SourceFile.Length: > 0 } ? lt.Comment : null,
+                    hintsOn && lt is { Comment.Length: > 0, SourceFile.Length: > 0 } ? lt.Comment : null,
                     roles.GetValueOrDefault(t.Index),
                     menu,
                     lt is null ? [] : TrackSelector.DistinctLanguages(lt.Tracks, TrackType.Audio).ToList(),

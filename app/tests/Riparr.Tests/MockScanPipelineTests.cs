@@ -67,6 +67,28 @@ public class MockScanPipelineTests
     }
 
     [Fact]
+    public async Task ScansCarryRolesAndLabelsEvenWithTheirDisplaySwitchedOff()
+    {
+        var fixture = new MockFixture(
+            [new MockDriveFixture(0, "D:", "Mock BD", new MockDiscFixture("GRAPH_DISC", "",
+                [
+                    new MockTitleFixture(0, "0:07:47", "1 GB", 1_000_000_000, "00176.mpls", 1, "677", Comment: "SF_SPEC_01"),
+                    new MockTitleFixture(1, "0:07:43", "1 GB", 990_000_000, "00677.m2ts", 0, "677"),
+                ],
+                [new MockFileFixture("BDMV/STREAM/00677.m2ts", 1_000_000_000)]))],
+            MatchEnabled: false);
+        var (provider, options) = MockTestHelpers.ProviderFor(fixture);
+        options.Features.PlaylistGraph = false;
+        options.Features.DiscHints = false;
+
+        var result = await BuildScanService(provider, options).ScanAsync(driveIndex: 0, upc: null);
+
+        // The Review screen hides them; the data stays so switching back on needs no rescan.
+        Assert.Equal(TitleRoleKind.Duplicate, result.Titles.Single(t => t.LocalIndex == 1).Role!.Kind);
+        Assert.Equal("SF_SPEC_01", result.Titles.Single(t => t.LocalIndex == 0).Comment);
+    }
+
+    [Fact]
     public async Task BoxsetFixtureRoutesEachMovieToItsOwnFolder()
     {
         var (provider, options) = MockTestHelpers.ProviderFor(BoxsetFixture());
