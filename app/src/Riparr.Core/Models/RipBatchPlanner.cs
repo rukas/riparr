@@ -11,7 +11,8 @@ public enum RipMode
 
 /// <param name="PerTitleSeconds">Estimated time ripping title by title.</param>
 /// <param name="OnePassSeconds">Estimated time ripping every title in one run.</param>
-public sealed record RipPlan(RipMode Mode, double PerTitleSeconds, double OnePassSeconds, string Reason);
+/// <param name="SelectionRule">For one pass: the single track rule that keeps what every title's own rule did.</param>
+public sealed record RipPlan(RipMode Mode, double PerTitleSeconds, double OnePassSeconds, string Reason, string? SelectionRule = null);
 
 /// <summary>
 /// Chooses how to rip a disc's selected titles. <c>makemkvcon mkv</c> takes one title number or
@@ -36,7 +37,7 @@ public static class RipBatchPlanner
     public static RipPlan Plan(
         IReadOnlyList<LocalTitle> discTitles,
         IReadOnlyCollection<int> selected,
-        IReadOnlyCollection<string?> selectionRules,
+        IReadOnlyDictionary<int, string?> selectionRules,
         double? scanSeconds,
         long? freeBytes)
     {
@@ -53,7 +54,11 @@ public static class RipBatchPlanner
         RipPlan PerTitle(string reason) => new(RipMode.PerTitle, perTitle, onePass, reason);
 
         if (selected.Count < 2) return PerTitle("Only one title to rip.");
-        if (selectionRules.Select(r => r ?? "").Distinct().Count() > 1)
+        var rule = Tracks.SelectionStringBuilder.Merge(
+            discTitles.Where(t => selected.Contains(t.Index))
+                .Select(t => (selectionRules.GetValueOrDefault(t.Index), (IReadOnlyList<LocalTrack>)t.Tracks)),
+            out var merged);
+        if (!merged)
             return PerTitle("Titles keep different track languages, which MakeMKV can only set once per run.");
         if (freeBytes is long free && allBytes > free)
             return PerTitle("Not enough free space to rip every title at once.");
@@ -61,6 +66,6 @@ public static class RipBatchPlanner
             return PerTitle($"Ripping the unselected titles too would take longer than {selected.Count - 1} extra disc scans save.");
 
         return new RipPlan(RipMode.OnePass, perTitle, onePass,
-            $"One pass saves {selected.Count - 1} disc scans (~{(perTitle - onePass) / 60:0} min).");
+            $"One pass saves {selected.Count - 1} disc scans (~{(perTitle - onePass) / 60:0} min).", rule);
     }
 }

@@ -90,12 +90,13 @@ public sealed partial class RipJobWorker(
             await WriteArtworkAsync(job, ct);
 
             var plan = PlanRip(job);
+            if (plan is not null) logger.LogInformation("Rip plan for '{DiscName}': {Mode} — {Reason}", job.DiscName, plan.Mode, plan.Reason);
             if (plan is { Mode: RipMode.OnePass })
             {
                 logger.LogInformation("Ripping {Count} titles of '{DiscName}' in one MakeMKV pass: {Reason}",
                     job.Titles.Count, job.DiscName, plan.Reason);
                 job.OnePass = true;
-                anyFailed = !await RipOnePassAsync(job, minLength, ct);
+                anyFailed = !await RipOnePassAsync(job, minLength, plan.SelectionRule, ct);
             }
             else foreach (var title in job.Titles)
             {
@@ -179,7 +180,7 @@ public sealed partial class RipJobWorker(
         return RipBatchPlanner.Plan(
             disc.Titles,
             job.Titles.Select(t => t.TitleIndex).ToList(),
-            job.Titles.Select(t => t.SelectionRule).ToList(),
+            job.Titles.ToDictionary(t => t.TitleIndex, t => t.SelectionRule),
             disc.ScanSeconds,
             DiskSpace.FreeBytes(job.OutputDirectory));
     }
@@ -187,14 +188,14 @@ public sealed partial class RipJobWorker(
     // Rip every title in one run, keep the selected ones (MakeMKV names files "..._tNN.mkv" by title number,
     // the same numbering as the scan since the min length matches) and leave the rest for staging cleanup.
     // Returns false when any selected title didn't come out.
-    private async Task<bool> RipOnePassAsync(RipJob job, int minLength, CancellationToken ct)
+    private async Task<bool> RipOnePassAsync(RipJob job, int minLength, string? selectionRule, CancellationToken ct)
     {
         foreach (var t in job.Titles) t.Status = RipJobStatus.Running;
         ClearStalePartials(job.StagingDirectory);
         try
         {
             await foreach (var progress in makeMkv
-                .RipAllAsync(job.DriveIndex, job.StagingDirectory, minLength, job.Titles[0].SelectionRule, ct)
+                .RipAllAsync(job.DriveIndex, job.StagingDirectory, minLength, selectionRule, ct)
                 .WithCancellation(ct))
             {
                 job.Progress = progress;
