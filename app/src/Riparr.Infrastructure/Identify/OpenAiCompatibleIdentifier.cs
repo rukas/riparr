@@ -97,7 +97,7 @@ public sealed partial class OpenAiCompatibleIdentifier(
                 proposals = ParseProposals(response.Text, evidence);
                 if (proposals is null) error = "The model's answer wasn't valid JSON.";
             }
-            catch (Exception ex) when (ex is ClientResultException or HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+            catch (Exception ex) when (ex is ClientResultException or HttpRequestException or TaskCanceledException or ProviderRefusedException && !ct.IsCancellationRequested)
             {
                 error = Describe(ex);
                 break;
@@ -133,7 +133,7 @@ public sealed partial class OpenAiCompatibleIdentifier(
                 var response = await CallAsync(chat, settings, pacer, messages, TitleSchema, "title_observation", usage, ct);
                 if (ParseObservation(title.Key, response.Text) is { } observation) return observation;
             }
-            catch (Exception ex) when (ex is ClientResultException or HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+            catch (Exception ex) when (ex is ClientResultException or HttpRequestException or TaskCanceledException or ProviderRefusedException && !ct.IsCancellationRequested)
             {
                 logger.LogWarning("AI couldn't look at title {Key}: {Error}", title.Key, Describe(ex));
                 return null;
@@ -308,6 +308,14 @@ public sealed partial class OpenAiCompatibleIdentifier(
                 Interlocked.Add(ref usage.Total, response.Usage?.TotalTokenCount ?? 0);
                 return response;
             }
+            // Gemini's OpenAI endpoint reports its own stop reasons ("content_filter: RECITATION"), which the
+            // OpenAI SDK can't parse and throws on. The model declined this request: skip it, don't fail the run.
+            catch (ArgumentOutOfRangeException ex) when (ex.Message.Contains("ChatFinishReason", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref usage.Requests);
+                var reason = ex.Message.Split("Actual value was ", 2) is [_, var actual] ? actual.Trim().TrimEnd('.') : "unknown";
+                throw new ProviderRefusedException(reason);
+            }
             catch (ClientResultException ex) when (ex.Status is 429 or 500 or 502 or 503 && attempt <= 3)
             {
                 var body = ex.GetRawResponse()?.Content.ToString() ?? "";
@@ -333,6 +341,7 @@ public sealed partial class OpenAiCompatibleIdentifier(
         ClientResultException { Status: 429 } => "The AI provider's rate limit or quota was hit — try again later.",
         ClientResultException c => $"The AI provider returned an error ({c.Status}).",
         TaskCanceledException => "The AI provider didn't answer in time.",
+        ProviderRefusedException r => $"The model declined to answer ({r.Reason}).",
         _ => ex.Message,
     };
 
@@ -422,4 +431,10 @@ public sealed class RequestPacer
             _lock.Release();
         }
     }
+}
+
+/// <summary>The provider stopped without an answer for its own reason (e.g. Gemini's recitation filter).</summary>
+internal sealed class ProviderRefusedException(string reason) : Exception($"The model declined to answer ({reason}).")
+{
+    public string Reason { get; } = reason;
 }
