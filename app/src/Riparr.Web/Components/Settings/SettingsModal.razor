@@ -441,18 +441,31 @@
             <Hint><code>low</code> is as accurate as higher settings for naming and much faster.</Hint>
         </SettingText>
 
-        <SettingText Label="Requests per minute" Type="number" Value="@Fmt(_opts.Ai.RequestsPerMinute)"
+        <SettingText Label="Requests per minute" Type="number" Min="0" Step="1" Value="@Fmt(_opts.Ai.RequestsPerMinute)"
                      Locked="@Locked("Ai:RequestsPerMinute")" EnvVar="@Env("Ai:RequestsPerMinute")"
                      OnCommit='v => SaveNumber("Ai:RequestsPerMinute", v)'>
             <Hint>0 = the provider default (@ai.Provider.DefaultRequestsPerMinute). Rate-limit errors are retried after the delay the server asks for.</Hint>
         </SettingText>
 
-        <SettingText Label="Auto-apply confidence" Value="@Fmt(_opts.Ai.AutoApplyConfidence)" Mono Placeholder="off"
+        <SettingToggle Label="Suggest names automatically" Value="@_opts.Ai.AutoSuggest"
+                       Locked="@Locked("Ai:AutoSuggest")" EnvVar="@Env("Ai:AutoSuggest")"
+                       OnCommit='v => SaveBool("Ai:AutoSuggest", v)'>
+            <Hint>
+                After an unidentified disc is ripped and its contact sheets are made, send it for suggestions without
+                pressing <strong>Suggest names</strong>. You still review and promote.
+            </Hint>
+        </SettingToggle>
+
+        <SettingText Label="Auto-fill confidence" Type="number" Min="0" Max="1" Step="0.05"
+                     Value="@Fmt(_opts.Ai.AutoApplyConfidence)"
+                     Placeholder="@Fmt(Riparr.Core.Configuration.AiOptions.DefaultAutoApplyConfidence)"
+                     Disabled="@(!_opts.Ai.AutoSuggest)"
                      Locked="@Locked("Ai:AutoApplyConfidence")" EnvVar="@Env("Ai:AutoApplyConfidence")"
                      OnCommit='v => SaveNumber("Ai:AutoApplyConfidence", v)'>
             <Hint>
-                0-1. When set, names are suggested automatically after an identify rip and fill blank names at or above
-                this confidence. You still review and promote. Off by default.
+                Automatic suggestions at or above this confidence (0–1) fill blank names; the rest wait for you to use
+                them. <strong>0.8</strong> is recommended — where a suggestion is marked confident. Lower fills more
+                names, but more will need correcting.
             </Hint>
         </SettingText>
 

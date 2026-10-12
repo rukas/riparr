@@ -227,7 +227,8 @@ public sealed partial class AiIdentifyService(
     public async Task AutoSuggestAsync(Guid releaseId, CancellationToken ct = default)
     {
         var ai = options.CurrentValue.Ai;
-        if (!ai.Enabled || ai.AutoApplyConfidence is not double threshold) return;
+        if (!ai.Enabled || !ai.AutoSuggest) return;
+        var threshold = Math.Clamp(ai.AutoApplyConfidence, 0, 1);
         var result = await SuggestAsync(releaseId, ct);
         if (result.Ok)
             await releases.UpdateAsync(releaseId, r => ProposalApplier.Apply(r, threshold), ct);
