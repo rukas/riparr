@@ -5,6 +5,7 @@
 @implements IDisposable
 @inject HealthService HealthSvc
 @inject UiState Ui
+@inject Riparr.Infrastructure.Identify.AiIdentifyService Ai
 
 @* App shell nav. Replaces the old left sidebar: the only routed destination left is the
    unified scan+rips page (the brand links there), so the rest are icon affordances —
@@ -90,6 +91,23 @@
                             <dd>@Badge(_status.MakeMkvAvailable)</dd>
                             <dt>Drive access</dt>
                             <dd>@Badge(_status.DriveAccess)</dd>
+                            <dt>ffmpeg</dt>
+                            <dd>@Badge(_status.FfmpegVersion is not null)</dd>
+                            @if (Ai.Enabled)
+                            {
+                                <dt>AI</dt>
+                                <dd>
+                                    @if (Ai.Availability is { } ai)
+                                    {
+                                        <span class="badge @(ai.Ok ? "bg-success" : "bg-warning text-dark")" title="@ai.Message">@(ai.Ok ? "Yes" : "Problem")</span>
+                                        <span class="text-secondary small ms-1">@Riparr.Web.Components.Pages.Health.Ago(ai.At)</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-secondary small">checking…</span>
+                                    }
+                                </dd>
+                            }
                             <dt>Extension</dt>
                             <dd>@ExtensionLabel()</dd>
                         </dl>
@@ -207,7 +225,16 @@
     {
         _healthOpen = !_healthOpen;
         // Re-probe on open so the panel isn't showing a circuit-old snapshot.
-        if (_healthOpen) await RefreshHealthAsync();
+        if (_healthOpen)
+        {
+            await RefreshHealthAsync();
+            // The AI answer is cached for a few minutes; a fresh check renders when it lands.
+            if (Ai.Enabled) _ = InvokeAsync(async () =>
+            {
+                try { await Ai.GetAvailabilityAsync(); } catch { /* cosmetic, like the dot */ }
+                StateHasChanged();
+            });
+        }
     }
 
     // Changed also fires per progress tick — recount only once the promote has finished.
