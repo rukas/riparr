@@ -175,6 +175,14 @@ public sealed class SubtitleAndSpeechTests : IDisposable
         Assert.True(ContactSheetService.IsEpisodic(Episodes()));
     }
 
+    [Fact]
+    public void Speech_transcript_keeps_spoken_lines_only()
+    {
+        const string raw = "(upbeat music)\n- Unless you feel like you're getting too old.\n♪ Play that funky music ♪\n[laughs]\n- My back!\n";
+
+        Assert.Equal("Unless you feel like you're getting too old.\nMy back!", WhisperSpeechTranscriber.DialogueOnly(raw));
+    }
+
     [Theory]
     [InlineData("base.en", true)]
     [InlineData("small.en", true)]

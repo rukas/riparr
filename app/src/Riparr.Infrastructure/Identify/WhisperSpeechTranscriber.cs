@@ -48,7 +48,7 @@ public sealed class WhisperSpeechTranscriber(IOptionsMonitor<RiparrOptions> opti
             var text = new StringBuilder();
             await foreach (var segment in processor.ProcessAsync(wav, ct))
                 text.AppendLine(segment.Text.Trim());
-            var result = text.ToString().Trim();
+            var result = DialogueOnly(text.ToString());
             return result.Length == 0 ? null : result;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -61,6 +61,16 @@ public sealed class WhisperSpeechTranscriber(IOptionsMonitor<RiparrOptions> opti
             _gate.Release();
         }
     }
+
+    /// <summary>Whisper tags sound ("(upbeat music)", "[laughs]") and song lyrics ("♪ … ♪") on lines of their
+    /// own; they don't tell episodes apart, so keep only spoken lines (minus a leading speaker dash).</summary>
+    internal static string DialogueOnly(string transcript) => string.Join('\n', transcript
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Select(l => l.TrimStart('-', ' '))
+        .Where(l => l.Length > 0
+                    && !(l.StartsWith('(') && l.EndsWith(')'))
+                    && !(l.StartsWith('[') && l.EndsWith(']'))
+                    && !l.Contains('♪')));
 
     internal static GgmlType? ModelType(string? name) => name?.Trim().ToLowerInvariant() switch
     {
