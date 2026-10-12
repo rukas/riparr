@@ -13,6 +13,7 @@
 @using Riparr.Web.Services
 @inject SessionState Session
 @inject NavigationManager Nav
+@inject Microsoft.Extensions.Options.IOptionsMonitor<Riparr.Core.Configuration.RiparrOptions> Opts
 
 <PageTitle>Riparr</PageTitle>
 
@@ -193,7 +194,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
                     <td>
                         @if (!string.IsNullOrEmpty(t.DiscDbName)) { <span>@t.DiscDbName</span> }
                         else { <span class="text-muted">—</span> }
-                        <TitleRoleBadge Role="t.Role" />
+                        <TitleRoleBadge Role="Role(t)" />
                     </td>
                     <td>
                         <div class="input-group input-group-sm">
@@ -346,7 +347,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
                         {
                             <span class="badge bg-success ms-1" title="Already ripped to staging — ripping again writes a duplicate, it won't overwrite">ripped</span>
                         }
-                        <TitleRoleBadge Role="t.Role" />
+                        <TitleRoleBadge Role="Role(t)" />
                         <div class="form-text">@SourceLabel(t)</div>
                         @if (MenuHint(result, t) is { } menuHint)
                         {
@@ -463,7 +464,14 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
     private ReleaseTitle? PriorTitle(int localIndex) =>
         Session.CurrentDisc?.Titles.FirstOrDefault(t => t.Index == localIndex);
 
-    protected override void OnInitialized() => Session.Changed += OnSessionChanged;
+    private IDisposable? _optionsListener;
+
+    protected override void OnInitialized()
+    {
+        Session.Changed += OnSessionChanged;
+        // Settings → Features switches show/hide Review helpers live; redraw when they change.
+        _optionsListener = Opts.OnChange((_, _) => InvokeAsync(StateHasChanged));
+    }
 
     private void OnSessionChanged() => InvokeAsync(StateHasChanged);
 
@@ -512,32 +520,38 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
     private bool AnyAlreadyRipped =>
         Session.Result?.Titles.Any(t => PriorTitle(t.LocalIndex) is { RipStatus: RipJobStatus.Completed }) ?? false;
 
-    private int RedundantCount => Session.Result?.Titles.Count(t => t.Role is { Redundant: true }) ?? 0;
+    // Feature switches apply to a scan already on screen, not just the next one.
+    private Riparr.Core.Configuration.FeaturesOptions Features => Opts.CurrentValue.Features;
+
+    private Riparr.Core.Evidence.TitleRole? Role(ScanTitle t) => Features.PlaylistGraph ? t.Role : null;
+
+    private int RedundantCount => Session.Result?.Titles.Count(t => Role(t) is { Redundant: true }) ?? 0;
 
     private void KeepDistinct()
     {
         if (Session.Result is null) return;
-        foreach (var t in Session.Result.Titles) Session.Keep[t.LocalIndex] = t.Role is not { Redundant: true };
+        foreach (var t in Session.Result.Titles) Session.Keep[t.LocalIndex] = Role(t) is not { Redundant: true };
     }
 
     // The playlist (or DVD title number) plus MakeMKV's authoring label when the disc has one,
     // e.g. "00443.mpls · SF_Trailer_01".
-    private static string SourceLabel(ScanTitle t)
+    private string SourceLabel(ScanTitle t)
     {
         var source = string.IsNullOrEmpty(t.SourceFile) ? null : t.SourceFile;
-        return string.Join(" · ", new[] { source, t.Comment }.Where(x => !string.IsNullOrEmpty(x)));
+        var label = Features.DiscHints ? t.Comment : null;
+        return string.Join(" · ", new[] { source, label }.Where(x => !string.IsNullOrEmpty(x)));
     }
 
     // "disc 1 of 2" from a Blu-ray's disc-library metadata, when it says the disc is one of a set.
-    private static string? DiscSetPosition(ScanResult result) =>
-        result.Hints?.BluRay?.Metadata.FirstOrDefault(m => m.SetCount > 1) is { SetNumber: int n, SetCount: int of }
+    private string? DiscSetPosition(ScanResult result) =>
+        !Features.DiscHints ? null : result.Hints?.BluRay?.Metadata.FirstOrDefault(m => m.SetCount > 1) is { SetNumber: int n, SetCount: int of }
             ? $"disc {n} of {of}"
             : null;
 
     // DVD: which menu buttons play this title, e.g. "Menu: root · button 1; menu 3 · button 2".
-    private static string? MenuHint(ScanResult result, ScanTitle t)
+    private string? MenuHint(ScanResult result, ScanTitle t)
     {
-        if (result.Hints?.Dvd is not { } dvd) return null;
+        if (!Features.DiscHints || result.Hints?.Dvd is not { } dvd) return null;
         var local = result.DiscInfo.Titles.FirstOrDefault(lt => lt.Index == t.LocalIndex);
         if (!int.TryParse(local?.OriginalTitleId, out var number)) return null;
         return dvd.MenuSummary(number) is { } summary ? "Menu: " + summary : null;
@@ -551,5 +565,9 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
         if (largest is not null) Session.Keep[largest.LocalIndex] = true;
     }
 
-    public void Dispose() => Session.Changed -= OnSessionChanged;
+    public void Dispose()
+    {
+        Session.Changed -= OnSessionChanged;
+        _optionsListener?.Dispose();
+    }
 }

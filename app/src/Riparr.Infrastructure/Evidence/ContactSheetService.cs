@@ -63,7 +63,8 @@ public sealed class ContactSheetService(
 
             var made = new List<(int Disc, int Title)>();
             var sampled = new List<(int Disc, int Title)>();
-            var episodic = IsEpisodic(release);
+            // Dialogue is only gathered for AI suggestions, so it needs both switches.
+            var episodic = options.CurrentValue.Features.DialogueSamples && options.CurrentValue.Ai.Enabled && IsEpisodic(release);
             var preferred = Core.Tracks.TrackSelector.ParseLanguages(options.CurrentValue.Tracks.PreferredAudioLanguages);
             foreach (var disc in release.Discs)
             foreach (var title in disc.Titles.Where(t => t.RipStatus == RipJobStatus.Completed
