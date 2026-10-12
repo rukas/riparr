@@ -148,7 +148,7 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
 
                 using var resp = await http.SendAsync(req, ct);
                 if (resp.StatusCode is HttpStatusCode.Found or HttpStatusCode.Redirect or HttpStatusCode.Unauthorized)
-                    return new(false, "TheDiscDB rejected the session cookie — it's missing or expired. Re-paste it in Settings.", null, CookieExpired: true);
+                    return new(false, "TheDiscDB rejected the session cookie — it's missing or expired. Log in to TheDiscDB and click Sync now in the Riparr extension (or re-paste the cookie in Settings).", null, CookieExpired: true);
 
                 var body = await resp.Content.ReadAsStringAsync(ct);
                 if (!resp.IsSuccessStatusCode)
@@ -426,7 +426,7 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
         using var resp = await http.SendAsync(req, ct);
         // A 302 (redirect to login) or 401 means the cookie is missing/expired.
         if (resp.StatusCode is HttpStatusCode.Found or HttpStatusCode.Redirect or HttpStatusCode.Unauthorized)
-            return new(false, null, "TheDiscDB rejected the session cookie — it's missing or expired. Re-paste it in Settings.", CookieExpired: true);
+            return new(false, null, "TheDiscDB rejected the session cookie — it's missing or expired. Log in to TheDiscDB and click Sync now in the Riparr extension (or re-paste the cookie in Settings).", CookieExpired: true);
 
         var body = await resp.Content.ReadAsStringAsync(ct);
         if (!resp.IsSuccessStatusCode)

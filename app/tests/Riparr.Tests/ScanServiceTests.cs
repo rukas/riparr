@@ -254,25 +254,12 @@ public class ScanServiceTests
 
     // ReleaseResolver is sealed, so build a real one whose DiscDB fake returns the release by UPC.
     private static ReleaseResolver ResolverReturning(ReleaseResult? release) =>
-        new(new NoDiscDb(release), new NoAmazon(), new NoDrives());
+        new(new NoDiscDb(release));
 
     private sealed class NoDiscDb(ReleaseResult? release) : IDiscDbClient
     {
         public Task<ReleaseResult?> GetByContentHashAsync(string contentHash, CancellationToken ct = default) => Task.FromResult<ReleaseResult?>(null);
         public Task<ReleaseResult?> GetByUpcAsync(string upc, CancellationToken ct = default) => Task.FromResult(release);
         public Task<ReleaseResult?> GetByAsinAsync(string asin, CancellationToken ct = default) => Task.FromResult<ReleaseResult?>(null);
-    }
-
-    private sealed class NoAmazon : IAmazonScraper
-    {
-        public Task<AmazonMetadata?> LookupByUpcAsync(string upc, CancellationToken ct = default) => Task.FromResult<AmazonMetadata?>(null);
-        public Task<AmazonMetadata?> LookupByAsinAsync(string asin, CancellationToken ct = default) => Task.FromResult<AmazonMetadata?>(null);
-    }
-
-    private sealed class NoDrives : IDriveService
-    {
-        public Task<IReadOnlyList<OpticalDrive>> ListDrivesAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<OpticalDrive>>([]);
-        public Task<DiscStructure?> ReadDiscStructureAsync(int driveIndex, CancellationToken ct = default) => Task.FromResult<DiscStructure?>(null);
-        public Task EjectAsync(int driveIndex, CancellationToken ct = default) => Task.CompletedTask;
     }
 }
