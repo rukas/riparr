@@ -45,7 +45,10 @@ public sealed record ScanResult(
     // on disk, so the Review screen can warn that this title may already be in the library before ripping.
     // Only meaningful for identified (Track A) scans; unmatched discs have no library folder yet.
     bool ExistsInLibrary = false,
-    string? LibraryFolderPath = null);
+    string? LibraryFolderPath = null,
+    // Naming hints read from the mounted disc (Blu-ray disc-library title, BD-J strings, DVD menu
+    // button map). Null when the disc's filesystem couldn't be read.
+    DiscHints? Hints = null);
 
 /// <summary>A catalogued disc of a matched release, for the multi-disc checklist (which disc is which).</summary>
 public sealed record ReleaseDiscSummary(int Index, string? Name, string? Format);

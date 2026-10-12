@@ -269,6 +269,10 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
             <input class="form-check-input" type="checkbox" id="partOfSet" checked="@Session.PartOfSet"
                    @onchange="e => Session.SetPartOfSetAsync((bool)(e.Value ?? false))" />
             <label class="form-check-label" for="partOfSet">This disc is part of a multi-disc set</label>
+            @if (DiscSetPosition(result) is { } setPosition)
+            {
+                <div class="form-text">The disc's own metadata says it's @setPosition.</div>
+            }
         </div>
         @if (Session.PartOfSet)
         {
@@ -344,6 +348,10 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
                         }
                         <TitleRoleBadge Role="t.Role" />
                         <div class="form-text">@SourceLabel(t)</div>
+                        @if (MenuHint(result, t) is { } menuHint)
+                        {
+                            <div class="form-text" title="Disc menu buttons that play this title">@menuHint</div>
+                        }
                         @if (t.Tracks is { Count: > 0 })
                         {
                             <button type="button" class="btn btn-link btn-sm p-0 form-text d-block text-decoration-none"
@@ -518,6 +526,27 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
     {
         var source = string.IsNullOrEmpty(t.SourceFile) ? null : t.SourceFile;
         return string.Join(" · ", new[] { source, t.Comment }.Where(x => !string.IsNullOrEmpty(x)));
+    }
+
+    // "disc 1 of 2" from a Blu-ray's disc-library metadata, when it says the disc is one of a set.
+    private static string? DiscSetPosition(ScanResult result) =>
+        result.Hints?.BluRay?.Metadata.FirstOrDefault(m => m.SetCount > 1) is { SetNumber: int n, SetCount: int of }
+            ? $"disc {n} of {of}"
+            : null;
+
+    // DVD: which menu buttons play this title, e.g. "Menu: root · button 1; menu 3 · button 2".
+    private static string? MenuHint(ScanResult result, ScanTitle t)
+    {
+        if (result.Hints?.Dvd is not { } dvd) return null;
+        var local = result.DiscInfo.Titles.FirstOrDefault(lt => lt.Index == t.LocalIndex);
+        if (!int.TryParse(local?.OriginalTitleId, out var number)) return null;
+        var buttons = dvd.ButtonsPlaying(number)
+            .Where(x => x.Button.Action.Chapter is null or 1)
+            .Select(x => $"{x.Menu.Kind ?? $"menu {x.Menu.Pgc}"} · button {x.Button.Number}")
+            .Distinct()
+            .Take(3)
+            .ToList();
+        return buttons.Count == 0 ? null : "Menu: " + string.Join("; ", buttons);
     }
 
     private void KeepLargest()
