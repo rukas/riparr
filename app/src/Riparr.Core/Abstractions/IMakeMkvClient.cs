@@ -21,4 +21,13 @@ public interface IMakeMkvClient
     IAsyncEnumerable<RipProgress> RipTitleAsync(
         int driveIndex, int titleIndex, string outDir, int minLengthSec,
         string? selectionRule = null, CancellationToken ct = default);
+
+    /// <summary>Whether <see cref="RipAllAsync"/> is supported.</summary>
+    bool SupportsRipAll => false;
+
+    /// <summary>Rip every title (at <paramref name="minLengthSec"/>, so the same numbering as the scan) in one
+    /// run. Files are named by MakeMKV with a <c>_tNN</c> title-number suffix.</summary>
+    IAsyncEnumerable<RipProgress> RipAllAsync(
+        int driveIndex, string outDir, int minLengthSec, string? selectionRule = null, CancellationToken ct = default) =>
+        throw new NotSupportedException();
 }

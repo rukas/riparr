@@ -359,6 +359,14 @@
                 suggestions can tell episodes apart. Only runs with AI suggestions on.</Hint>
         </SettingToggle>
 
+        <SettingToggle Label="One-pass ripping (experimental)" Value="@_opts.Features.OnePassRipping"
+                       Locked="@Locked("Features:OnePassRipping")" EnvVar="@Env("Features:OnePassRipping")"
+                       OnCommit='v => SaveBool("Features:OnePassRipping", v)'>
+            <Hint>MakeMKV re-reads the whole disc before every title it rips (about a minute on a Blu-ray, more on a
+                DVD). When most of a disc's titles are wanted, rip them all in one run and discard the rest instead,
+                if that's estimated to be faster and there's room. Mostly speeds up DVDs.</Hint>
+        </SettingToggle>
+
         <SettingToggle Label="AI name suggestions" Value="@_opts.Ai.Enabled"
                        Locked="@Locked("Ai:Enabled")" EnvVar="@Env("Ai:Enabled")"
                        OnCommit='v => SaveBool("Ai:Enabled", v)'>
