@@ -123,15 +123,24 @@ public class AiIdentifyTests
     }
 
     [Fact]
-    public async Task Missing_key_fails_before_any_request()
+    public async Task Settings_problem_fails_before_any_request()
     {
         var chat = new FakeChat();
+        var options = new RiparrOptions { Ai = new AiOptions { Enabled = true, Provider = "Custom" } }; // no base URL
 
-        var result = await Identifier(chat, Options(key: null)).IdentifyAsync(Evidence(Title(0, "1:00:00")));
+        var result = await Identifier(chat, options).IdentifyAsync(Evidence(Title(0, "1:00:00")));
 
         Assert.False(result.Ok);
-        Assert.Contains("API key", result.Error);
+        Assert.Contains("base URL", result.Error);
         Assert.Empty(chat.Requests);
+    }
+
+    [Fact]
+    public void Missing_key_is_reported()
+    {
+        var resolved = AiProviders.Resolve(new AiOptions { Provider = "Gemini" }, _ => null);
+
+        Assert.Contains("API key", resolved.Problem);
     }
 
     [Fact]
