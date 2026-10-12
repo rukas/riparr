@@ -327,16 +327,16 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
                 <th style="width: 3rem;">Keep</th>
                 <th style="width: 3rem;">#</th>
                 <th>Name</th>
-                <th>Type (guess)</th>
+                <th>Note</th>
                 <th>Duration</th>
                 <th>Size</th>
             </tr>
         </thead>
         <tbody>
-            @foreach (var t in result.Titles)
+            @foreach (var t in result.Titles.Where(t => ShowRow(t)))
             {
                 var kept = Session.Keep.GetValueOrDefault(t.LocalIndex);
-                <tr class="@(kept ? "" : "text-muted")">
+                <tr class="@(kept ? "" : "row-skipped")">
                     <td><input type="checkbox" class="form-check-input" checked="@kept" @onchange="e => Toggle(t.LocalIndex, e)" /></td>
                     <td>@t.LocalIndex</td>
                     <td>
@@ -347,7 +347,6 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
                         {
                             <span class="badge bg-success ms-1" title="Already ripped to staging — ripping again writes a duplicate, it won't overwrite">ripped</span>
                         }
-                        <TitleRoleBadge Role="Role(t)" />
                         <div class="form-text">@SourceLabel(t)</div>
                         @if (MenuHint(result, t) is { } menuHint)
                         {
@@ -361,7 +360,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
                             </button>
                         }
                     </td>
-                    <td>@(t.ItemType ?? "")</td>
+                    <td>@(t.ItemType ?? "")<TitleRoleBadge Role="Role(t)" /></td>
                     <td>@t.Duration</td>
                     <td>@t.DisplaySize</td>
                 </tr>
@@ -376,13 +375,14 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
         </tbody>
     </table>
 
-    @if (RedundantCount > 0)
+    @if (HiddenRedundantCount > 0 || _showRedundant)
     {
-        <p class="text-muted small mb-2">
-            @RedundantCount @(RedundantCount == 1 ? "title repeats" : "titles repeat") content found in other titles
-            (play-alls, duplicates, region variants) and @(RedundantCount == 1 ? "is" : "are") unticked by default.
-            Hover a badge for why.
-        </p>
+        <div class="small mb-2">
+            <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="() => _showRedundant = !_showRedundant">
+                @(_showRedundant ? "Hide" : "Show") @RedundantCount play-all@(RedundantCount == 1 ? "" : "s") and duplicate@(RedundantCount == 1 ? "" : "s")
+            </button>
+            <span class="text-muted">: their content is already in the titles above, so they're unticked.</span>
+        </div>
     }
 
     <p class="text-muted small mb-2">
@@ -526,6 +526,15 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
     private Riparr.Core.Evidence.TitleRole? Role(ScanTitle t) => Features.PlaylistGraph ? t.Role : null;
 
     private int RedundantCount => Session.Result?.Titles.Count(t => Role(t) is { Redundant: true }) ?? 0;
+
+    // Play-alls/duplicates are unticked by default and folded away behind one toggle; one the user ticked
+    // stays visible so a kept title is never hidden.
+    private bool _showRedundant;
+
+    private bool ShowRow(ScanTitle t) =>
+        _showRedundant || Role(t) is not { Redundant: true } || Session.Keep.GetValueOrDefault(t.LocalIndex);
+
+    private int HiddenRedundantCount => Session.Result?.Titles.Count(t => !ShowRow(t)) ?? 0;
 
     private void KeepDistinct()
     {

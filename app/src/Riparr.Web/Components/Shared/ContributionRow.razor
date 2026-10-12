@@ -465,6 +465,13 @@
                                 title="Ask the AI to propose names and types from the contact sheets and the disc's own labels">
                             Suggest names
                         </button>
+                        @if (UnusedProposals(release) is > 0 and var unused)
+                        {
+                            <button class="btn btn-sm btn-link" @onclick="() => UseAllProposals(release)"
+                                    title="Fill every blank name with the AI's suggestion (you still review and Save)">
+                                Use @unused suggestion@(unused == 1 ? "" : "s")
+                            </button>
+                        }
                         @if (_aiMessage is not null)
                         {
                             <span class="small ms-2 @(_aiMessageIsError ? "text-danger" : "text-success")">@_aiMessage</span>
@@ -537,15 +544,16 @@
                     </div>
                 }
 
-                <table class="table table-sm align-middle mb-2">
+                <div class="table-responsive">
+                <table class="table table-sm align-middle mb-2 naming-grid">
                     <thead>
                         <tr>
                             <th style="width:3rem;">#</th>
-                            <th style="width:18rem;">Ripped file</th>
+                            <th style="width:11rem;">Ripped file</th>
                             <th style="width:4rem;" class="text-center" title="Play or copy the stream URL">Play</th>
                             <th style="width:5rem;">Duration</th>
                             <th style="width:5rem;">Size</th>
-                            <th>Name</th>
+                            <th style="min-width:15rem;">Name</th>
                             <th style="width:10rem;">Type</th>
                             @if (isSeries)
                             {
@@ -572,12 +580,12 @@
                     <tbody>
                         @foreach (var title in disc.Titles.OrderBy(t => t.Index))
                         {
-                            <tr @key="title.Index" class="@(!title.Included ? "text-muted" : string.IsNullOrWhiteSpace(title.DiscDbName) ? "table-warning-subtle" : "")">
+                            <tr @key="title.Index" class="@(!title.Included ? "text-muted" : string.IsNullOrWhiteSpace(title.DiscDbName) ? "needs-name" : "")">
                                 <td>@title.Index</td>
                                 <td class="text-muted small">
                                     @if (title.OutputPath is { } path)
                                     {
-                                        <span title="@path">@System.IO.Path.GetFileName(path)</span>
+                                        <span class="d-block text-truncate" style="max-width:10.5rem;" title="@path">@System.IO.Path.GetFileName(path)</span>
                                         @if (title.HasContactSheet && Opts.CurrentValue.Features.ContactSheets)
                                         {
                                             var sheetUrl = $"api/media/{release.Id}/{disc.DiscNumber}/{title.Index}/sheet.jpg";
@@ -597,31 +605,32 @@
                                         <MediaLinks ReleaseId="release.Id" DiscNumber="disc.DiscNumber" TitleIndex="title.Index" OutputPath="@playPath" />
                                     }
                                 </td>
-                                <td>@title.Duration</td>
-                                <td>@title.DisplaySize</td>
+                                <td class="text-nowrap">@title.Duration</td>
+                                <td class="text-nowrap">@title.DisplaySize</td>
                                 <td>
                                     <input class="form-control form-control-sm" @bind="title.DiscDbName"
                                            placeholder="@NamePlaceholder(release, title)" title="@NameHint(title)"
                                            disabled="@(!title.Included)" />
                                     @if (title.Proposal is { } proposal)
                                     {
-                                        <div class="form-text">
-                                            <span class="badge @ConfidenceCss(proposal.Confidence)" title="@ProposalTooltip(proposal)">
-                                                AI @proposal.Confidence.ToString("P0")
-                                            </span>
-                                            @if (!string.Equals(proposal.Name, title.DiscDbName, StringComparison.Ordinal))
+                                        @* One line: confidence chip + the suggested name (truncated); click to use it.
+                                           Once it's the name, only the chip stays (hover for the reason). *@
+                                        var applied = string.Equals(proposal.Name, title.DiscDbName, StringComparison.Ordinal);
+                                        <button type="button" class="ai-hint" disabled="@(applied || !title.Included)"
+                                                title="@(applied ? ProposalTooltip(proposal) : $"Use \"{proposal.Name}\": {ProposalTooltip(proposal)}")"
+                                                @onclick="() => UseProposal(title, proposal)">
+                                            <span class="badge @ConfidenceCss(proposal.Confidence)">AI @proposal.Confidence.ToString("P0")</span>
+                                            @if (!applied)
                                             {
-                                                <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline"
-                                                        title="Use the AI's suggestion for this title"
-                                                        @onclick="() => UseProposal(title, proposal)">use "@proposal.Name"</button>
+                                                <span class="ai-hint-name">@proposal.Name</span>
                                             }
-                                        </div>
+                                        </button>
                                     }
                                 </td>
                                 <td>
                                     @* Options mirror the itemType vocabulary the DiscDB catalogue actually uses;
                                        Episode is only offered on TV releases. *@
-                                    <select class="form-select form-select-sm" @bind="title.Type" disabled="@(!title.Included)">
+                                    <select class="form-select form-select-sm" style="min-width:8.5rem;" @bind="title.Type" disabled="@(!title.Included)">
                                         @if (title.Type is not ("MainMovie" or "Episode" or "Extra" or "Trailer" or "DeletedScene" or "Featurette" or "Interview" or "Short" or "Scene" or "Music" or "Other"))
                                         {
                                             <option value="@title.Type">@title.Type</option>
@@ -685,6 +694,7 @@
                         }
                     </tbody>
                 </table>
+                </div>
 
                 @* Submit affordances stay per-disc (the guided hand-off is one disc at a time); the single
                    Save button below the discs covers all the release + disc + title edits at once. Hidden
@@ -997,6 +1007,17 @@
         var filled = ProposalApplier.Apply(release);
         _aiMessage = $"Suggested {result.Proposals.Count} title(s), filled {filled} blank name(s): review them, then Save. " +
                      $"({result.Requests} requests, {result.TotalTokens:N0} tokens)";
+    }
+
+    // Blank, included titles that have a suggestion waiting.
+    private static int UnusedProposals(Release release) => release.Discs.SelectMany(d => d.Titles)
+        .Count(t => t.Included && t.Proposal is { Name.Length: > 0 } && string.IsNullOrWhiteSpace(t.DiscDbName));
+
+    private void UseAllProposals(Release release)
+    {
+        var filled = ProposalApplier.Apply(release);
+        _aiMessageIsError = false;
+        _aiMessage = $"Filled {filled} name(s): review them, then Save.";
     }
 
     private static void UseProposal(ReleaseTitle title, AiProposal proposal)

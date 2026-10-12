@@ -241,9 +241,42 @@ h1:focus {
 
 /* Contact sheet thumbnail in the naming grid (3x3 frames; opens full size in a new tab). */
 .contact-sheet-thumb {
-  width: 10rem;
+  width: 6.5rem;
   max-width: 100%;
   border-radius: .25rem;
   border: 1px solid var(--bs-border-color);
   display: block;
+}
+
+/* Review grid: titles left out of the rip read as secondary. */
+.row-skipped > td {
+  --bs-table-color: var(--bs-secondary-color);
+  color: var(--bs-secondary-color);
+}
+
+/* Naming grid: an AI suggestion as one compact line under the name box. */
+.ai-hint {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  max-width: 100%;
+  margin-top: .25rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: .8rem;
+  color: var(--bs-link-color);
+  text-align: left;
+}
+.ai-hint:disabled { color: inherit; cursor: default; }
+.ai-hint-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Naming grid: a title still needing a name gets a quiet accent, not a whole-row wash. */
+.naming-grid tr.needs-name > td:first-child {
+  box-shadow: inset 3px 0 0 var(--bs-warning);
 }
