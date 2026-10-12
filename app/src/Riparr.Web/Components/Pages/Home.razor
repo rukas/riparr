@@ -319,6 +319,18 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
                         title="Re-apply the Settings language defaults to every title">Reset to defaults</button>
             </div>
         }
+        @* The playlist analysis' verdict, up where titles are chosen: play-alls and duplicates start unticked
+           and folded away, and this says so (and how many) instead of a link under a long table. *@
+        @if (HiddenRedundantCount > 0 || _showRedundant)
+        {
+            var shown = _showRedundant ? RedundantCount : HiddenRedundantCount;
+            <div class="vr mx-1"></div>
+            <button type="button" class="btn btn-sm btn-outline-secondary @(_showRedundant ? "active" : "")"
+                    aria-pressed="@(_showRedundant ? "true" : "false")" @onclick="() => _showRedundant = !_showRedundant"
+                    title="Play-alls, duplicates and region variants: their content is already in other titles, so they start unticked.">
+                @(_showRedundant ? "Hide" : "Show") @shown play-all@(shown == 1 ? "" : "s") &amp; duplicate@(shown == 1 ? "" : "s")
+            </button>
+        }
         <span class="ms-auto align-self-center text-muted">@KeptCount of @result.Titles.Count selected</span>
     </div>
 
@@ -376,15 +388,6 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
         </tbody>
     </table>
 
-    @if (HiddenRedundantCount > 0 || _showRedundant)
-    {
-        <div class="small mb-2">
-            <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="() => _showRedundant = !_showRedundant">
-                @(_showRedundant ? "Hide" : "Show") @RedundantCount play-all@(RedundantCount == 1 ? "" : "s") and duplicate@(RedundantCount == 1 ? "" : "s")
-            </button>
-            <span class="text-muted">: their content is already in the titles above, so they're unticked.</span>
-        </div>
-    }
 
     <p class="text-muted small mb-2">
         Kept titles rip with title-number filenames into a staging folder so you can watch them and name
