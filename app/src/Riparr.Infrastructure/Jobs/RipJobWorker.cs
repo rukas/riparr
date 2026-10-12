@@ -94,6 +94,7 @@ public sealed partial class RipJobWorker(
             {
                 logger.LogInformation("Ripping {Count} titles of '{DiscName}' in one MakeMKV pass: {Reason}",
                     job.Titles.Count, job.DiscName, plan.Reason);
+                job.OnePass = true;
                 anyFailed = !await RipOnePassAsync(job, minLength, ct);
             }
             else foreach (var title in job.Titles)

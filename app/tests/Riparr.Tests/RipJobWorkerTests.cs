@@ -345,11 +345,11 @@ public class RipJobWorkerTests : IDisposable
     }
 
     [Fact]
-    public async Task OnePassStaysOffUnlessSwitchedOn()
+    public async Task OnePassCanBeSwitchedOff()
     {
         var mkv = new OnePassMakeMkv([0, 1, 2, 3]);
 
-        await RunToTerminalAsync(mkv, DvdJob([0, 1, 2, 3], 0, 2, 3));
+        await RunToTerminalAsync(mkv, DvdJob([0, 1, 2, 3], 0, 2, 3), new RiparrOptions { Features = new FeaturesOptions { OnePassRipping = false } });
 
         Assert.Equal((0, 3), (mkv.AllRuns, mkv.TitleRuns));
     }
