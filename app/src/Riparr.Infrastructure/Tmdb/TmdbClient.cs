@@ -69,6 +69,37 @@ public sealed class TmdbClient(HttpClient http, IOptionsMonitor<RiparrOptions> o
         }
     }
 
+    public async Task<TmdbSeason?> GetSeasonAsync(string tvId, int season, CancellationToken ct = default)
+    {
+        if (!IsConfigured || string.IsNullOrWhiteSpace(tvId) || season < 0) return null;
+        var url = $"{Config.ApiBaseUrl.TrimEnd('/')}/tv/{Uri.EscapeDataString(tvId.Trim())}/season/{season}";
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Config.ApiReadAccessToken.Trim());
+            req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            using var resp = await http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+
+            await using var stream = await resp.Content.ReadAsStreamAsync(ct);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+            if (!doc.RootElement.TryGetProperty("episodes", out var episodes) || episodes.ValueKind != JsonValueKind.Array)
+                return null;
+            return new TmdbSeason(season, episodes.EnumerateArray()
+                .Where(e => e.TryGetProperty("episode_number", out var n) && n.ValueKind == JsonValueKind.Number)
+                .Select(e => new TmdbEpisode(
+                    e.GetProperty("episode_number").GetInt32(),
+                    Str(e, "name") ?? "",
+                    e.TryGetProperty("runtime", out var r) && r.ValueKind == JsonValueKind.Number ? r.GetInt32() : null,
+                    Str(e, "overview")))
+                .ToList());
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            return null;
+        }
+    }
+
     // Map one result element to a hit. The endpoint fixes the kind for the typed searches; /search/multi
     // carries a per-result "media_type" and we drop anything that isn't a movie or tv show (e.g. person).
     private TmdbHit? Map(JsonElement r, string endpoint)
