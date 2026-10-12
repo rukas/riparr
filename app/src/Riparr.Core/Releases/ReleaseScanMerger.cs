@@ -151,6 +151,8 @@ public static class ReleaseScanMerger
         disc.ContentHash = info.ContentHash;
         disc.RawLog = scan.RawMakeMkvOutput;
         disc.DiscInfo = info;
+        // A re-scan that couldn't read the filesystem (unmounted in Docker) keeps what an earlier one found.
+        disc.Hints = scan.Hints ?? disc.Hints;
         disc.Titles = scan.Titles.Select(st =>
         {
             prior.TryGetValue(st.LocalIndex, out var old);

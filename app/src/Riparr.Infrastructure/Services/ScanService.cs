@@ -60,7 +60,12 @@ public sealed class ScanService(
         // library folder only at Promote time.
         var (existsInLibrary, libraryFolderPath) =
             ProbeLibraryFolder(result.Identified, result.MediaType, result.MediaFolder);
-        return result with { ExistsInLibrary = existsInLibrary, LibraryFolderPath = libraryFolderPath };
+        return result with
+        {
+            ExistsInLibrary = existsInLibrary,
+            LibraryFolderPath = libraryFolderPath,
+            Hints = structure?.Hints,
+        };
     }
 
     // Returns whether the resolved release's library folder already exists on disk, and its full path.

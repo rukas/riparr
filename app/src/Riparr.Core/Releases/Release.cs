@@ -1,3 +1,4 @@
+using Riparr.Core.Evidence;
 using Riparr.Core.Models;
 
 namespace Riparr.Core.Releases;
@@ -244,6 +245,10 @@ public sealed class ReleaseDisc
 
     /// <summary>Full parsed MakeMKV structure (titles, segment maps, content hash).</summary>
     public DiscInfo DiscInfo { get; set; } = new();
+
+    /// <summary>Naming hints read from the disc's filesystem at scan time (Blu-ray disc-library
+    /// metadata + BD-J strings, DVD menu button map). Rides in the discs JSON — no schema change.</summary>
+    public DiscHints? Hints { get; set; }
 
     public List<ReleaseTitle> Titles { get; set; } = [];
 
