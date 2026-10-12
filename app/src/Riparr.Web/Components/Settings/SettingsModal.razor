@@ -92,7 +92,7 @@
         <h4 class="settings-subhead">Rip guardrails</h4>
         <SettingText Label="Minimum free space (GB)" Type="number" Value="@Fmt(_opts.Output.MinFreeSpaceGb)"
                      Locked="@Locked("Output:MinFreeSpaceGb")" EnvVar="@Env("Output:MinFreeSpaceGb")"
-                     OnCommit='v => Save("Output:MinFreeSpaceGb", v)'>
+                     OnCommit='v => SaveNumber("Output:MinFreeSpaceGb", v)'>
             <Hint>Before a rip starts, Riparr checks the target volume keeps at least this much free after this disc plus any rips already in progress on the same volume. <code>0</code> disables the floor — a rip that won't physically fit is still blocked.</Hint>
         </SettingText>
 
@@ -119,7 +119,7 @@
 
         <SettingText Label="Minimum title length (seconds)" Type="number" Value="@Fmt(_opts.MakeMkv.MinLengthSeconds)"
                      Locked="@Locked("MakeMkv:MinLengthSeconds")" EnvVar="@Env("MakeMkv:MinLengthSeconds")"
-                     OnCommit='v => Save("MakeMkv:MinLengthSeconds", v)'>
+                     OnCommit='v => SaveNumber("MakeMkv:MinLengthSeconds", v)'>
             <Hint>Titles shorter than this are ignored (MakeMKV <code>--minlength</code>). Filters out menu loops and short filler.</Hint>
         </SettingText>
 
@@ -246,7 +246,7 @@
         </SettingToggle>
         <SettingText Label="Re-check interval (hours)" Type="number" Value="@Fmt(_opts.DiscDb.RecheckIntervalHours)"
                      Locked="@Locked("DiscDb:RecheckIntervalHours")" EnvVar="@Env("DiscDb:RecheckIntervalHours")"
-                     OnCommit='v => Save("DiscDb:RecheckIntervalHours", v)'>
+                     OnCommit='v => SaveNumber("DiscDb:RecheckIntervalHours", v)'>
             <Hint>Hours between scheduled re-checks (minimum 1). Keep it generous — TheDiscDB is a small community service.</Hint>
         </SettingText>
 
@@ -389,13 +389,13 @@
 
         <SettingText Label="Requests per minute" Type="number" Value="@Fmt(_opts.Ai.RequestsPerMinute)"
                      Locked="@Locked("Ai:RequestsPerMinute")" EnvVar="@Env("Ai:RequestsPerMinute")"
-                     OnCommit='v => Save("Ai:RequestsPerMinute", v)'>
+                     OnCommit='v => SaveNumber("Ai:RequestsPerMinute", v)'>
             <Hint>0 = the provider default (@ai.Provider.DefaultRequestsPerMinute). Rate-limit errors are retried after the delay the server asks for.</Hint>
         </SettingText>
 
         <SettingText Label="Auto-apply confidence" Value="@Fmt(_opts.Ai.AutoApplyConfidence)" Mono Placeholder="blank = off"
                      Locked="@Locked("Ai:AutoApplyConfidence")" EnvVar="@Env("Ai:AutoApplyConfidence")"
-                     OnCommit='v => Save("Ai:AutoApplyConfidence", v)'>
+                     OnCommit='v => SaveNumber("Ai:AutoApplyConfidence", v)'>
             <Hint>
                 0-1. When set, names are suggested automatically after an identify rip and fill blank names at or above
                 this confidence. You still review and promote. Off by default.
@@ -496,6 +496,10 @@
     }
 
     private void SaveBool(string key, bool value) => Save(key, SettingsWriter.Format(value));
+
+    // A cleared number field must revert to its default: "" doesn't bind to a number and would break every
+    // option read. (Text fields keep "" — for some, empty is meaningful, e.g. "keep every language".)
+    private void SaveNumber(string key, string? value) => Save(key, string.IsNullOrWhiteSpace(value) ? null : value.Trim());
 
     private static string Fmt(object? value) => SettingsWriter.Format(value);
 
