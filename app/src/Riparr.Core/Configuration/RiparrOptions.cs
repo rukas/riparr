@@ -19,6 +19,7 @@ public sealed class RiparrOptions
     public MockOptions Mock { get; set; } = new();
     public ToolsOptions Tools { get; set; } = new();
     public AiOptions Ai { get; set; } = new();
+    public FeaturesOptions Features { get; set; } = new();
 
     /// <summary>
     /// Folder for app state (the SQLite job-history DB, the settings overrides file). Relative paths
@@ -26,6 +27,29 @@ public sealed class RiparrOptions
     /// container recreation (e.g. <c>Riparr__DataPath=/config</c>).
     /// </summary>
     public string DataPath { get; set; } = "data";
+}
+
+/// <summary>
+/// Switches for the naming helpers for discs TheDiscDB doesn't know, so each can be turned off on its
+/// own (Settings → Features). The local, offline ones default on; AI suggestions (which send data to a
+/// provider) are <see cref="AiOptions.Enabled"/>, off by default.
+/// </summary>
+public sealed class FeaturesOptions
+{
+    /// <summary>Playlist analysis: badge play-alls, duplicates, region variants, alternate cuts and decoys,
+    /// and untick the redundant ones by default on unidentified discs.</summary>
+    public bool PlaylistGraph { get; set; } = true;
+
+    /// <summary>Disc labels and menus: Blu-ray authoring labels, disc-library metadata ("disc 1 of 2") and
+    /// the DVD menu button → title map, read from the disc.</summary>
+    public bool DiscHints { get; set; } = true;
+
+    /// <summary>Contact sheets: 3×3 frame grids of identify rips (needs ffmpeg).</summary>
+    public bool ContactSheets { get; set; } = true;
+
+    /// <summary>Dialogue samples for TV-shaped discs (subtitles, or speech when a speech model is set) —
+    /// only gathered for AI suggestions, so they also need AI enabled.</summary>
+    public bool DialogueSamples { get; set; } = true;
 }
 
 /// <summary>

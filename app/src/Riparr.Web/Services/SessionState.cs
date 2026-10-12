@@ -330,7 +330,9 @@ public sealed class SessionState
         {
             // Track A keeps the DiscDB-mapped titles; Track B keeps every title whose content isn't already
             // in another title (the identify rip only needs each piece once — the user can still tick more).
-            Keep[t.LocalIndex] = result.Identified ? t.SuggestedKeep : t.Role is not { Redundant: true };
+            Keep[t.LocalIndex] = result.Identified
+                ? t.SuggestedKeep
+                : !_options.CurrentValue.Features.PlaylistGraph || t.Role is not { Redundant: true };
             // Track A seeds the destination from the naming template; Track B seeds an editable name from
             // the local title so the user can rename before ripping.
             NameOverride[t.LocalIndex] = SeedName(result, t);

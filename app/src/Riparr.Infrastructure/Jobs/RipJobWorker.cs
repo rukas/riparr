@@ -143,6 +143,7 @@ public sealed class RipJobWorker(
         // Identify rips get contact sheets for naming. Off the drive's queue (the next disc can start
         // ripping) and best-effort: the service never throws, and a rip never waits on or fails by it.
         if (job.IdentifyMode && job.ReleaseId is Guid releaseId && contactSheets is not null
+            && options.CurrentValue.Features.ContactSheets
             && job.Titles.Any(t => t.Status == RipJobStatus.Completed))
         {
             _ = Task.Run(async () =>

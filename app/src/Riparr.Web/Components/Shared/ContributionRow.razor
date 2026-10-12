@@ -504,7 +504,8 @@
                                 <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Making contact sheets…
                             </span>
                         }
-                        else if (disc.Titles.Any(t => t.RipStatus == RipJobStatus.Completed && !t.HasContactSheet && t.OutputPath is not null))
+                        else if (Opts.CurrentValue.Features.ContactSheets
+                                 && disc.Titles.Any(t => t.RipStatus == RipJobStatus.Completed && !t.HasContactSheet && t.OutputPath is not null))
                         {
                             <button class="btn btn-sm btn-outline-secondary text-nowrap" @onclick="() => MakeSheetsAsync(release)"
                                     title="Grab nine frames from each ripped title so you can tell them apart without playing them">
@@ -577,7 +578,7 @@
                                     @if (title.OutputPath is { } path)
                                     {
                                         <span title="@path">@System.IO.Path.GetFileName(path)</span>
-                                        @if (title.HasContactSheet)
+                                        @if (title.HasContactSheet && Opts.CurrentValue.Features.ContactSheets)
                                         {
                                             var sheetUrl = $"api/media/{release.Id}/{disc.DiscNumber}/{title.Index}/sheet.jpg";
                                             <a class="d-block mt-1" href="@sheetUrl" target="_blank" title="Open the contact sheet full size">

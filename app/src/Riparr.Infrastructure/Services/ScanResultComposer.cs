@@ -36,6 +36,8 @@ internal static class ScanResultComposer
         // dedup belongs to the multi-disc queue, which sees the whole release at once.
         var mapping = TitleMapper.GetDiscTitleMapping(discInfo, release, discIndex, namingOptions: naming);
         var mappedByIndex = mapping.Titles.ToDictionary(t => t.Index);
+        // Always computed (cheap, local): Settings → Features decides whether it's shown and used, so a
+        // switch flipped while a scan is on screen takes effect without rescanning.
         var roles = PlaylistGraph.Classify(discInfo.Titles, TrackSelector.ParseLanguages(preferredLanguages));
 
         // Track fork: a real TheDiscDB release means we know the disc list + per-title names (Track A).

@@ -149,7 +149,7 @@ public sealed class SubtitleAndSpeechTests : IDisposable
     [Fact]
     public async Task Episodic_titles_get_dialogue_from_speech_when_they_have_no_subtitles()
     {
-        var options = TestOptionsMonitor.Of(new RiparrOptions { DataPath = _dir });
+        var options = TestOptionsMonitor.Of(new RiparrOptions { DataPath = _dir, Ai = new AiOptions { Enabled = true } });
         var store = new SqliteReleaseStore(options, NullLogger<SqliteReleaseStore>.Instance);
         var frames = new FakeFrames(sample: null);
         var service = new ContactSheetService(store, frames, options, NullLogger<ContactSheetService>.Instance, new FakeSpeech());
@@ -163,6 +163,29 @@ public sealed class SubtitleAndSpeechTests : IDisposable
         var titles = (await store.GetAsync(release.Id))!.Discs[0].Titles;
         Assert.True(titles[0].SubtitlesSampled);
         Assert.False(titles[2].SubtitlesSampled);
+    }
+
+    [Theory]
+    [InlineData(false, true)]  // AI off: dialogue is only for AI, so none is gathered
+    [InlineData(true, false)]  // feature switched off
+    public async Task Dialogue_samples_follow_their_switches(bool aiEnabled, bool dialogueFeature)
+    {
+        var options = TestOptionsMonitor.Of(new RiparrOptions
+        {
+            DataPath = _dir,
+            Ai = new AiOptions { Enabled = aiEnabled },
+            Features = new FeaturesOptions { DialogueSamples = dialogueFeature },
+        });
+        var store = new SqliteReleaseStore(options, NullLogger<SqliteReleaseStore>.Instance);
+        var frames = new FakeFrames(sample: null);
+        var service = new ContactSheetService(store, frames, options, NullLogger<ContactSheetService>.Instance, new FakeSpeech());
+        var release = Episodes();
+        await store.UpsertAsync(release);
+
+        await service.GenerateAsync(release.Id);
+
+        Assert.Equal(0, frames.SubtitleCalls);
+        Assert.True(File.Exists(service.SheetPath(release.Id, 1, 0))); // contact sheets still made
     }
 
     [Fact]
