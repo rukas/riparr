@@ -46,8 +46,8 @@ public sealed class ScanService(
             ? contentHash
             : discInfo.Titles.Count > 0 ? DiscContentHasher.ComputeStructureHash(discInfo.Titles) : "";
 
-        // 3. Resolve the release (content hash -> UPC -> Amazon -> label).
-        var release = await resolver.ResolveAsync(upc, discInfo, driveIndex, ct);
+        // 3. Resolve the release (content hash -> UPC -> label).
+        var release = await resolver.ResolveAsync(upc, discInfo, ct);
 
         // 4. Map titles to Plex names + build the Review result (shared with the DiscDB re-check).
         var result = ScanResultComposer.Compose(
@@ -68,14 +68,43 @@ public sealed class ScanService(
         };
     }
 
+    /// <summary>
+    /// Re-identify an already-scanned disc by UPC without touching the drive: look the UPC up in
+    /// TheDiscDB and recompose the cached scan against that release. Finds catalogued releases whose
+    /// disc hash was never recorded. Null when TheDiscDB has no release for the UPC.
+    /// </summary>
+    public static async Task<ScanResult?> MatchByUpcAsync(
+        ScanResult scan, string upc, IDiscDbClient discDb, RiparrOptions options, CancellationToken ct = default)
+    {
+        var release = await discDb.GetByUpcAsync(upc, ct);
+        if (release?.Source != ReleaseSource.DiscDb) return null;
+
+        // No structure here (the read was earlier), so keep the scan's format when the matched disc has none.
+        var result = ScanResultComposer.Compose(
+            scan.DiscInfo, release, scan.RawMakeMkvOutput, discIndex: 0, options.Naming, structure: null, upc,
+            options.Tracks.PreferredAudioLanguages);
+        var (existsInLibrary, libraryFolderPath) =
+            ProbeLibraryFolder(options.Output, result.Identified, result.MediaType, result.MediaFolder);
+        return result with
+        {
+            DiscFormat = result.DiscFormat ?? scan.DiscFormat,
+            ExistsInLibrary = existsInLibrary,
+            LibraryFolderPath = libraryFolderPath,
+            Hints = scan.Hints,
+        };
+    }
+
+    private (bool Exists, string? Path) ProbeLibraryFolder(bool identified, string? mediaType, string mediaFolder) =>
+        ProbeLibraryFolder(options.CurrentValue.Output, identified, mediaType, mediaFolder);
+
     // Returns whether the resolved release's library folder already exists on disk, and its full path.
     // No-op (false) unless the scan matched a real release and produced a media folder name.
-    private (bool Exists, string? Path) ProbeLibraryFolder(bool identified, string? mediaType, string mediaFolder)
+    private static (bool Exists, string? Path) ProbeLibraryFolder(
+        OutputOptions output, bool identified, string? mediaType, string mediaFolder)
     {
         if (!identified || string.IsNullOrWhiteSpace(mediaFolder))
             return (false, null);
 
-        var output = options.CurrentValue.Output;
         var isSeries = MediaTypeDetector.IsSeriesType(mediaType);
         var root = Path.GetFullPath(isSeries ? output.SeriesPath : output.MoviesPath);
         var full = Path.Combine(root, mediaFolder);

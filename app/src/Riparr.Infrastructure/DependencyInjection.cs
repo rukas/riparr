@@ -1,6 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
 using Riparr.Core.Abstractions;
-using Riparr.Infrastructure.Amazon;
 using Riparr.Infrastructure.Degraded;
 using Riparr.Infrastructure.DiscDb;
 using Riparr.Infrastructure.Drives;
@@ -25,7 +24,7 @@ public static class DependencyInjection
     /// platform: Windows uses CIM enumeration, Linux (the Docker/Unraid runtime) uses
     /// <c>/dev/sr*</c>; any other OS falls back to the degraded-mode (<c>Null*</c>) implementations
     /// so the app reports "no drive" instead of crashing. When <paramref name="useMock"/> is set
-    /// (the dev-only <c>Riparr:Mock:Enabled</c> flag), the drive/MakeMKV/DiscDB/Amazon services are
+    /// (the dev-only <c>Riparr:Mock:Enabled</c> flag), the drive/MakeMKV/DiscDB services are
     /// replaced with fixture-driven mocks so the UI can be exercised with no hardware or network.
     /// Options are bound by the host (see Web's <c>Program.cs</c>).
     /// </summary>
@@ -33,14 +32,13 @@ public static class DependencyInjection
     {
         if (useMock)
         {
-            // Fixture-driven mocks. The DiscDB + Amazon clients are mocked too (instead of the HTTP
-            // clients below) so release resolution is deterministic and offline, and the fixture
+            // Fixture-driven mocks. The DiscDB client is mocked too (instead of the HTTP client
+            // below) so release resolution is deterministic and offline, and the fixture
             // alone decides whether there's a match.
             services.AddSingleton<MockFixtureProvider>();
             services.AddSingleton<IMakeMkvClient, MockMakeMkvClient>();
             services.AddSingleton<IDriveService, MockDriveService>();
             services.AddSingleton<IDiscDbClient, MockDiscDbClient>();
-            services.AddSingleton<IAmazonScraper, MockAmazonScraper>();
         }
         else
         {
@@ -60,19 +58,10 @@ public static class DependencyInjection
                 services.AddSingleton<IDriveService, NullDriveService>();
             }
 
-            // DiscDB + Amazon over HTTP. A browser-like User-Agent + 30s timeout mirror the PS script;
-            // Amazon blocks obvious bots, and the scraper detects CAPTCHA walls.
-            const string userAgent =
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
-
+            // DiscDB over HTTP.
             services.AddHttpClient<IDiscDbClient, DiscDbGraphQlClient>(c =>
             {
                 c.Timeout = TimeSpan.FromSeconds(30);
-            });
-            services.AddHttpClient<IAmazonScraper, AmazonScraper>(c =>
-            {
-                c.Timeout = TimeSpan.FromSeconds(30);
-                c.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);
             });
 
             // Undo any MakeMKV selection rule stranded by a hard-killed rip. Registered before the worker
@@ -83,10 +72,13 @@ public static class DependencyInjection
 
         // Anonymous contribution log upload (no auth — the user creates the contribution in their
         // browser, the app just POSTs the raw log). Longer timeout: logs can be a few MB.
+        // No auto-redirect: an expired session cookie comes back as a 302 to /Account/Login, which the
+        // client must see as-is. Following it lands on the login page's HTML (a 200), which then fails
+        // JSON parsing with "'<' is an invalid start of a value" instead of reporting the expired cookie.
         services.AddHttpClient<IDiscDbContributionClient, DiscDbContributionClient>(c =>
         {
             c.Timeout = TimeSpan.FromSeconds(60);
-        });
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 
         // TMDB name→id search (assigning the externalId a contribution needs). Always the real client —
         // it's a plain outbound GET that no-ops without a token, so even mock mode can search once a real
