@@ -89,5 +89,19 @@ public class MakeMkvProgressParserTests
         Assert.Equal(100, last.CurrentTitlePercent);
         Assert.Equal(100, last.OverallPercent);
         Assert.Equal("Saving to MKV file", last.CurrentOp);
+        Assert.True(last.IsSaving);
+    }
+
+    [Fact]
+    public void The_disc_scan_phase_is_not_the_save_bar()
+    {
+        var parser = new MakeMkvProgressParser();
+        parser.ProcessLine("PRGT:5018,0,\"Opening Blu-ray disc\"");
+        var scanning = parser.ProcessLine("PRGV:20000,18000,65536")!;
+        var saving = parser.ProcessLine("PRGT:5017,0,\"Saving all titles to MKV files\"")!;
+
+        Assert.False(scanning.IsSaving);
+        Assert.True(saving.IsSaving);
+        Assert.Equal(0, saving.OverallPercent);
     }
 }
