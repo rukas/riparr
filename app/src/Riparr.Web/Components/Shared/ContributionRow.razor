@@ -20,7 +20,6 @@
 @using Riparr.Web.Services
 @inject IDiscDbContributionClient Contrib
 @inject ITmdbClient Tmdb
-@inject IAmazonScraper Amazon
 @inject IReleaseStore ReleaseStore
 @inject SessionState Session
 @inject NavigationManager Nav
@@ -48,7 +47,7 @@
             <span>@release.Discs.Count disc@(release.Discs.Count == 1 ? "" : "s") · @release.IncludedTitleCount titles</span>
         </Info>
         <Badges>
-            <StatusBadges Release="release" Promoting="Promoting" />
+            <StatusBadges Release="release" Promoting="Promoting" Activity="@Activity(release)" />
         </Badges>
         <Actions>
             @* Editable rows get "Edit" (the full editor); finalized rows (in TheDiscDB / imported) get a
@@ -197,18 +196,17 @@
                 </div>
                 <div class="col-2">
                     <label class="form-label form-label-sm text-muted mb-1"
-                           title="Amazon Standard Identification Number — TheDiscDB links a release to its Amazon listing by ASIN. Auto-filled when the disc matched an Amazon listing; set or correct it here.">
+                           title="Amazon Standard Identification Number — TheDiscDB links a release to its Amazon listing by ASIN. Auto-filled when the disc matched TheDiscDB; set or correct it here.">
                         ASIN
                     </label>
                     <input class="form-control form-control-sm"
                            value="@DisplayAsin(release)"
-                           @onchange="e => OnAsinChangedAsync(release, e.Value?.ToString())"
-                           placeholder="e.g. B00003CXI1"
-                           title="Setting the ASIN pulls the disc's box cover from that Amazon listing." />
+                           @onchange="e => release.Asin = NormalizeAsin(e.Value?.ToString())"
+                           placeholder="e.g. B00003CXI1" />
                     @if (!HasRealAsin(release))
                     {
                         <div class="form-text mt-1 mb-0">
-                            No Amazon match. Optional: set it if you have it.
+                            Optional: set it if you have it.
                         </div>
                     }
                 </div>
@@ -241,7 +239,7 @@
                 }
                 <div class="col-12">
                     <label class="form-label form-label-sm text-muted mb-1"
-                           title="The disc's box cover — shown on this release and copied into your library on promote. Pulled from Amazon when you set the ASIN; paste an image URL here if the lookup fails.">
+                           title="The disc's box cover — shown on this release and copied into your library on promote. Paste an image URL or upload your own.">
                         Cover image
                     </label>
                     <div class="d-flex gap-2 align-items-start">
@@ -250,23 +248,8 @@
                             <img src="@release.CoverUrl" alt="cover" style="height: 4rem; border-radius: .25rem;" />
                         }
                         <div class="flex-grow-1">
-                            <div class="input-group input-group-sm">
-                                <input class="form-control form-control-sm @Needed(release, "Cover image")" @bind="release.CoverUrl"
-                                       placeholder="https://…jpg — paste a box-cover image URL" />
-                                <button class="btn btn-outline-secondary" type="button"
-                                        @onclick="() => LookupCoverAsync(release)"
-                                        disabled="@(_coverBusy || !HasRealAsin(release))"
-                                        title="@(HasRealAsin(release) ? "Pull the box cover from this release's Amazon listing" : "Set a real ASIN first, then fetch the cover from Amazon")">
-                                    @if (_coverBusy)
-                                    {
-                                        <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-                                    }
-                                    else
-                                    {
-                                        <span>Fetch from Amazon</span>
-                                    }
-                                </button>
-                            </div>
+                            <input class="form-control form-control-sm @Needed(release, "Cover image")" @bind="release.CoverUrl"
+                                   placeholder="https://…jpg — paste a box-cover image URL" />
                             <div class="d-flex align-items-center gap-2 mt-1">
                                 <label class="btn btn-sm btn-outline-secondary mb-0">
                                     Upload image…
@@ -277,7 +260,7 @@
                                     <button class="btn btn-sm btn-link text-danger p-0" type="button"
                                             @onclick="() => ClearCover(release)">Remove</button>
                                 }
-                                <span class="form-text mb-0">Paste a URL, fetch from Amazon, or upload your own (max 5 MB).</span>
+                                <span class="form-text mb-0">Paste a URL or upload your own (max 5 MB).</span>
                             </div>
                             @* Suppress the "couldn't pull a cover" warning once a cover exists (pasted,
                                uploaded, or from an earlier fetch) — it's only actionable while there's no image.
@@ -556,10 +539,10 @@
                     }
                     @if (DiscBadge(disc) is { } b) { <span class="badge bg-@b.Color">@b.Text</span> }
                     <div class="ms-auto d-flex align-items-center gap-2">
-                        @if (Sheets.IsRunning(release.Id))
+                        @if (Sheets.ProgressFor(release.Id) is { } sheetsProgress)
                         {
                             <span class="text-muted small text-nowrap">
-                                <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Making contact sheets…
+                                <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> @sheetsProgress…
                             </span>
                         }
                         else if (Opts.CurrentValue.Features.ContactSheets
@@ -935,7 +918,7 @@
         // A blank field left over from a suppressed synthetic ASIN keeps the sentinel (edited.Asin is the
         // untouched in-memory value); a typed value replaces it, a cleared field nulls it.
         fresh.Asin = edited.Asin;
-        // Box cover: whatever the editor shows — an Amazon pull, a hand-pasted URL, or a cleared field.
+        // Box cover: whatever the editor shows — a hand-pasted URL, an upload, or a cleared field.
         fresh.CoverUrl = string.IsNullOrWhiteSpace(edited.CoverUrl) ? null : edited.CoverUrl.Trim();
         fresh.MediaType = edited.MediaType;
         fresh.IsBoxset = edited.IsBoxset;
@@ -1054,6 +1037,11 @@
         _aiGap = EvidenceGap(release);
         if (_aiPreview is null) _aiMessage = "Save the release first.";
     }
+
+    // What's running for the release in the background: AI naming wins over the sheets it waits on.
+    private string? Activity(Release release) =>
+        Ai.StatusFor(release.Id) is { } ai ? $"AI naming: {ai.TrimEnd('…')}"
+        : Sheets.ProgressFor(release.Id);
 
     private bool _sheetsThenSend;
     private (int NoSheet, int Gone, int Ripping) _aiGap;
@@ -1623,12 +1611,12 @@
 
     private static int? ParseNullableInt(string? value) => int.TryParse(value, out var n) ? n : null;
 
-    // The synthetic "LABEL-…" ASIN sentinel (disc-label releases with no real Amazon match) isn't a real
+    // The synthetic "LABEL-…" ASIN sentinel (disc-label releases) isn't a real
     // ASIN, so show a blank the user can fill rather than the placeholder value.
     private static string DisplayAsin(Release release) =>
         LabelRelease.IsSyntheticAsin(release.Asin) ? "" : release.Asin ?? "";
 
-    // No real ASIN on file: either the Amazon lookup found nothing (null) or the resolver fell back to the
+    // No real ASIN on file: either the release carries none (null) or the resolver fell back to the
     // synthetic disc-label sentinel. Drives the "set it manually" hint on the editor.
     private static bool HasRealAsin(Release release) =>
         !string.IsNullOrWhiteSpace(release.Asin) && !LabelRelease.IsSyntheticAsin(release.Asin);
@@ -1637,60 +1625,14 @@
     private static string? NormalizeAsin(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-    private bool _coverBusy;
     private string? _coverMessage;
     private bool _coverMessageIsError;
-
-    // The ASIN drives the disc's box art: on set/correct, pull the cover straight from that Amazon
-    // listing (the box cover, not a TMDB poster). Persisted on Save with the rest of the grid edits.
-    private async Task OnAsinChangedAsync(Release release, string? raw)
-    {
-        release.Asin = NormalizeAsin(raw);
-        _coverMessage = null;
-        if (HasRealAsin(release))
-            await LookupCoverAsync(release);
-    }
-
-    // Pull the box cover from the release's Amazon listing. Only overwrites the cover when Amazon returns
-    // an image, so a failed/blocked lookup leaves any hand-pasted URL intact and nudges the user to add one.
-    private async Task LookupCoverAsync(Release release)
-    {
-        if (!HasRealAsin(release))
-        {
-            _coverMessageIsError = true;
-            _coverMessage = "Set a real ASIN first, then fetch the cover from Amazon.";
-            return;
-        }
-
-        _coverBusy = true;
-        _coverMessage = null;
-        StateHasChanged();
-        try
-        {
-            var meta = await Amazon.LookupByAsinAsync(release.Asin!);
-            if (!string.IsNullOrWhiteSpace(meta?.ImageUrl))
-            {
-                release.CoverUrl = meta!.ImageUrl;
-                _coverMessageIsError = false;
-                _coverMessage = "Pulled the box cover from Amazon — Save to keep it.";
-            }
-            else
-            {
-                _coverMessageIsError = true;
-                _coverMessage = "Couldn't pull a cover from Amazon — paste a URL or upload your own image below.";
-            }
-        }
-        finally
-        {
-            _coverBusy = false;
-        }
-    }
 
     // Largest cover we'll inline as a data URI. Box art is small; 5 MB is a generous ceiling that keeps the
     // base64 out of "bloats the release row" territory while accepting any reasonable scan.
     private const long MaxCoverBytes = 5 * 1024 * 1024;
 
-    // Upload path for when Amazon is blocked and the user has no URL to paste: read the picked image and
+    // Upload path for when the user has no URL to paste: read the picked image and
     // inline it as a data URI on CoverUrl. Self-contained (no file paths to manage), previews immediately,
     // and round-trips through the store like any other cover; persisted on Save.
     private async Task OnCoverFileSelectedAsync(InputFileChangeEventArgs e)
@@ -1698,9 +1640,7 @@
         var file = e.File;
         if (file is null) return;
 
-        _coverBusy = true;
         _coverMessage = null;
-        StateHasChanged();
         try
         {
             if (!file.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
@@ -1728,10 +1668,6 @@
         {
             _coverMessageIsError = true;
             _coverMessage = $"Couldn't read the image: {ex.Message}";
-        }
-        finally
-        {
-            _coverBusy = false;
         }
     }
 
