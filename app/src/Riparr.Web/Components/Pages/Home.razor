@@ -193,6 +193,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
                     <td>
                         @if (!string.IsNullOrEmpty(t.DiscDbName)) { <span>@t.DiscDbName</span> }
                         else { <span class="text-muted">—</span> }
+                        <TitleRoleBadge Role="t.Role" />
                     </td>
                     <td>
                         <div class="input-group input-group-sm">
@@ -200,7 +201,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
                                    placeholder="@(t.ResolvedName ?? $"Title_{t.LocalIndex:00}")" />
                             <span class="input-group-text">.mkv</span>
                         </div>
-                        @if (t.ResolvedName is null) { <div class="form-text">unmapped (@t.SourceFile)</div> }
+                        @if (t.ResolvedName is null) { <div class="form-text">unmapped (@SourceLabel(t))</div> }
                         @if (PriorTitle(t.LocalIndex) is { RipStatus: RipJobStatus.Completed })
                         {
                             <div class="form-text text-success">✓ already ripped — ripping again writes a duplicate <code>(2)</code> file, it won't overwrite</div>
@@ -250,8 +251,8 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
         <h3 class="mb-1">@result.DiscName</h3>
         <div><span class="badge bg-warning text-dark">Not in TheDiscDB</span></div>
         <div class="text-muted small mt-1">
-            Pick the titles to rip — the largest title is pre-selected as the likely main feature. If it's
-            a box set, mark it below so all discs land in one staging folder.
+            Pick the titles to rip — every title with its own content is pre-selected; play-alls and
+            duplicates aren't. If it's a box set, mark it below so all discs land in one staging folder.
         </div>
     </div>
 
@@ -288,6 +289,11 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
     <div class="mb-2 d-flex gap-2 align-items-center flex-wrap">
         <span class="text-muted small me-1">Titles:</span>
         <div class="btn-group btn-group-sm" role="group" aria-label="Title selection">
+            @if (RedundantCount > 0)
+            {
+                <button class="btn btn-outline-primary" @onclick="KeepDistinct"
+                        title="Untick play-alls, duplicates and region variants — their content is already in another title">Keep distinct only</button>
+            }
             <button class="btn btn-outline-primary" @onclick="KeepLargest">Keep largest only</button>
             <button class="btn btn-outline-primary" @onclick="KeepAll">Keep all</button>
             @if (AnyAlreadyRipped)
@@ -336,7 +342,8 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
                         {
                             <span class="badge bg-success ms-1" title="Already ripped to staging — ripping again writes a duplicate, it won't overwrite">ripped</span>
                         }
-                        <div class="form-text">@t.SourceFile</div>
+                        <TitleRoleBadge Role="t.Role" />
+                        <div class="form-text">@SourceLabel(t)</div>
                         @if (t.Tracks is { Count: > 0 })
                         {
                             <button type="button" class="btn btn-link btn-sm p-0 form-text d-block text-decoration-none"
@@ -359,6 +366,15 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
             }
         </tbody>
     </table>
+
+    @if (RedundantCount > 0)
+    {
+        <p class="text-muted small mb-2">
+            @RedundantCount @(RedundantCount == 1 ? "title repeats" : "titles repeat") content found in other titles
+            (play-alls, duplicates, region variants) and @(RedundantCount == 1 ? "is" : "are") unticked by default.
+            Hover a badge for why.
+        </p>
+    }
 
     <p class="text-muted small mb-2">
         Kept titles rip with title-number filenames into a staging folder so you can watch them and name
@@ -487,6 +503,22 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
     // meaningful (otherwise it's identical to "Keep all").
     private bool AnyAlreadyRipped =>
         Session.Result?.Titles.Any(t => PriorTitle(t.LocalIndex) is { RipStatus: RipJobStatus.Completed }) ?? false;
+
+    private int RedundantCount => Session.Result?.Titles.Count(t => t.Role is { Redundant: true }) ?? 0;
+
+    private void KeepDistinct()
+    {
+        if (Session.Result is null) return;
+        foreach (var t in Session.Result.Titles) Session.Keep[t.LocalIndex] = t.Role is not { Redundant: true };
+    }
+
+    // The playlist (or DVD title number) plus MakeMKV's authoring label when the disc has one,
+    // e.g. "00443.mpls · SF_Trailer_01".
+    private static string SourceLabel(ScanTitle t)
+    {
+        var source = string.IsNullOrEmpty(t.SourceFile) ? null : t.SourceFile;
+        return string.Join(" · ", new[] { source, t.Comment }.Where(x => !string.IsNullOrEmpty(x)));
+    }
 
     private void KeepLargest()
     {

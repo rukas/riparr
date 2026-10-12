@@ -51,7 +51,8 @@ public sealed class ScanService(
 
         // 4. Map titles to Plex names + build the Review result (shared with the DiscDB re-check).
         var result = ScanResultComposer.Compose(
-            discInfo, release, scan.RawOutput, discIndex, options.CurrentValue.Naming, structure, upc);
+            discInfo, release, scan.RawOutput, discIndex, options.CurrentValue.Naming, structure, upc,
+            options.CurrentValue.Tracks.PreferredAudioLanguages);
 
         // For an identified match, probe the destination library folder so the Review screen can warn
         // that this title may already be in the library (a re-rip would otherwise silently merge in with

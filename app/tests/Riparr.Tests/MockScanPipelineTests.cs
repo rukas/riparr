@@ -1,4 +1,5 @@
 using Riparr.Core.Configuration;
+using Riparr.Core.Evidence;
 using Riparr.Core.Models;
 using Riparr.Infrastructure.Mock;
 using Riparr.Infrastructure.Services;
@@ -35,6 +36,34 @@ public class MockScanPipelineTests
         Assert.True(feature.IsMapped);
         Assert.NotNull(feature.ResolvedName);
         Assert.False(result.Titles.Single(t => t.LocalIndex == 1).IsMapped);
+    }
+
+    [Fact]
+    public async Task ScanAttachesPlaylistGraphRolesAndBluRayLabels()
+    {
+        // Two featurettes, a play-all of both, and a bare clip title duplicating the first one.
+        var fixture = new MockFixture(
+            [new MockDriveFixture(0, "D:", "Mock BD", new MockDiscFixture("GRAPH_DISC", "",
+                [
+                    new MockTitleFixture(0, "1:40:00", "20 GB", 20_000_000_000, "00080.mpls", 20, "662", Comment: "SEG FPL_MainFeature"),
+                    new MockTitleFixture(1, "0:07:47", "1 GB", 1_000_000_000, "00176.mpls", 1, "677,682", Comment: "SF_SPEC_01"),
+                    new MockTitleFixture(2, "0:06:59", "1 GB", 900_000_000, "00178.mpls", 1, "678,682", Comment: "SF_SPEC_02"),
+                    new MockTitleFixture(3, "0:14:50", "2 GB", 1_900_000_000, "00421.mpls", 2, "677,678,682", Comment: "SF_SPEC_PlayAll"),
+                    new MockTitleFixture(4, "0:07:43", "1 GB", 990_000_000, "00677.m2ts", 0, "677"),
+                ],
+                [new MockFileFixture("BDMV/STREAM/00662.m2ts", 20_000_000_000)]))],
+            MatchEnabled: false);
+        var (provider, options) = MockTestHelpers.ProviderFor(fixture);
+
+        var result = await BuildScanService(provider, options).ScanAsync(driveIndex: 0, upc: null);
+
+        TitleRoleKind Kind(int i) => result.Titles.Single(t => t.LocalIndex == i).Role!.Kind;
+        Assert.Equal(TitleRoleKind.Distinct, Kind(0));
+        Assert.Equal(TitleRoleKind.Distinct, Kind(1));
+        Assert.Equal(TitleRoleKind.PlayAll, Kind(3));
+        Assert.Equal(TitleRoleKind.Duplicate, Kind(4));
+        Assert.Equal("SF_SPEC_PlayAll", result.Titles.Single(t => t.LocalIndex == 3).Comment);
+        Assert.Null(result.Titles.Single(t => t.LocalIndex == 4).Comment);
     }
 
     [Fact]
