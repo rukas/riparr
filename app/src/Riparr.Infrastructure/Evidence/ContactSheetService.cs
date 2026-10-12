@@ -61,7 +61,13 @@ public sealed class ContactSheetService(
     /// Returns how many were made.</summary>
     public async Task<int> GenerateAsync(Guid releaseId, CancellationToken ct = default)
     {
-        if (!_running.TryAdd(releaseId, "Waiting to make contact sheets")) return 0;
+        if (!_running.TryAdd(releaseId, "Waiting to make contact sheets"))
+        {
+            // A pass for this release is already running (another of its discs finished meanwhile) and it
+            // only covers the titles it started with: wait it out, then make a pass for this disc's titles.
+            while (_running.ContainsKey(releaseId)) await Task.Delay(500, ct);
+            return await GenerateAsync(releaseId, ct);
+        }
         Changed?.Invoke(releaseId);
         var entered = false;
         try

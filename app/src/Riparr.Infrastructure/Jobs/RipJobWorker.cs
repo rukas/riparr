@@ -160,8 +160,8 @@ public sealed partial class RipJobWorker(
                 try
                 {
                     await contactSheets.GenerateAsync(releaseId);
-                    // Opt-in only (AI enabled + an auto-apply confidence): name the titles straight away.
-                    if (aiIdentify is not null) await aiIdentify.AutoSuggestAsync(releaseId);
+                    // Opt-in only (AI enabled + automatic suggestions): name this disc's titles straight away.
+                    if (aiIdentify is not null) await aiIdentify.AutoSuggestAsync(releaseId, job.DiscNumber);
                 }
                 catch (Exception ex)
                 {
