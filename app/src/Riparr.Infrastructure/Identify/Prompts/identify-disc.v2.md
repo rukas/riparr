@@ -17,7 +17,16 @@ Return one proposal per title, using these types:
 
 Set keep=false for titles that should not take a library slot: menus and menu loops, logos, warnings,
 disclaimers, ads and other films' trailers, and every title marked as a play-all, duplicate or region
-variant (another title already holds its content). Give them a type and a short name anyway.
+variant (another title already holds its content).
+
+Set contribute=false only for titles that aren't content anyone would look up in a disc database: menus
+and menu loops, studio and distributor logos, FBI/copyright/anti-piracy warnings, disclaimers, ratings
+cards, and ads for other products. TheDiscDB leaves those unnamed. Everything else is contribute=true,
+including play-alls, duplicates, region variants and trailers (even for other films), which are real
+content even when they don't take a library slot.
+
+Give every title a type and a short name anyway (e.g. "FBI Warning", "Studio Logo"), so the user can see
+what you took it for.
 
 Rules:
 

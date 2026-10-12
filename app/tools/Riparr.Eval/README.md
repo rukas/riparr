@@ -59,6 +59,7 @@ riparr-eval run --rips "C:\rips\Show S1D1" --fixture fixtures/show-s1d1 --title 
 | Option | Meaning |
 |---|---|
 | `--rips DIR` | Folder of ripped `.mkv` files. |
+| `--sheets DIR` | Contact sheets from an earlier run's `sheets` folder, for titles with no rip (re-run the AI after deleting the rips). |
 | `--fixture DIR` / `--robot FILE` / `--root PATH` | Disc inputs: a capture folder, just the robot output, or the mounted disc itself. |
 | `--title`, `--year`, `--type Movie\|Series` | What the release is (as the user would set it in Riparr). |
 | `--tmdb-id ID`, `--season N` | TV: fetch that season's episodes for matching. |

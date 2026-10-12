@@ -667,7 +667,9 @@
                                         @* One line: confidence chip + the suggested name (truncated); click to use it.
                                            Once it's the name, only the chip stays (hover for the reason). *@
                                         var applied = string.Equals(proposal.Name, title.DiscDbName, StringComparison.Ordinal);
-                                        <button type="button" class="ai-hint" disabled="@(applied || !title.Included)"
+                                        @* A left-out title (menu, logo, warning) keeps its suggestion clickable: using it
+                                           puts the title back in the contribution. *@
+                                        <button type="button" class="ai-hint" disabled="@(applied || (!title.Included && proposal.Contribute))"
                                                 title="@(applied ? ProposalTooltip(proposal) : $"Use \"{proposal.Name}\": {ProposalTooltip(proposal)}")"
                                                 @onclick="() => UseProposal(title, proposal)">
                                             <span class="badge @ConfidenceCss(proposal.Confidence)">AI @proposal.Confidence.ToString("P0")</span>
@@ -1085,24 +1087,33 @@
             foreach (var title in disc.Titles)
                 title.Proposal = fresh.FindDisc(disc.ContentHash)?.Titles.FirstOrDefault(t => t.Index == title.Index)?.Proposal ?? title.Proposal;
         }
-        var filled = ProposalApplier.Apply(release);
-        _aiMessage = $"Suggested {result.Proposals.Count} title(s), filled {filled} blank name(s): review them, then Save. " +
-                     $"({result.Requests} requests, {result.TotalTokens:N0} tokens)";
+        var (filled, leftOut) = ProposalApplier.ApplyCounts(release);
+        _aiMessage = $"Suggested {result.Proposals.Count} title(s), filled {filled} blank name(s){LeftOutNote(leftOut)}: " +
+                     $"review them, then Save. ({result.Requests} requests, {result.TotalTokens:N0} tokens)";
     }
 
-    // Blank, included titles that have a suggestion waiting.
+    // Blank, included titles whose suggestion hasn't been applied yet.
     private static int UnusedProposals(Release release) => release.Discs.SelectMany(d => d.Titles)
-        .Count(t => t.Included && t.Proposal is { Name.Length: > 0 } && string.IsNullOrWhiteSpace(t.DiscDbName));
+        .Count(t => t.Included && t.Proposal is { Applied: false, Name.Length: > 0 } && string.IsNullOrWhiteSpace(t.DiscDbName));
 
     private void UseAllProposals(Release release)
     {
-        var filled = ProposalApplier.Apply(release);
+        var (filled, leftOut) = ProposalApplier.ApplyCounts(release);
         _aiMessageIsError = false;
-        _aiMessage = $"Filled {filled} name(s): review them, then Save.";
+        _aiMessage = $"Filled {filled} name(s){LeftOutNote(leftOut)}: review them, then Save.";
     }
+
+    private static string LeftOutNote(int leftOut) => leftOut switch
+    {
+        0 => "",
+        1 => " and left out 1 menu, logo or warning (TheDiscDB doesn't list those)",
+        _ => $" and left out {leftOut} menus, logos or warnings (TheDiscDB doesn't list those)",
+    };
 
     private static void UseProposal(ReleaseTitle title, AiProposal proposal)
     {
+        proposal.Applied = true;
+        title.Included = true; // using a left-out title's suggestion means contributing it after all
         title.DiscDbName = proposal.Name;
         title.Type = proposal.Type;
         if (proposal.Type == "Episode")
@@ -1114,7 +1125,7 @@
     }
 
     private static string ProposalTooltip(AiProposal p) =>
-        $"{p.Type}{(p.Keep ? "" : ", not for the library")}: {p.Reason} ({p.Model})";
+        $"{p.Type}{(!p.Contribute ? ", not for TheDiscDB" : p.Keep ? "" : ", not for the library")}: {p.Reason} ({p.Model})";
 
     private static string ConfidenceCss(double confidence) =>
         confidence >= 0.8 ? "bg-success" : confidence >= 0.5 ? "bg-warning text-dark" : "bg-secondary";

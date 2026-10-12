@@ -33,7 +33,7 @@ public sealed partial class OpenAiCompatibleIdentifier(
     ILogger<OpenAiCompatibleIdentifier> logger,
     Func<ResolvedAiSettings, IChatClient>? clientFactory = null) : IDiscIdentifier
 {
-    public const string PromptVersion = "v1";
+    public const string PromptVersion = "v2";
     private const int StageAConcurrency = 4;
     private const int MaxHintStrings = 120;
 
@@ -245,7 +245,9 @@ public sealed partial class OpenAiCompatibleIdentifier(
                     episode > 0 ? episode : null,
                     p.GetProperty("keep").GetBoolean(),
                     Math.Clamp(p.GetProperty("confidence").GetDouble(), 0, 1),
-                    (p.GetProperty("reason").GetString() ?? "").Trim()));
+                    (p.GetProperty("reason").GetString() ?? "").Trim(),
+                    // A model that ignores the field contributes everything, as before.
+                    !p.TryGetProperty("contribute", out var c) || c.ValueKind != JsonValueKind.False));
             }
             return list;
         }
@@ -397,11 +399,12 @@ public sealed partial class OpenAiCompatibleIdentifier(
                   "name": { "type": "string" },
                   "season": { "type": "integer", "description": "0 when not an episode or unknown." },
                   "episode": { "type": "integer", "description": "0 when not an episode or unknown." },
-                  "keep": { "type": "boolean" },
+                  "keep": { "type": "boolean", "description": "false: not worth a library slot." },
+                  "contribute": { "type": "boolean", "description": "false: menus, logos, warnings, ads; left out of TheDiscDB." },
                   "confidence": { "type": "number" },
                   "reason": { "type": "string" }
                 },
-                "required": ["key", "type", "name", "season", "episode", "keep", "confidence", "reason"]
+                "required": ["key", "type", "name", "season", "episode", "keep", "contribute", "confidence", "reason"]
               }
             }
           },
