@@ -434,6 +434,10 @@
                     {
                         <span class="text-muted small"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> @aiStatus</span>
                     }
+                    else if (_sheetsThenSend)
+                    {
+                        <span class="text-muted small"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Making contact sheets, then suggesting names…</span>
+                    }
                     else if (_aiPreview is { } preview)
                     {
                         var settings = Ai.Settings;
@@ -447,14 +451,53 @@
                             }
                             else
                             {
+                                var gap = EvidenceGap(release);
+                                var sheetsOn = Opts.CurrentValue.Features.ContactSheets;
+                                var offerSheets = sheetsOn && gap.NoSheet > 0 && !Sheets.IsRunning(release.Id);
+                                @if (sheetsOn && Sheets.IsRunning(release.Id))
+                                {
+                                    <div class="text-warning mb-2">
+                                        Contact sheets are still being made. Wait for them for better suggestions: without a
+                                        sheet the AI only sees a title's length and labels.
+                                    </div>
+                                }
+                                else if (offerSheets)
+                                {
+                                    <div class="text-warning mb-2">
+                                        @(gap.NoSheet >= preview.Titles.Count
+                                            ? $"None of the {preview.Titles.Count} ripped titles has a contact sheet yet"
+                                            : $"{gap.NoSheet} of the {preview.Titles.Count} ripped titles {(gap.NoSheet == 1 ? "has" : "have")} no contact sheet yet"),
+                                        so the AI would only see @(gap.NoSheet == 1 ? "its" : "their") length and labels and the names would be guesses.
+                                        Making them takes a few seconds per title, on this machine.
+                                    </div>
+                                }
+                                @if (gap.Ripping > 0)
+                                {
+                                    <div class="text-muted mb-2">
+                                        @gap.Ripping title@(gap.Ripping == 1 ? " is" : "s are") still ripping and won't be included —
+                                        suggest again once the rip finishes.
+                                    </div>
+                                }
                                 <div class="mb-2">
-                                    Will send <strong>@images contact sheet@(images == 1 ? "" : "s")</strong> (~@(bytes / 1024) KB) and the
-                                    metadata of @preview.Titles.Count title@(preview.Titles.Count == 1 ? "" : "s") (lengths, the disc's own
+                                    Will send
+                                    @if (images > 0)
+                                    {
+                                        <strong>@images contact sheet@(images == 1 ? "" : "s")</strong> <span>(~@(bytes / 1024) KB) and</span>
+                                    }
+                                    the metadata of @preview.Titles.Count title@(preview.Titles.Count == 1 ? "" : "s") (lengths, the disc's own
                                     labels and menus@(preview.TmdbCandidates.Count > 0 ? ", TMDB matches" : "")) to
-                                    <strong>@settings.Provider.Name</strong> (<code>@settings.Model</code>), in about @(images + 1) requests.
-                                    No video, audio or files leave this machine.
+                                    <strong>@settings.Provider.Name</strong> (<code>@settings.Model</code>), in about @(images + 1)
+                                    request@(images == 0 ? "" : "s"). No video, audio or files leave this machine.
                                 </div>
-                                <button class="btn btn-sm btn-primary" @onclick="() => SuggestNamesAsync(release)">Send</button>
+                                @if (offerSheets)
+                                {
+                                    <button class="btn btn-sm btn-primary" @onclick="() => MakeSheetsThenSuggestAsync(release)">Make contact sheets, then send</button>
+                                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => SuggestNamesAsync(release)">Send without them</button>
+                                }
+                                else
+                                {
+                                    <button class="btn btn-sm btn-primary" @onclick="() => SuggestNamesAsync(release)">Send</button>
+                                }
                                 <button class="btn btn-sm btn-link" @onclick="() => _aiPreview = null">Cancel</button>
                             }
                         </div>
@@ -985,6 +1028,32 @@
         _aiMessage = null;
         _aiPreview = await Ai.BuildEvidenceAsync(release.Id);
         if (_aiPreview is null) _aiMessage = "Save the release first.";
+    }
+
+    private bool _sheetsThenSend;
+
+    // Ripped titles the AI would see without a contact sheet, and titles whose rip hasn't finished (left out).
+    private static (int NoSheet, int Ripping) EvidenceGap(Release release)
+    {
+        var titles = release.Discs.SelectMany(d => d.Titles).ToList();
+        return (titles.Count(t => t.RipStatus == RipJobStatus.Completed && !t.HasContactSheet && t.OutputPath is { Length: > 0 }),
+                titles.Count(t => t.RipStatus is RipJobStatus.Running or RipJobStatus.Queued));
+    }
+
+    private async Task MakeSheetsThenSuggestAsync(Release release)
+    {
+        _aiPreview = null;
+        _sheetsThenSend = true;
+        try
+        {
+            await Sheets.GenerateAsync(release.Id);
+        }
+        finally
+        {
+            _sheetsThenSend = false;
+        }
+        // Whatever came out, send: titles whose file is gone still go as metadata.
+        await SuggestNamesAsync(release);
     }
 
     private async Task SuggestNamesAsync(Release release)
