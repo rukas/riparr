@@ -119,20 +119,6 @@ public sealed class SessionState
             : name;
     }
 
-    /// <summary>Banner text shown on the scan form right after a rip is enqueued ("Rip started —
-    /// track it on Rips"). Cleared when dismissed or when the next scan/reset happens.</summary>
-    public string? RipStartedMessage { get; private set; }
-
-    /// <summary>True when the just-started rip was an identify (Track B) rip — the banner adds the
-    /// "name titles later on Contributions" hint.</summary>
-    public bool RipStartedIdentify { get; private set; }
-
-    public void DismissRipStarted()
-    {
-        RipStartedMessage = null;
-        Notify();
-    }
-
     // Contribute-to-TheDiscDB hand-off state (see ContributionPanel). Sourced from the Release.
     public ContributionPlan? Contribution { get; private set; }
     public string LogsUrlInput { get; set; } = "";
@@ -161,7 +147,6 @@ public sealed class SessionState
     public async Task AdoptScanAsync(int driveIndex, ScanResult result)
     {
         DriveIndex = driveIndex;
-        RipStartedMessage = null;
         Error = null;
         Result = result;
         try
@@ -382,7 +367,6 @@ public sealed class SessionState
         PartOfSet = false;
         SetFolderName = "";
         DiscFormat = "";
-        RipStartedMessage = null;
         Notify();
     }
 
@@ -551,8 +535,6 @@ public sealed class SessionState
             SetFolderName = "";
             DiscFormat = "";
         }
-        RipStartedMessage = $"Rip of “{job.DiscName}” started";
-        RipStartedIdentify = identifyMode;
         Result = null;
         Current = Phase.Idle;
         Notify();
@@ -1101,7 +1083,6 @@ public sealed class SessionState
     {
         Result = null;
         Error = null;
-        RipStartedMessage = null;
         CurrentRelease = null;
         CurrentDisc = null;
         _adoption = null;
