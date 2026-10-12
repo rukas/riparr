@@ -199,6 +199,17 @@ public sealed class SubtitleAndSpeechTests : IDisposable
     }
 
     [Fact]
+    public void A_release_typed_as_a_movie_is_never_episodic()
+    {
+        // The Greatest Showman: a 36-minute gallery and a 32-minute play-all look like episodes by length.
+        var movie = Episodes(mediaType: "Movie");
+        var untyped = Episodes(mediaType: null);
+
+        Assert.False(ContactSheetService.IsEpisodic(movie));
+        Assert.True(ContactSheetService.IsEpisodic(untyped));
+    }
+
+    [Fact]
     public void Speech_transcript_keeps_spoken_lines_only()
     {
         const string raw = "(upbeat music)\n- Unless you feel like you're getting too old.\n♪ Play that funky music ♪\n[laughs]\n- My back!\n";

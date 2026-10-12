@@ -22,9 +22,10 @@ public sealed class ContactSheetService(
     ISpeechTranscriber? speech = null)
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly ConcurrentDictionary<Guid, byte> _running = new();
+    // Releases being worked on, with what's happening now ("Making contact sheets (3 of 30)").
+    private readonly ConcurrentDictionary<Guid, string> _running = new();
 
-    /// <summary>Raised when a release starts or finishes generating (UI refresh).</summary>
+    /// <summary>Raised when a release starts, progresses or finishes generating (UI refresh).</summary>
     public event Action<Guid>? Changed;
 
     public string EvidenceRoot => Path.Combine(Path.GetFullPath(options.CurrentValue.DataPath), "evidence");
@@ -47,11 +48,20 @@ public sealed class ContactSheetService(
 
     public bool IsRunning(Guid releaseId) => _running.ContainsKey(releaseId);
 
+    /// <summary>What generation is doing for a release right now, or null when it isn't running.</summary>
+    public string? ProgressFor(Guid releaseId) => _running.GetValueOrDefault(releaseId);
+
+    private void Report(Guid releaseId, string text)
+    {
+        _running[releaseId] = text;
+        Changed?.Invoke(releaseId);
+    }
+
     /// <summary>Generate sheets for every completed title that has a file on disk but no sheet yet.
     /// Returns how many were made.</summary>
     public async Task<int> GenerateAsync(Guid releaseId, CancellationToken ct = default)
     {
-        if (!_running.TryAdd(releaseId, 0)) return 0;
+        if (!_running.TryAdd(releaseId, "Waiting to make contact sheets")) return 0;
         Changed?.Invoke(releaseId);
         var entered = false;
         try
@@ -66,25 +76,35 @@ public sealed class ContactSheetService(
             // Dialogue is only gathered for AI suggestions, so it needs both switches.
             var episodic = options.CurrentValue.Features.DialogueSamples && options.CurrentValue.Ai.Enabled && IsEpisodic(release);
             var preferred = Core.Tracks.TrackSelector.ParseLanguages(options.CurrentValue.Tracks.PreferredAudioLanguages);
-            foreach (var disc in release.Discs)
-            foreach (var title in disc.Titles.Where(t => t.RipStatus == RipJobStatus.Completed
-                                                         && t.OutputPath is { Length: > 0 } p && File.Exists(p)))
+            var work = release.Discs
+                .SelectMany(d => d.Titles.Where(t => t.RipStatus == RipJobStatus.Completed
+                                                     && t.OutputPath is { Length: > 0 } p && File.Exists(p))
+                    .Select(t => (Disc: d, Title: t)))
+                .ToList();
+            var sheetsToMake = work.Count(w => !w.Title.HasContactSheet);
+            var toSample = episodic ? work.Count(w => !w.Title.SubtitlesSampled && Seconds(w.Title.Duration) >= MinSubtitleSeconds) : 0;
+            foreach (var (disc, title) in work)
             {
                 ct.ThrowIfCancellationRequested();
                 if (!title.HasContactSheet)
                 {
+                    Report(releaseId, $"Making contact sheets ({made.Count + 1} of {sheetsToMake})");
                     var sheet = SheetPath(releaseId, disc.DiscNumber, title.Index);
                     if (File.Exists(sheet) || await frames.CreateContactSheetAsync(title.OutputPath!, sheet, ct))
                         made.Add((disc.DiscNumber, title.Index));
                 }
                 if (episodic && !title.SubtitlesSampled && Seconds(title.Duration) >= MinSubtitleSeconds)
                 {
+                    Report(releaseId, $"Sampling dialogue ({sampled.Count + 1} of {toSample})");
                     var sample = await frames.SampleSubtitlesAsync(
                         title.OutputPath!, SubtitleSheetPath(releaseId, disc.DiscNumber, title.Index), preferred, ct);
                     var text = sample?.Text;
                     // No subtitles at all: fall back to local speech-to-text when a model is configured.
                     if (sample is null && speech is { Enabled: true })
+                    {
+                        Report(releaseId, $"Transcribing dialogue ({sampled.Count + 1} of {toSample})");
                         text = await speech.TranscribeAsync(title.OutputPath!, Seconds(title.Duration), ct);
+                    }
                     if (text is { Length: > 0 })
                         await File.WriteAllTextAsync(DialoguePath(releaseId, disc.DiscNumber, title.Index), text, ct);
                     sampled.Add((disc.DiscNumber, title.Index));
@@ -144,9 +164,12 @@ public sealed class ContactSheetService(
     }
 
     /// <summary>A TV release, or one shaped like one (several distinct episode-length titles).</summary>
+    // Dialogue samples only help match TV episodes, so a release typed as a Movie never needs them (a movie
+    // disc's long galleries and play-alls would otherwise pass for episodes); untyped ones go by lengths.
     public static bool IsEpisodic(Release release) =>
         string.Equals(release.MediaType, "Series", StringComparison.OrdinalIgnoreCase)
-        || Core.Identify.ReleaseEvidence.LooksEpisodic(release.Discs
+        || !string.Equals(release.MediaType, "Movie", StringComparison.OrdinalIgnoreCase)
+        && Core.Identify.ReleaseEvidence.LooksEpisodic(release.Discs
             .SelectMany(d => d.Titles.Where(t => t.RipStatus == RipJobStatus.Completed))
             .Select(t => (int?)Seconds(t.Duration)));
 
