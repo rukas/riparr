@@ -6,6 +6,8 @@ using Riparr.Core.Configuration;
 using Riparr.Core.Metadata;
 using Riparr.Core.Models;
 using Riparr.Core.Releases;
+using Riparr.Infrastructure.Evidence;
+using Riparr.Infrastructure.Identify;
 using Riparr.Infrastructure.Io;
 
 namespace Riparr.Infrastructure.Jobs;
@@ -25,7 +27,9 @@ public sealed class RipJobWorker(
     IDriveService drives,
     IHttpClientFactory httpClientFactory,
     IOptionsMonitor<RiparrOptions> options,
-    ILogger<RipJobWorker> logger) : BackgroundService
+    ILogger<RipJobWorker> logger,
+    ContactSheetService? contactSheets = null,
+    AiIdentifyService? aiIdentify = null) : BackgroundService
 {
     // Tail of the processing chain per drive index; touched only from the dispatcher loop.
     private readonly Dictionary<int, Task> _driveTails = [];
@@ -135,6 +139,26 @@ public sealed class RipJobWorker(
         // Keep the disc in on failure so "Retry failed" from the Rips page can re-rip it.
         if (job.Status is RipJobStatus.Completed or RipJobStatus.Canceled)
             await TryEjectAsync(job.DriveIndex);
+
+        // Identify rips get contact sheets for naming. Off the drive's queue (the next disc can start
+        // ripping) and best-effort: the service never throws, and a rip never waits on or fails by it.
+        if (job.IdentifyMode && job.ReleaseId is Guid releaseId && contactSheets is not null
+            && job.Titles.Any(t => t.Status == RipJobStatus.Completed))
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await contactSheets.GenerateAsync(releaseId);
+                    // Opt-in only (AI enabled + an auto-apply confidence): name the titles straight away.
+                    if (aiIdentify is not null) await aiIdentify.AutoSuggestAsync(releaseId);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Post-rip evidence step failed for release {ReleaseId}", releaseId);
+                }
+            });
+        }
     }
 
     // Best-effort: anything left in staging is a canceled/failed partial — worthless.

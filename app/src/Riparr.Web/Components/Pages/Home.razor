@@ -540,13 +540,7 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
         if (result.Hints?.Dvd is not { } dvd) return null;
         var local = result.DiscInfo.Titles.FirstOrDefault(lt => lt.Index == t.LocalIndex);
         if (!int.TryParse(local?.OriginalTitleId, out var number)) return null;
-        var buttons = dvd.ButtonsPlaying(number)
-            .Where(x => x.Button.Action.Chapter is null or 1)
-            .Select(x => $"{x.Menu.Kind ?? $"menu {x.Menu.Pgc}"} · button {x.Button.Number}")
-            .Distinct()
-            .Take(3)
-            .ToList();
-        return buttons.Count == 0 ? null : "Menu: " + string.Join("; ", buttons);
+        return dvd.MenuSummary(number) is { } summary ? "Menu: " + summary : null;
     }
 
     private void KeepLargest()

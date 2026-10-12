@@ -41,6 +41,19 @@ public sealed record DvdHints(IReadOnlyList<DvdTitleEntry> Titles, IReadOnlyList
     public IEnumerable<(DvdMenu Menu, DvdButton Button)> ButtonsPlaying(int title) =>
         Menus.SelectMany(m => m.Buttons.Where(b => b.Action.Kind == DvdActionKind.PlayTitle && b.Action.Title == title)
             .Select(b => (m, b)));
+
+    /// <summary>"root · button 1; menu 3 · button 2" — the menu buttons that start <paramref name="title"/>
+    /// from its beginning (chapter jumps further in are left out), or null when none do.</summary>
+    public string? MenuSummary(int title)
+    {
+        var buttons = ButtonsPlaying(title)
+            .Where(x => x.Button.Action.Chapter is null or 1)
+            .Select(x => $"{x.Menu.Kind ?? $"menu {x.Menu.Pgc}"} · button {x.Button.Number}")
+            .Distinct()
+            .Take(3)
+            .ToList();
+        return buttons.Count == 0 ? null : string.Join("; ", buttons);
+    }
 }
 
 /// <summary>One title from the DVD's title table. <paramref name="Title"/> is the disc-wide title
