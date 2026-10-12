@@ -22,10 +22,15 @@ public static class AiProviders
     public static AiProvider For(string? name) =>
         All.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? Gemini;
 
+    // Windows: a user-level variable set after Riparr started isn't in its process environment; read it too.
+    private static string? ReadEnvironment(string name) =>
+        Environment.GetEnvironmentVariable(name)
+        ?? (OperatingSystem.IsWindows() ? Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.User) : null);
+
     /// <summary>The settings actually used for a request, with provider defaults and env-var key fallback applied.</summary>
     public static ResolvedAiSettings Resolve(AiOptions options, Func<string, string?>? env = null)
     {
-        env ??= Environment.GetEnvironmentVariable;
+        env ??= ReadEnvironment;
         var provider = For(options.Provider);
         var key = !string.IsNullOrWhiteSpace(options.ApiKey)
             ? options.ApiKey.Trim()
