@@ -57,6 +57,29 @@ public class AiIdentifyTests
         new("The Test Movie", 2020, "Movie", ["Disc 1: TEST (Blu-ray)"], titles, ["SF_Trailer_01"], ["The Test Movie (2020) [Movie, TMDB 1]"]);
 
     [Fact]
+    public async Task A_title_the_model_declines_is_skipped_not_the_whole_disc()
+    {
+        // What the OpenAI SDK throws for Gemini's "content_filter: RECITATION" stop reason.
+        var chat = new FakeChat
+        {
+            Observation = text => text.Contains("Title d1t01", StringComparison.Ordinal)
+                ? throw new ArgumentOutOfRangeException("value", "content_filter: RECITATION", "Unknown ChatFinishReason value.")
+                : """{"kind":"main_feature","on_screen_text":"","description":"The film.","suggested_name":"The Test Movie","confidence":0.9}""",
+        };
+        chat.Disc.Enqueue("""
+            {"proposals":[
+              {"key":"d1t00","type":"MainMovie","name":"The Test Movie","season":0,"episode":0,"keep":true,"confidence":0.97,"reason":"Longest title."}
+            ]}
+            """);
+
+        var result = await Identifier(chat).IdentifyAsync(Evidence(Title(0, "1:50:00"), Title(1, "0:02:10")));
+
+        Assert.True(result.Ok, result.Error);
+        Assert.Equal(["d1t00"], result.Observations.Select(o => o.Key));
+        Assert.Equal(3, result.Requests);
+    }
+
+    [Fact]
     public async Task Looks_at_each_distinct_title_then_names_the_disc()
     {
         var chat = new FakeChat();
