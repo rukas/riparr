@@ -35,6 +35,43 @@ public sealed partial class AiIdentifyService(
 
     public ResolvedAiSettings Settings => AiProviders.Resolve(options.CurrentValue.Ai);
 
+    // ---- Availability (for Health) ----
+
+    /// <summary>The latest word on whether the provider works: a check, or a real suggestion run.</summary>
+    public sealed record AiAvailability(bool Ok, string Message, DateTimeOffset At, bool FromSuggestion);
+
+    /// <summary>How long an answer stands before Health checks again.</summary>
+    public static readonly TimeSpan AvailabilityMaxAge = TimeSpan.FromMinutes(5);
+
+    private AiAvailability? _availability;
+    private string? _availabilityFor;
+
+    /// <summary>Raised when <see cref="Availability"/> changes.</summary>
+    public event Action? AvailabilityChanged;
+
+    // An answer only stands for the provider, URL, model and key it was got with.
+    private string AvailabilityKey => Settings is var s ? $"{s.Provider.Name}|{s.BaseUrl}|{s.Model}|{s.ApiKey}" : "";
+
+    /// <summary>The last recorded availability for the current settings, or null.</summary>
+    public AiAvailability? Availability => _availabilityFor == AvailabilityKey ? _availability : null;
+
+    /// <summary>The last answer while it's fresh, else a new check (<see cref="CheckProviderAsync"/>).</summary>
+    public async Task<AiAvailability> GetAvailabilityAsync(bool refresh = false, CancellationToken ct = default)
+    {
+        if (!refresh && Availability is { } known && DateTimeOffset.UtcNow - known.At < AvailabilityMaxAge) return known;
+        var (ok, message) = await CheckProviderAsync(ct);
+        return NoteAvailability(ok, message, fromSuggestion: false);
+    }
+
+    private AiAvailability NoteAvailability(bool ok, string message, bool fromSuggestion)
+    {
+        var availability = new AiAvailability(ok, message, DateTimeOffset.UtcNow, fromSuggestion);
+        _availabilityFor = AvailabilityKey;
+        _availability = availability;
+        AvailabilityChanged?.Invoke();
+        return availability;
+    }
+
     /// <summary>Health check: can we reach the provider, and does it list the configured model?</summary>
     public async Task<(bool Ok, string Message)> CheckProviderAsync(CancellationToken ct = default)
     {
@@ -229,11 +266,20 @@ public sealed partial class AiIdentifyService(
                 result.TotalTokens, result.Model);
 
             if (result.Ok)
+            {
+                NoteAvailability(true, $"{result.Model} answered the last suggestions ({result.Requests} requests)", fromSuggestion: true);
                 await releases.UpdateAsync(releaseId, r => ProposalApplier.Record(r, result, DateTimeOffset.UtcNow), ct);
+            }
+            // Only the provider's own failures say anything about availability (not "no ripped titles").
+            else if (result.Error?.StartsWith("The AI provider", StringComparison.Ordinal) == true)
+            {
+                NoteAvailability(false, result.Error, fromSuggestion: true);
+            }
             return result;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            NoteAvailability(false, ex.Message, fromSuggestion: true);
             logger.LogWarning(ex, "AI identify failed for release {ReleaseId}", releaseId);
             return IdentificationResult.Fail(ex.Message);
         }
