@@ -36,17 +36,20 @@ public sealed class SessionState
     private readonly IReleaseStore _releases;
     private readonly IDiscDbContributionClient _contrib;
     private readonly IOptionsMonitor<RiparrOptions> _options;
+    private readonly Riparr.Infrastructure.Services.DiscMatchFinder _finder;
     private ReleaseDisc? _submittingDisc;
 
     public SessionState(
         IRipJobQueue queue, IRipJobStore store, IReleaseStore releases,
-        IDiscDbContributionClient contrib, IOptionsMonitor<RiparrOptions> options)
+        IDiscDbContributionClient contrib, IOptionsMonitor<RiparrOptions> options,
+        Riparr.Infrastructure.Services.DiscMatchFinder finder)
     {
         _queue = queue;
         _store = store;
         _releases = releases;
         _contrib = contrib;
         _options = options;
+        _finder = finder;
     }
 
     // Resolved fresh each enqueue so a Settings change to the output paths applies without a restart.
@@ -1068,6 +1071,59 @@ public sealed class SessionState
     /// Review persisted is rolled back (the disc is detached from the set it was appended to, or the release
     /// created for it is dropped). Mid-set, the set context is kept so the next disc can be scanned right
     /// away; for a one-off scan it's a full reset back to an empty form.</summary>
+    /// <summary>Releases an unmatched disc under review could be added to after the fact (the "part of a
+    /// set" tick was missed): ones not in TheDiscDB and not yet promoted, plus matched releases with
+    /// catalogued discs still to rip. Newest first; never the release opening Review made for this disc.</summary>
+    public async Task<IReadOnlyList<Release>> JoinCandidatesAsync()
+    {
+        var own = _adoption is { CreatedRelease: true } a ? a.ReleaseId : (Guid?)null;
+        return (await _releases.GetAllAsync())
+            .Where(r => r.Id != own && r.PromotedAt is null && r.Discs.Count > 0
+                        && (!r.Identified || r.CatalogDiscCount is int c && c > r.Discs.Count))
+            .Take(20)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Add the disc under review to an existing release as its next disc. A release not in TheDiscDB just
+    /// takes it (like ticking "part of a set" for the previous disc). A matched one has its TheDiscDB entry
+    /// fetched and the disc re-identified against it — the disc it fits by title layout, else the first one
+    /// still missing — so it rips named, like any disc of that release.
+    /// </summary>
+    public async Task<string?> JoinReleaseAsync(Guid releaseId)
+    {
+        if (Result is not { } result) return "Nothing to add.";
+        if (await _releases.GetAsync(releaseId) is not { } target) return "That release no longer exists.";
+
+        if (target.Identified)
+        {
+            if (await _finder.CatalogForAsync(target) is not { Release: { } catalogued } entry)
+                return "Couldn't fetch that release from TheDiscDB.";
+            var slot = Riparr.Infrastructure.Services.DiscMatchFinder.MissingDiscs(target, catalogued).FirstOrDefault()
+                       ?? catalogued.Discs.FirstOrDefault();
+            var rescan = Riparr.Infrastructure.Services.ScanService.Recompose(
+                result, entry, _options.CurrentValue, result.Upc, slot?.Index ?? 0);
+            await ReplaceScanAsync(rescan);
+            return null;
+        }
+
+        var carried = _adoption?.CarriedBefore;
+        await UndoAdoptionAsync();
+        await AdoptAsync(result, carryHint: target, carriedBefore: carried);
+        PartOfSet = true;
+        SetFolderName = CurrentRelease?.MediaFolder ?? result.MediaFolder;
+        Notify();
+        return null;
+    }
+
+    /// <summary>Swap the scan under review for a re-identified one of the same disc (an accepted match
+    /// suggestion): roll back what opening Review persisted for the old scan, then adopt the new one.</summary>
+    public async Task ReplaceScanAsync(ScanResult scan)
+    {
+        await UndoAdoptionAsync();
+        await AdoptScanAsync(DriveIndex, scan);
+    }
+
     public async Task CancelScanAsync()
     {
         await UndoAdoptionAsync();

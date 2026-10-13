@@ -17,7 +17,8 @@ public sealed class ScanService(
     IDriveService drives,
     IMakeMkvClient makeMkv,
     ReleaseResolver resolver,
-    IOptionsMonitor<RiparrOptions> options)
+    IOptionsMonitor<RiparrOptions> options,
+    DiscMatchFinder? finder = null)
 {
     public async Task<ScanResult> ScanAsync(int driveIndex, string? upc, int discIndex = 0, CancellationToken ct = default)
     {
@@ -60,11 +61,16 @@ public sealed class ScanService(
         // library folder only at Promote time.
         var (existsInLibrary, libraryFolderPath) =
             ProbeLibraryFolder(result.Identified, result.MediaType, result.MediaFolder);
+        // Unmatched: search TheDiscDB for the disc's own name and offer a release whose disc lines up.
+        var suggestion = !result.Identified && finder is not null
+            ? await finder.SuggestByTitleAsync(discInfo, structure?.Hints?.BluRay?.Title, ct)
+            : null;
         return result with
         {
             ExistsInLibrary = existsInLibrary,
             LibraryFolderPath = libraryFolderPath,
             Hints = structure?.Hints,
+            Suggestion = suggestion,
         };
     }
 
@@ -78,10 +84,17 @@ public sealed class ScanService(
     {
         var release = await discDb.GetByUpcAsync(upc, ct);
         if (release?.Source != ReleaseSource.DiscDb) return null;
+        return Recompose(scan, release, options, upc);
+    }
 
+    /// <summary>Recompose an already-scanned disc against a release found after the scan (by UPC, or an
+    /// accepted <see cref="MatchSuggestion"/>), without touching the drive. The release's disc is picked by
+    /// content hash, else by title layout, else <paramref name="discIndex"/>.</summary>
+    public static ScanResult Recompose(ScanResult scan, ReleaseResult release, RiparrOptions options, string? upc = null, int discIndex = 0)
+    {
         // No structure here (the read was earlier), so keep the scan's format when the matched disc has none.
         var result = ScanResultComposer.Compose(
-            scan.DiscInfo, release, scan.RawMakeMkvOutput, discIndex: 0, options.Naming, structure: null, upc,
+            scan.DiscInfo, release, scan.RawMakeMkvOutput, discIndex, options.Naming, structure: null, upc,
             options.Tracks.PreferredAudioLanguages);
         var (existsInLibrary, libraryFolderPath) =
             ProbeLibraryFolder(options.Output, result.Identified, result.MediaType, result.MediaFolder);
