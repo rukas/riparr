@@ -79,6 +79,20 @@ public sealed class DiscLayoutMatchTests : IDisposable
         Assert.Contains("0883929563791", UpcCode.Variants("883929563791"));
     }
 
+    [Fact]
+    public void The_scan_says_how_it_was_matched()
+    {
+        var unmatched = new ScanResult("WAR_DOGS", null, null, null, null, null, null, 0, "", [], [], UhdDisc(), "");
+        var options = new RiparrOptions();
+
+        Assert.Equal("Matched by its titles (8 of 8 titles match)", ScanService.Recompose(unmatched, Catalogue(), options).MatchedBy);
+        Assert.Equal("Matched by UPC 8839295563791", ScanService.Recompose(unmatched, Catalogue(), options, upc: "8839295563791").MatchedBy);
+
+        var byHash = unmatched with { DiscInfo = UhdDisc() };
+        byHash.DiscInfo.ContentHash = "368E202A6CBFCD51A5CA8EC87B2CECE1"; // TheDiscDB's own 4K disc hash
+        Assert.Equal("Matched by its disc fingerprint", ScanService.Recompose(byHash, Catalogue(), options).MatchedBy);
+    }
+
     [Theory]
     [InlineData(1, new[] { 1, 2 }, 1)] // TheDiscDB counts a release's discs from 1 (War Dogs, Project X, …)
     [InlineData(2, new[] { 1, 2 }, 2)]
