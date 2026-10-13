@@ -3,6 +3,7 @@
    merged Rips page can drop it into its "Contributions" section. Calls OnChanged after any store
    mutation so the host reloads its release list. *@
 @implements IDisposable
+@inject Riparr.Infrastructure.Releases.ReleaseDiscMover Mover
 @using System.IO
 @using Microsoft.Extensions.Options
 @using Riparr.Core.Abstractions
@@ -493,6 +494,13 @@
                                 Suggest names
                             </button>
                         }
+                        @if (!release.Identified && release.PromotedAt is null)
+                        {
+                            <button class="btn btn-sm btn-outline-secondary text-nowrap" @onclick="() => OpenMoveAsync(release, disc)"
+                                    title="This disc belongs to another release (the &quot;part of a set&quot; tick was missed): move it and its ripped files there">
+                                Move to…
+                            </button>
+                        }
                         <button class="btn btn-sm btn-outline-danger text-nowrap"
                                 @onclick="() => RemoveDiscAsync(release, disc)"
                                 title="Delete this disc from the contribution and remove its ripped files from disk">
@@ -500,6 +508,28 @@
                         </button>
                     </div>
                 </div>
+                @if (_moveDisc == disc.ContentHash && _moveTargets is { } targets)
+                {
+                    <div class="d-flex gap-2 align-items-center mb-2 flex-wrap" style="max-width: 48rem;">
+                        @if (targets.Count == 0)
+                        {
+                            <span class="small text-muted">No other release to move it to: only ones not in TheDiscDB and not yet promoted.</span>
+                        }
+                        else
+                        {
+                            <select class="form-select form-select-sm" style="max-width: 24rem;" @bind="_moveTarget">
+                                <option value="">Move disc @disc.DiscNumber to…</option>
+                                @foreach (var r in targets)
+                                {
+                                    <option value="@r.Id">@r.DisplayName (@r.Discs.Count disc@(r.Discs.Count == 1 ? "" : "s"))</option>
+                                }
+                            </select>
+                            <button class="btn btn-sm btn-primary" disabled="@(!Guid.TryParse(_moveTarget, out _) || _moving)"
+                                    @onclick="() => MoveDiscAsync(release, disc)">Move</button>
+                        }
+                        <button class="btn btn-sm btn-link" @onclick="() => { _moveDisc = null; _moveTargets = null; }">Cancel</button>
+                    </div>
+                }
                 @if (_aiPreview is { } discPreview && _aiPreviewDisc == disc.DiscNumber && Ai.StatusFor(release.Id) is null)
                 {
                     <div style="max-width: 48rem;">@AiPreviewBox(release, discPreview)</div>
@@ -1055,6 +1085,44 @@
     private bool _aiMessageIsError;
 
     private int? _aiPreviewDisc;
+
+    // "Move to…" a disc that belongs to another release: the releases it can go to, and the pick.
+    private string? _moveDisc;
+    private IReadOnlyList<Release>? _moveTargets;
+    private string? _moveTarget;
+    private bool _moving;
+
+    private async Task OpenMoveAsync(Release release, ReleaseDisc disc)
+    {
+        _error = null;
+        _moveTarget = null;
+        _moveDisc = disc.ContentHash;
+        _moveTargets = (await ReleaseStore.GetAllAsync())
+            .Where(r => r.Id != release.Id && !r.Identified && r.PromotedAt is null && r.Discs.Count > 0)
+            .ToList();
+    }
+
+    private async Task MoveDiscAsync(Release release, ReleaseDisc disc)
+    {
+        if (!Guid.TryParse(_moveTarget, out var target)) return;
+        _moving = true;
+        try
+        {
+            // Save edits first: the move works on the stored copies.
+            await SaveReleaseAsync(release);
+            _error = await Mover.MoveDiscAsync(release.Id, disc.ContentHash, target);
+            if (_error is null)
+            {
+                _moveDisc = null;
+                _moveTargets = null;
+                await NotifyChangedAsync();
+            }
+        }
+        finally
+        {
+            _moving = false;
+        }
+    }
 
     private async Task PreviewSuggestAsync(Release release, int? discNumber = null)
     {

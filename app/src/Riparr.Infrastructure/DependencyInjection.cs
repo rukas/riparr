@@ -90,6 +90,8 @@ public static class DependencyInjection
 
         // Process-lifetime cache so the next disc of a set reuses the first disc's resolved release.
         services.AddSingleton<IReleaseCache, InMemoryReleaseCache>();
+        services.AddSingleton<DiscMatchFinder>();
+        services.AddSingleton<Riparr.Infrastructure.Releases.ReleaseDiscMover>();
         services.AddScoped<ReleaseResolver>();
         services.AddScoped<ScanService>();
         services.AddScoped<HealthService>();

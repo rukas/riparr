@@ -7,9 +7,10 @@ namespace Riparr.Infrastructure.Services;
 
 /// <summary>
 /// Resolves a disc to a named release via a prioritized waterfall:
-/// content hash → DiscDB-by-UPC → disc label. Each tier degrades gracefully to the next.
+/// content hash → DiscDB-by-UPC → a missing disc of a set already started (by title layout) → disc label.
+/// Each tier degrades gracefully to the next.
 /// </summary>
-public sealed class ReleaseResolver(IDiscDbClient discDb, IReleaseCache? cache = null)
+public sealed class ReleaseResolver(IDiscDbClient discDb, IReleaseCache? cache = null, DiscMatchFinder? finder = null)
 {
     public async Task<ReleaseResult?> ResolveAsync(string? upc, DiscInfo discInfo, CancellationToken ct = default)
     {
@@ -41,7 +42,11 @@ public sealed class ReleaseResolver(IDiscDbClient discDb, IReleaseCache? cache =
             if (byUpc is not null) return byUpc;
         }
 
-        // 3. Disc label.
+        // 3. A disc of a set the user has started whose hash didn't match (another pressing): recognized by
+        //    its title layout against the set's undone catalogued discs.
+        if (finder is not null && await finder.FindMissingSetDiscAsync(discInfo, ct) is { } sibling) return sibling;
+
+        // 4. Disc label.
         return BuildLabelRelease(discInfo);
     }
 

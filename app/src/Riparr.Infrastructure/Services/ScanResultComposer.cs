@@ -90,7 +90,7 @@ internal static class ScanResultComposer
             DiscCount: release?.Release?.Discs.Count ?? 0,
             MediaFolder: mapping.MediaFolder,
             Titles: titles,
-            Messages: [.. discInfo.Errors, .. mapping.Warnings],
+            Messages: [.. discInfo.Errors, .. mapping.Warnings, .. UpcNote(release, upc)],
             DiscInfo: discInfo,
             RawMakeMkvOutput: rawLog,
             // Carry release identifiers for the contribute-to-TheDiscDB hand-off. Prefer the resolved
@@ -112,6 +112,18 @@ internal static class ScanResultComposer
             DiscFormat: matchedDisc?.Format ?? FormatFromStructure(structure),
             ReleaseDiscs: releaseDiscs,
             IsBoxset: isBoxset);
+    }
+
+    // A UPC the user typed that differs from the matched release's (beyond 12- vs 13-digit forms): worth a
+    // look on the box, and a catalogue typo is worth reporting to TheDiscDB.
+    private static IEnumerable<string> UpcNote(ReleaseResult? release, string? typedUpc)
+    {
+        if (release?.Source == ReleaseSource.DiscDb && release.Release?.Upc is { Length: > 0 } catalogued
+            && !string.IsNullOrWhiteSpace(typedUpc) && !Core.Releases.UpcCode.Same(catalogued, typedUpc))
+        {
+            yield return $"TheDiscDB lists this release's UPC as {catalogued}, but you entered {typedUpc.Trim()}. " +
+                         "If your box says yours, TheDiscDB's is probably a typo.";
+        }
     }
 
     private static string? FormatFromStructure(DiscStructure? structure) => structure?.MediaType switch

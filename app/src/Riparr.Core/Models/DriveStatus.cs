@@ -40,4 +40,6 @@ public sealed record DriveStatus(
     string? MatchLabel = null,
     ScanResult? Scan = null,
     string? Error = null,
-    bool MatchedByUpc = false);
+    bool MatchedByUpc = false,
+    // Identified by accepting the scan's MatchSuggestion (its title layout), rather than its hash or a UPC.
+    bool MatchedBySuggestion = false);
