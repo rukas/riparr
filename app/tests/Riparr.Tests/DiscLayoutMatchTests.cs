@@ -140,6 +140,23 @@ public sealed class DiscLayoutMatchTests : IDisposable
     }
 
     [Fact]
+    public async Task A_disc_already_attached_by_its_layout_keeps_the_match_on_a_rescan()
+    {
+        var (finder, store, _) = Setup();
+        await store.UpsertAsync(new Release
+        {
+            MediaTitle = "War Dogs", Year = 2016, Identified = true, Source = ReleaseSource.DiscDb, CatalogDiscCount = 2,
+            Discs =
+            [
+                new ReleaseDisc { DiscNumber = 1, Format = "UHD", ContentHash = UhdDisc().ContentHash }, // listed first: its hash misses
+                new ReleaseDisc { DiscNumber = 2, Format = "Blu-ray", ContentHash = BluRayHash },
+            ],
+        });
+
+        Assert.Equal("War Dogs", (await finder.FindMissingSetDiscAsync(UhdDisc()))?.MediaItem?.Title);
+    }
+
+    [Fact]
     public async Task An_unknown_disc_gets_a_suggestion_from_a_title_search()
     {
         var (finder, _, _) = Setup();
