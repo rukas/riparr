@@ -48,7 +48,19 @@ public sealed record ScanResult(
     string? LibraryFolderPath = null,
     // Naming hints read from the mounted disc (Blu-ray disc-library title, BD-J strings, DVD menu
     // button map). Null when the disc's filesystem couldn't be read.
-    DiscHints? Hints = null);
+    DiscHints? Hints = null,
+    // An unmatched disc that a TheDiscDB title search found by its layout: offered, never applied unasked.
+    MatchSuggestion? Suggestion = null);
+
+/// <summary>
+/// A catalogued disc an unmatched disc looks like: found by searching TheDiscDB for the disc's own name,
+/// then confirmed by its title layout (<see cref="Matching.DiscLayoutMatcher"/>).
+/// </summary>
+/// <param name="Label">E.g. "War Dogs (2016), disc 1 (4K UHD)".</param>
+public sealed record MatchSuggestion(ReleaseResult Release, int DiscIndex, string Label, int Matched, int Total)
+{
+    public string Describe() => $"{Matched} of {Total} title{(Total == 1 ? "" : "s")} match";
+}
 
 /// <summary>A catalogued disc of a matched release, for the multi-disc checklist (which disc is which).</summary>
 public sealed record ReleaseDiscSummary(int Index, string? Name, string? Format);

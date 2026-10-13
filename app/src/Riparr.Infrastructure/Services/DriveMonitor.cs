@@ -44,6 +44,9 @@ public sealed class DriveMonitor(
         // The disc's own (unidentified) scan while Scan holds a UPC match, so a cleared or corrected UPC
         // can fall back to it.
         public ScanResult? UnmatchedScan;
+
+        // Scan holds the accepted title-layout suggestion (UnmatchedScan is the disc's own scan).
+        public bool MatchedBySuggestion;
         public string? Error;
         public CancellationTokenSource? Cts;
     }
@@ -62,7 +65,8 @@ public sealed class DriveMonitor(
                 .OrderBy(s => s.Drive.Index)
                 .Select(s => new DriveStatus(
                     s.Drive.Index, s.Drive.Name, s.Drive.Description, s.State, s.MatchLabel, s.Scan, s.Error,
-                    MatchedByUpc: s.UnmatchedScan is not null))
+                    MatchedByUpc: s.UnmatchedScan is not null && !s.MatchedBySuggestion,
+                    MatchedBySuggestion: s.UnmatchedScan is not null && s.MatchedBySuggestion))
                 .ToList();
         }
     }
@@ -198,11 +202,36 @@ public sealed class DriveMonitor(
 
             slot.Scan = matched ?? unmatched;
             slot.UnmatchedScan = matched is null ? null : unmatched;
+            slot.MatchedBySuggestion = false;
             slot.MatchLabel = matched is null ? null
                 : matched.Year is { } y ? $"{matched.MediaTitle} ({y})" : matched.MediaTitle;
         }
         Notify();
         return matched is not null;
+    }
+
+    /// <summary>
+    /// Accept a scanned disc's <see cref="MatchSuggestion"/> (TheDiscDB release it lines up with by its
+    /// titles): the cached scan is recomposed against that release, no re-scan. Undone like a UPC match
+    /// (<see cref="MatchUpcAsync"/> with no UPC restores the disc's own scan). Returns the matched scan.
+    /// </summary>
+    public ScanResult? UseSuggestion(int driveIndex)
+    {
+        ScanResult matched;
+        lock (_lock)
+        {
+            if (!_slots.TryGetValue(driveIndex, out var slot) || slot.State != DriveDiscState.Scanned) return null;
+            var unmatched = slot.UnmatchedScan ?? (slot.Scan is { Identified: false } s ? s : null);
+            if (unmatched?.Suggestion is not { } suggestion) return null;
+
+            matched = ScanService.Recompose(unmatched, suggestion.Release, options.CurrentValue, discIndex: suggestion.DiscIndex);
+            slot.Scan = matched;
+            slot.UnmatchedScan = unmatched;
+            slot.MatchedBySuggestion = true;
+            slot.MatchLabel = matched.Year is { } y ? $"{matched.MediaTitle} ({y})" : matched.MediaTitle;
+        }
+        Notify();
+        return matched;
     }
 
     private HashSet<int> BusyDriveIndices() =>

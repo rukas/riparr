@@ -12,6 +12,7 @@
 @using Riparr.Infrastructure.Services
 @using Riparr.Web.Services
 @inject SessionState Session
+@inject Riparr.Infrastructure.Services.DriveMonitor Monitor
 @inject NavigationManager Nav
 @inject Microsoft.Extensions.Options.IOptionsMonitor<Riparr.Core.Configuration.RiparrOptions> Opts
 
@@ -119,6 +120,20 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
         </div>
     }
 
+    @* How it was matched when that's worth knowing (by title layout; a catalogue UPC that differs from the
+       one typed) and anything MakeMKV or the mapping flagged. *@
+    @if (result.Messages.Count > 0)
+    {
+        <div class="alert alert-secondary py-2 small mb-3" style="max-width: 48rem;">
+            <ul class="mb-0 ps-3">
+                @foreach (var message in result.Messages)
+                {
+                    <li>@message</li>
+                }
+            </ul>
+        </div>
+    }
+
     @if (result.DiscCount > 1 && result.ReleaseDiscs is { Count: > 0 } discs)
     {
         <div class="mb-3" style="max-width: 40rem;">
@@ -126,7 +141,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
             <ul class="list-group">
                 @foreach (var d in discs)
                 {
-                    var num = d.Index + 1;
+                    var num = Riparr.Core.Releases.CatalogDiscNumber.For(d.Index, discs.Select(x => x.Index));
                     var relDisc = rel?.Discs.FirstOrDefault(x => x.DiscNumber == num);
                     var isCurrent = Session.CurrentDisc?.DiscNumber == num;
                     <li class="list-group-item d-flex align-items-center py-1">
@@ -251,6 +266,14 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
     <div class="mb-3">
         <h3 class="mb-1">@result.DiscName</h3>
         <div><span class="badge bg-warning text-dark">Not in TheDiscDB</span></div>
+        @if (result.Suggestion is { } suggestion)
+        {
+            <div class="alert alert-info py-2 small mt-2 mb-1" style="max-width: 48rem;">
+                Looks like <strong>@suggestion.Label</strong>: @suggestion.Describe(). Its disc fingerprint differs
+                from TheDiscDB's (probably another pressing), so it wasn't matched automatically.
+                <button type="button" class="btn btn-sm btn-primary ms-2" @onclick="UseSuggestionAsync">Use this</button>
+            </div>
+        }
         <div class="text-muted small mt-1">
             Pick the titles to rip — every title with its own content is pre-selected; play-alls and
             duplicates aren't. If it's a box set, mark it below so all discs land in one staging folder.
@@ -275,6 +298,35 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
                 <div class="form-text">The disc's own metadata says it's @setPosition.</div>
             }
         </div>
+        @* After the fact: the set's earlier disc was ripped without the tick, or this disc belongs to a
+           release TheDiscDB matched but this disc's fingerprint didn't. *@
+        @if (_joinCandidates is null)
+        {
+            <button type="button" class="btn btn-link btn-sm p-0 mt-1" @onclick="LoadJoinCandidatesAsync">Add to an existing release…</button>
+        }
+        else if (_joinCandidates.Count == 0)
+        {
+            <div class="form-text">No releases to add it to: only ones not yet promoted, or matched ones with discs still to rip.</div>
+        }
+        else
+        {
+            <div class="d-flex gap-2 align-items-center mt-2 flex-wrap">
+                <select class="form-select form-select-sm" style="max-width: 24rem;" @bind="_joinTarget">
+                    <option value="">Add to an existing release…</option>
+                    @foreach (var r in _joinCandidates)
+                    {
+                        <option value="@r.Id">@JoinLabel(r)</option>
+                    }
+                </select>
+                <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(!Guid.TryParse(_joinTarget, out _))"
+                        @onclick="JoinReleaseAsync">Add</button>
+                <button type="button" class="btn btn-sm btn-link" @onclick="() => { _joinCandidates = null; _joinError = null; }">Cancel</button>
+            </div>
+        }
+        @if (_joinError is { } joinError)
+        {
+            <div class="form-text text-danger">@joinError</div>
+        }
         @if (Session.PartOfSet)
         {
             <div class="mt-2">
@@ -504,6 +556,39 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
         }
         static string Fmt(HashSet<string> set) => set.Count == 0 ? "none" : string.Join(", ", set.OrderBy(x => x));
         return $"audio {Fmt(audio)} · subs {Fmt(subs)}";
+    }
+
+    // "Add to an existing release…": loaded on demand, since it reads every release.
+    private IReadOnlyList<Riparr.Core.Releases.Release>? _joinCandidates;
+    private string? _joinTarget;
+    private string? _joinError;
+
+    private async Task LoadJoinCandidatesAsync()
+    {
+        _joinError = null;
+        _joinTarget = null;
+        _joinCandidates = await Session.JoinCandidatesAsync();
+    }
+
+    private async Task JoinReleaseAsync()
+    {
+        if (!Guid.TryParse(_joinTarget, out var id)) return;
+        _joinError = await Session.JoinReleaseAsync(id);
+        if (_joinError is null) _joinCandidates = null;
+    }
+
+    private static string JoinLabel(Riparr.Core.Releases.Release r)
+    {
+        var name = r.DisplayName;
+        return r.Identified && r.CatalogDiscCount is int c
+            ? $"{name}: {r.Discs.Count} of {c} discs ripped (TheDiscDB)"
+            : $"{name}: {r.Discs.Count} disc{(r.Discs.Count == 1 ? "" : "s")}";
+    }
+
+    // Accept the title-layout suggestion: re-identify the scanned disc and reopen Review on the match.
+    private async Task UseSuggestionAsync()
+    {
+        if (Monitor.UseSuggestion(Session.DriveIndex) is { } matched) await Session.ReplaceScanAsync(matched);
     }
 
     private void KeepMapped() { if (Session.Result is not null) foreach (var t in Session.Result.Titles) Session.Keep[t.LocalIndex] = t.IsMapped; }

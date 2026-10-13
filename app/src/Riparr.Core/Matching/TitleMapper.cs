@@ -68,11 +68,19 @@ public static class TitleMapper
             };
         }
 
-        // Find the matching disc in DiscDB: content hash first (most reliable), else by index.
+        // Find the matching disc in DiscDB: content hash first (most reliable), then by its title layout
+        // (another pressing of the disc hashes differently), else by index.
         DiscDbDisc? discDbDisc = null;
+        var layoutNote = (string?)null;
         if (!string.IsNullOrEmpty(discInfo.ContentHash))
         {
             discDbDisc = releaseData.Release.Discs.FirstOrDefault(d => d.ContentHash == discInfo.ContentHash);
+        }
+        if (discDbDisc is null && DiscLayoutMatcher.BestStrongMatch(discInfo.Titles, releaseData.Release.Discs) is { } layout)
+        {
+            discDbDisc = layout.Disc;
+            layoutNote = $"Matched to TheDiscDB's disc {layout.Disc.Index}{(layout.Disc.Format is { } f ? $" ({f})" : "")} by its " +
+                         $"titles ({layout.Describe()}): its disc fingerprint differs, probably a different pressing.";
         }
         discDbDisc ??= releaseData.Release.Discs.FirstOrDefault(d => d.Index == discIndex);
 
@@ -91,6 +99,7 @@ public static class TitleMapper
         // own library folder. Unattributable titles fall back to the boxset-level folder.
         var isBoxset = releaseData.IsBoxset;
         var warnings = new List<string>();
+        if (layoutNote is not null) warnings.Add(layoutNote);
         var attribution = new Dictionary<DiscDbTitle, DiscDbMediaItem?>();
         if (isBoxset)
         {
