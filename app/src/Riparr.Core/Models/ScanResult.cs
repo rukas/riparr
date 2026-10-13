@@ -50,7 +50,10 @@ public sealed record ScanResult(
     // button map). Null when the disc's filesystem couldn't be read.
     DiscHints? Hints = null,
     // An unmatched disc that a TheDiscDB title search found by its layout: offered, never applied unasked.
-    MatchSuggestion? Suggestion = null);
+    MatchSuggestion? Suggestion = null,
+    // How an identified disc was matched, for the drive card: "Matched by its disc fingerprint", "by UPC
+    // 883929563791" or "by its titles (8 of 8 match)". Null when unmatched.
+    string? MatchedBy = null);
 
 /// <summary>
 /// A catalogued disc an unmatched disc looks like: found by searching TheDiscDB for the disc's own name,
