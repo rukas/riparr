@@ -74,7 +74,10 @@ else
                             {
                                 <div class="small text-success">
                                     ✓ <strong>@(d.MatchLabel ?? d.Scan.DiscName)</strong>
-                                    — @(d.MatchedByUpc ? "matched by UPC." : d.MatchedBySuggestion ? "matched by its titles." : "identified, nothing to type.")
+                                    @if (d.MatchedByUpc || d.MatchedBySuggestion)
+                                    {
+                                        <span>— @(d.MatchedByUpc ? "matched by UPC." : "matched by its titles.")</span>
+                                    }
                                     @if (d.MatchedBySuggestion)
                                     {
                                         <button type="button" class="btn btn-link btn-sm p-0 align-baseline ms-1"
