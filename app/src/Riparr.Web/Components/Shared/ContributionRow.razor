@@ -10,6 +10,7 @@
 @using Riparr.Core.Configuration
 @using Riparr.Core.Contribution
 @using Riparr.Core.Models
+@using Riparr.Core.Naming
 @using Riparr.Core.Promotion
 @using Riparr.Core.Releases
 @using Riparr.Core.Identify
@@ -389,6 +390,7 @@
                 <ul class="mb-0 mt-1">
                     <li><strong>Release slug:</strong> <code>year-format</code>, e.g. <code>2016-blu-ray</code> — becomes part of the release URL. Leave blank to use the suggested default.</li>
                     <li><strong>Disc slug:</strong> the format token (<code>blu-ray</code>, <code>4k</code>, <code>dvd</code>), with <code>-2</code>, <code>-3</code> for further discs of the same format (<code>blu-ray</code>, <code>blu-ray-2</code>).</li>
+                    <li><strong>Multi-aspect DVD</strong> (widescreen on one side, fullscreen on the other): each side is its own disc, named <code>Side A Widescreen</code> / <code>Side B Fullscreen</code>, with the main feature bare-titled on both; the release is <code>Multi-Aspect DVD</code> (<code>2009-multi-aspect-dvd</code>). Riparr spots these from the scan and offers the names; in your library the versions get <code>{edition-Widescreen}</code> / <code>{edition-Fullscreen}</code>.</li>
                     <li><strong>Format codes:</strong> <code>blu-ray</code> (Blu-ray), <code>4k</code> (4K UHD), <code>dvd</code>.</li>
                     <li><strong>Main feature:</strong> the movie's exact title, e.g. <code>Blade Runner</code>. If the disc has more than one cut, append the cut in parentheses: <code>Kingdom of Heaven (Director's Cut)</code>, <code>… (Theatrical)</code>, <code>… (Extended Edition)</code>. This never leaks into your library filenames — when ripping a multi-cut disc, Riparr lifts the parenthetical into a Plex <code>{edition-…}</code> tag and keeps the movie title clean (e.g. <code>This Is 40 (2012) {edition-Unrated}.mkv</code>).</li>
                     <li><strong>TV episode:</strong> just the episode's title, e.g. <code>Currahee</code> — no show name or SxxExx prefix; set the Season and Episode fields instead.</li>
@@ -444,6 +446,21 @@
                             <span class="small ms-2 @(_aiMessageIsError ? "text-danger" : "text-success")">@_aiMessage</span>
                         }
                     }
+                </div>
+            }
+
+            @* A flipper with the movie widescreen on one side and fullscreen on the other: offer TheDiscDB's
+               naming for it once, so it doesn't rely on remembering the convention. Hidden once each disc's
+               name says its aspect. *@
+            @if (MultiAspect.SideNames(release) is { } sideNames && sideNames.Keys.Any(d => AspectVariant.FromName(d.DiscName) is null))
+            {
+                <div class="alert alert-info py-1 px-2 small mt-3 mb-0" style="max-width: 48rem;">
+                    These look like the two sides of a multi-aspect DVD: the movie is widescreen on one and fullscreen
+                    on the other. TheDiscDB names each side
+                    @string.Join(" / ", sideNames.OrderBy(kv => kv.Key.DiscNumber).Select(kv => $"“{kv.Value}”"))
+                    and the release "@MultiAspect.ReleaseTitle". Check the side letters against the disc itself.
+                    <button class="btn btn-sm btn-link p-0 align-baseline" type="button"
+                            @onclick="() => UseSideNames(sideNames)">Use these names</button>
                 </div>
             }
 
@@ -1600,6 +1617,11 @@
             release.Movies = BoxsetMovies.Derive(release);
     }
 
+    private static void UseSideNames(Dictionary<ReleaseDisc, string> sideNames)
+    {
+        foreach (var (disc, name) in sideNames) disc.DiscName = name;
+    }
+
     private static void AddMovie(Release release) => release.Movies.Add(new BoxsetMovie());
 
     // Remove a movie from the set and unassign any titles that pointed at it (they fall back to the
@@ -1782,8 +1804,7 @@
     // Convention-default slugs (matching TheDiscDb's catalogue) shown as placeholders while blank. The
     // slug year is the release date's year (this edition's release), falling back to the film year.
     private static string ReleaseSlugDefault(Release release) =>
-        ContributionPlanBuilder.BuildReleaseSlug(
-            ContributionPlanBuilder.ReleaseSlugYear(release), release.Discs.FirstOrDefault()?.Format);
+        ContributionPlanBuilder.DefaultReleaseSlug(release, release.Discs.FirstOrDefault()?.Format);
 
     private static string DiscSlugDefault(Release release, ReleaseDisc disc) =>
         ContributionPlanBuilder.BuildDiscSlug(disc.Format, ContributionPlanBuilder.SameFormatOrdinal(release, disc));
