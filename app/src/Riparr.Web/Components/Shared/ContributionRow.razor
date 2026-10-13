@@ -478,7 +478,7 @@
                                 <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> @sheetsProgress…
                             </span>
                         }
-                        else if (Opts.CurrentValue.Features.ContactSheets
+                        else if (Opts.CurrentValue.Features.ContactSheets && release.PromotedAt is null
                                  && disc.Titles.Any(t => t.RipStatus == RipJobStatus.Completed && !t.HasContactSheet && t.OutputPath is not null))
                         {
                             <button class="btn btn-sm btn-outline-secondary text-nowrap" @onclick="() => MakeSheetsAsync(release)"
@@ -594,7 +594,8 @@
                                     @if (title.OutputPath is { } path)
                                     {
                                         <span class="d-block text-truncate" style="max-width:10.5rem;" title="@path">@System.IO.Path.GetFileName(path)</span>
-                                        @if (title.HasContactSheet && Opts.CurrentValue.Features.ContactSheets)
+                                        @* Sheets are only kept until the release is promoted (then the cleanup removes them). *@
+                                        @if (title.HasContactSheet && release.PromotedAt is null && Opts.CurrentValue.Features.ContactSheets)
                                         {
                                             var sheetUrl = $"api/media/{release.Id}/{disc.DiscNumber}/{title.Index}/sheet.jpg";
                                             <a class="d-block mt-1" href="@sheetUrl" target="_blank" title="Open the contact sheet full size">
