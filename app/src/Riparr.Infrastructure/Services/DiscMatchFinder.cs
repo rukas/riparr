@@ -29,6 +29,17 @@ public sealed partial class DiscMatchFinder(IDiscDbClient discDb, IReleaseStore 
     public async Task<ReleaseResult?> FindMissingSetDiscAsync(DiscInfo disc, CancellationToken ct = default)
     {
         if (disc.Titles.Count == 0) return null;
+
+        // Already in a matched release (attached by its layout before, so its hash still misses TheDiscDB):
+        // a re-scan keeps that match.
+        if (!string.IsNullOrEmpty(disc.ContentHash)
+            && await releases.FindByContentHashAsync(disc.ContentHash, ct) is { Identified: true } known
+            && await CatalogForAsync(known, ct) is { Release: { } knownRelease } knownEntry
+            && DiscLayoutMatcher.BestStrongMatch(disc.Titles, knownRelease.Discs) is not null)
+        {
+            return knownEntry;
+        }
+
         var cutoff = DateTimeOffset.UtcNow - OpenSetAge;
         var openSets = (await releases.GetAllAsync(ct))
             .Where(r => r.Identified && r.Source == ReleaseSource.DiscDb && r.UpdatedAt >= cutoff
@@ -56,8 +67,13 @@ public sealed partial class DiscMatchFinder(IDiscDbClient discDb, IReleaseStore 
     public async Task<ReleaseResult?> CatalogForAsync(Release release, CancellationToken ct = default)
     {
         if (!release.Identified) return null;
-        var hash = release.Discs.Select(d => d.ContentHash).FirstOrDefault(DiscContentHasher.IsRealHash);
-        var catalogued = hash is not null ? await discDb.GetByContentHashAsync(hash, ct) : null;
+        // Any disc of it TheDiscDB knows by hash (one matched by layout won't be), else its UPC.
+        ReleaseResult? catalogued = null;
+        foreach (var hash in release.Discs.Select(d => d.ContentHash).Where(DiscContentHasher.IsRealHash))
+        {
+            catalogued = await discDb.GetByContentHashAsync(hash, ct);
+            if (catalogued is not null) break;
+        }
         if (catalogued is null && !string.IsNullOrWhiteSpace(release.Upc)) catalogued = await discDb.GetByUpcAsync(release.Upc, ct);
         return catalogued?.Source == ReleaseSource.DiscDb ? catalogued : null;
     }
