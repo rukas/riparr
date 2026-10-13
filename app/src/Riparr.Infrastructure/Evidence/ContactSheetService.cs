@@ -164,7 +164,18 @@ public sealed class ContactSheetService(
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 logger.LogWarning(ex, "Couldn't remove evidence folder {Dir}", dir);
+                continue;
             }
+            // A promoted release stays listed: its titles mustn't keep pointing at sheets that are gone.
+            if (release is not null)
+                await releases.UpdateAsync(id, r =>
+                {
+                    foreach (var t in r.Discs.SelectMany(d => d.Titles))
+                    {
+                        t.HasContactSheet = false;
+                        t.SubtitlesSampled = false;
+                    }
+                }, ct);
         }
         return removed;
     }
