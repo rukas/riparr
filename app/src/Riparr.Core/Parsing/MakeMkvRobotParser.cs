@@ -107,7 +107,7 @@ public static partial class MakeMkvRobotParser
     }
 
     // Attribute codes are AP_ItemAttributeId (apdefs.h): 1=Type, 2=Name, 3=LangCode, 4=LangName,
-    // 6=CodecShort, 7=CodecLong, 14=AudioChannelsCount, 19=VideoSize, 22=StreamFlags (AP_AVStreamFlag
+    // 6=CodecShort, 7=CodecLong, 14=AudioChannelsCount, 19=VideoSize, 20=VideoAspectRatio, 22=StreamFlags (AP_AVStreamFlag
     // bitmask: commentary/core/forced…), 30=TreeInfo (the GUI tree caption), 40=ChannelLayoutName.
     private static void ApplyStreamAttribute(DiscInfo discInfo, int titleIndex, int streamIndex, int code, string value)
     {
@@ -137,6 +137,7 @@ public static partial class MakeMkvRobotParser
             case 7: track.CodecLong = value; break;
             case 14: if (int.TryParse(value, out var ch)) track.Channels = ch; break;
             case 19: track.VideoSize = value; break;
+            case 20: track.AspectRatio = value; break;
             case 22: if (int.TryParse(value, out var flags)) track.StreamFlags = flags; break;
             case 30: track.TreeInfo = value; break;
             case 40: track.ChannelLayout = value; break;
