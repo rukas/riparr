@@ -111,7 +111,22 @@ internal static class ScanResultComposer
             // DVDs as Blu-ray when it fell through.
             DiscFormat: matchedDisc?.Format ?? FormatFromStructure(structure),
             ReleaseDiscs: releaseDiscs,
-            IsBoxset: isBoxset);
+            IsBoxset: isBoxset,
+            MatchedBy: identified ? MatchedBy(discInfo, release!, matchedDisc, upc) : null);
+    }
+
+    // The disc's fingerprint is in the entry; else a typed UPC is the release's; else its title layout.
+    private static string MatchedBy(DiscInfo discInfo, ReleaseResult release, Core.Models.DiscDbDisc? matchedDisc, string? typedUpc)
+    {
+        var discs = release.Release?.Discs ?? [];
+        if (!string.IsNullOrEmpty(discInfo.ContentHash)
+            && discs.Any(d => string.Equals(d.ContentHash, discInfo.ContentHash, StringComparison.OrdinalIgnoreCase)))
+            return "Matched by its disc fingerprint";
+        if (!string.IsNullOrWhiteSpace(typedUpc) && Core.Releases.UpcCode.Same(release.Release?.Upc, typedUpc))
+            return $"Matched by UPC {typedUpc.Trim()}";
+        return matchedDisc is not null
+            ? $"Matched by its titles ({DiscLayoutMatcher.Score(discInfo.Titles, matchedDisc).Describe()})"
+            : "Matched by its titles";
     }
 
     // A UPC the user typed that differs from the matched release's (beyond 12- vs 13-digit forms): worth a

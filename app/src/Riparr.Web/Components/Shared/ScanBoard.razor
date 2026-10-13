@@ -74,16 +74,18 @@ else
                             {
                                 <div class="small text-success">
                                     ✓ <strong>@(d.MatchLabel ?? d.Scan.DiscName)</strong>
-                                    @if (d.MatchedByUpc || d.MatchedBySuggestion)
-                                    {
-                                        <span>— @(d.MatchedByUpc ? "matched by UPC." : "matched by its titles.")</span>
-                                    }
-                                    @if (d.MatchedBySuggestion)
-                                    {
-                                        <button type="button" class="btn btn-link btn-sm p-0 align-baseline ms-1"
-                                                @onclick="() => Monitor.MatchUpcAsync(d.Index, null)">Undo</button>
-                                    }
                                 </div>
+                                @if (d.Scan.MatchedBy is { } matchedBy)
+                                {
+                                    <div class="small text-muted">
+                                        @matchedBy
+                                        @if (d.MatchedBySuggestion)
+                                        {
+                                            <button type="button" class="btn btn-link btn-sm p-0 align-baseline ms-1"
+                                                    @onclick="() => Monitor.MatchUpcAsync(d.Index, null)">Undo</button>
+                                        }
+                                    </div>
+                                }
                             }
                             else
                             {
