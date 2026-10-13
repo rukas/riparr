@@ -14,6 +14,7 @@
 @inject SessionState Session
 @inject Riparr.Infrastructure.Services.DriveMonitor Monitor
 @inject NavigationManager Nav
+@inject IJSRuntime JS
 @inject Microsoft.Extensions.Options.IOptionsMonitor<Riparr.Core.Configuration.RiparrOptions> Opts
 
 <PageTitle>Riparr</PageTitle>
@@ -530,6 +531,18 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
     }
 
     private void OnSessionChanged() => InvokeAsync(StateHasChanged);
+
+    // Review and the TheDiscDB hand-off take the page over in place, so the browser would keep the list's
+    // scroll position (down at the Submit button) and open them part-way down. Start each phase at the top.
+    private SessionState.Phase? _renderedPhase;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_renderedPhase == Session.Current) return;
+        var changed = _renderedPhase is not null;
+        _renderedPhase = Session.Current;
+        if (changed) await JS.InvokeVoidAsync("window.scrollTo", 0, 0);
+    }
 
     private void Toggle(int index, ChangeEventArgs e) => Session.Keep[index] = (bool)(e.Value ?? false);
 
