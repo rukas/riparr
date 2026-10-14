@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Riparr.Core.Evidence;
 using Riparr.Core.Models;
 
@@ -373,7 +374,13 @@ public sealed class ReleaseTitle
     public List<TitlePart> Parts { get; set; } = [];
 
     /// <summary>True when the title has been split into episode files.</summary>
+    [JsonIgnore]
     public bool IsSplit => Parts.Count > 0;
+
+    /// <summary>Every file this title has on disk: its ripped file, then its episode files when split.</summary>
+    [JsonIgnore]
+    public IEnumerable<string> RippedFiles =>
+        new[] { OutputPath }.Concat(Parts.Select(p => p.OutputPath)).OfType<string>().Where(p => p.Length > 0);
 }
 
 /// <summary>A proposed episode split of one title, as persisted on <see cref="ReleaseTitle.SplitProposal"/>.</summary>
@@ -419,6 +426,7 @@ public sealed class TitlePart
     /// <summary>The part's own file, next to the title's ripped file.</summary>
     public string? OutputPath { get; set; }
 
+    [JsonIgnore]
     public string Duration => Splitting.EpisodeSplitPlanner.Clock(EndSeconds - StartSeconds);
 }
 

@@ -29,7 +29,8 @@ public sealed partial class RipJobWorker(
     IOptionsMonitor<RiparrOptions> options,
     ILogger<RipJobWorker> logger,
     ContactSheetService? contactSheets = null,
-    AiIdentifyService? aiIdentify = null) : BackgroundService
+    AiIdentifyService? aiIdentify = null,
+    EpisodeSplitService? episodeSplits = null) : BackgroundService
 {
     // Tail of the processing chain per drive index; touched only from the dispatcher loop.
     private readonly Dictionary<int, Task> _driveTails = [];
@@ -149,19 +150,23 @@ public sealed partial class RipJobWorker(
         if (job.Status is RipJobStatus.Completed or RipJobStatus.Canceled)
             await TryEjectAsync(job.DriveIndex);
 
-        // Identify rips get contact sheets for naming. Off the drive's queue (the next disc can start
-        // ripping) and best-effort: the service never throws, and a rip never waits on or fails by it.
-        if (job.IdentifyMode && job.ReleaseId is Guid releaseId && contactSheets is not null
-            && options.CurrentValue.Features.ContactSheets
+        // Identify rips get contact sheets for naming, and a check for titles holding several episodes. Off
+        // the drive's queue (the next disc can start ripping) and best-effort: the services never throw, and
+        // a rip never waits on or fails by them.
+        var sheetsWanted = contactSheets is not null && options.CurrentValue.Features.ContactSheets;
+        var splitsWanted = episodeSplits is { Enabled: true };
+        if (job.IdentifyMode && job.ReleaseId is Guid releaseId && (sheetsWanted || splitsWanted)
             && job.Titles.Any(t => t.Status == RipJobStatus.Completed))
         {
             _ = Task.Run(async () =>
             {
                 try
                 {
-                    await contactSheets.GenerateAsync(releaseId);
+                    if (sheetsWanted) await contactSheets!.GenerateAsync(releaseId);
+                    // Before naming: a split title's episodes are named part by part.
+                    if (splitsWanted) await episodeSplits!.DetectAsync(releaseId);
                     // Opt-in only (AI enabled + automatic suggestions): name this disc's titles straight away.
-                    if (aiIdentify is not null) await aiIdentify.AutoSuggestAsync(releaseId, job.DiscNumber);
+                    if (sheetsWanted && aiIdentify is not null) await aiIdentify.AutoSuggestAsync(releaseId, job.DiscNumber);
                 }
                 catch (Exception ex)
                 {
