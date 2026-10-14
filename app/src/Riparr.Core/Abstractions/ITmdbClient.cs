@@ -18,7 +18,18 @@ public interface ITmdbClient
     /// <c>/search/multi</c> (both, with <c>person</c> hits dropped). Hits come back most-relevant first.
     /// </summary>
     Task<TmdbSearchResult> SearchAsync(string query, string? mediaType = null, CancellationToken ct = default);
+
+    /// <summary>A TV season's episodes (number, name, runtime, overview) — evidence for ordering a TV
+    /// disc's titles. Null when unavailable (no token, unknown show/season, network failure).</summary>
+    Task<TmdbSeason?> GetSeasonAsync(string tvId, int season, CancellationToken ct = default) =>
+        Task.FromResult<TmdbSeason?>(null);
 }
+
+/// <summary>One TV season from TMDB.</summary>
+public sealed record TmdbSeason(int Number, IReadOnlyList<TmdbEpisode> Episodes);
+
+/// <summary>One episode of a <see cref="TmdbSeason"/>.</summary>
+public sealed record TmdbEpisode(int Number, string Name, int? RuntimeMinutes, string? Overview);
 
 /// <summary>Outcome of a TMDB search. <see cref="Hits"/> is empty (never null) on both success and failure.</summary>
 public sealed record TmdbSearchResult(bool Ok, string? Error, IReadOnlyList<TmdbHit> Hits)

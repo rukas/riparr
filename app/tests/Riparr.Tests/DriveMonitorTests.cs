@@ -33,13 +33,26 @@ public class DriveMonitorTests
 
     private sealed record Harness(DriveMonitor Monitor, TrayDriveService Tray, InMemoryRipJobStore Jobs);
 
-    private static Harness Build(bool matchEnabled = true, bool autoScan = true)
+    // TheDiscDB as it is for a release with no disc hash recorded: the content hash misses, but the
+    // release is there by its UPC.
+    private sealed class UpcOnlyDiscDb(IDiscDbClient catalogued, string upc) : IDiscDbClient
+    {
+        public Task<ReleaseResult?> GetByContentHashAsync(string contentHash, CancellationToken ct = default) =>
+            Task.FromResult<ReleaseResult?>(null);
+        public Task<ReleaseResult?> GetByUpcAsync(string value, CancellationToken ct = default) =>
+            value == upc ? catalogued.GetByUpcAsync(value, ct) : Task.FromResult<ReleaseResult?>(null);
+        public Task<ReleaseResult?> GetByAsinAsync(string asin, CancellationToken ct = default) =>
+            Task.FromResult<ReleaseResult?>(null);
+    }
+
+    private static Harness Build(bool matchEnabled = true, bool autoScan = true, string? upcOnly = null)
     {
         var (provider, options) = MockTestHelpers.ProviderFor(MockTestHelpers.SampleFixture(matchEnabled));
         options.Monitor.AutoScan = autoScan;
 
         var tray = new TrayDriveService(new MockDriveService(provider));
-        var discDb = new MockDiscDbClient(provider);
+        IDiscDbClient discDb = new MockDiscDbClient(provider);
+        if (upcOnly is not null) discDb = new UpcOnlyDiscDb(discDb, upcOnly);
         var jobs = new InMemoryRipJobStore();
 
         // The scoped scan pipeline the monitor resolves per auto-scan — the same graph mock mode runs.
@@ -48,7 +61,6 @@ public class DriveMonitorTests
         services.AddSingleton<IDriveService>(tray);
         services.AddSingleton<IMakeMkvClient>(new MockMakeMkvClient(provider, TestOptionsMonitor.Of(options)));
         services.AddSingleton<IDiscDbClient>(discDb);
-        services.AddSingleton<IAmazonScraper>(new MockAmazonScraper());
         services.AddScoped<ReleaseResolver>();
         services.AddScoped<ScanService>();
         var scopeFactory = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
@@ -157,5 +169,43 @@ public class DriveMonitorTests
         h.Monitor.RequestScan(0);
         var scanned = await WaitForStateAsync(h.Monitor, DriveDiscState.Scanned);
         Assert.NotNull(scanned.Scan);
+    }
+
+    [Fact]
+    public async Task TypedUpcMatchesWithoutRescanning_AndClearingRestoresTheDiscScan()
+    {
+        var h = Build(upcOnly: "012345678905");
+        h.Tray.HasMedia = true;
+        await h.Monitor.PollOnceAsync();
+        var scanned = await WaitForStateAsync(h.Monitor, DriveDiscState.Scanned);
+        Assert.False(scanned.Scan!.Identified);
+
+        Assert.True(await h.Monitor.MatchUpcAsync(0, "012345678905"));
+        var matched = Assert.Single(h.Monitor.GetStatuses(), s => s.Index == 0);
+        Assert.Equal(DriveDiscState.Scanned, matched.State); // no trip back through Reading/Scanning
+        Assert.True(matched.MatchedByUpc);
+        Assert.True(matched.Scan!.Identified);
+        Assert.Contains("Test Movie", matched.MatchLabel);
+        Assert.Same(scanned.Scan.DiscInfo, matched.Scan.DiscInfo); // recomposed from the cached scan
+
+        Assert.False(await h.Monitor.MatchUpcAsync(0, null));
+        var cleared = Assert.Single(h.Monitor.GetStatuses(), s => s.Index == 0);
+        Assert.False(cleared.MatchedByUpc);
+        Assert.Same(scanned.Scan, cleared.Scan);
+        Assert.Null(cleared.MatchLabel);
+    }
+
+    [Fact]
+    public async Task UnknownUpcLeavesTheDiscUnidentified()
+    {
+        var h = Build(upcOnly: "012345678905");
+        h.Tray.HasMedia = true;
+        await h.Monitor.PollOnceAsync();
+        var scanned = await WaitForStateAsync(h.Monitor, DriveDiscState.Scanned);
+
+        Assert.False(await h.Monitor.MatchUpcAsync(0, "999999999999"));
+        var status = Assert.Single(h.Monitor.GetStatuses(), s => s.Index == 0);
+        Assert.False(status.MatchedByUpc);
+        Assert.Same(scanned.Scan, status.Scan);
     }
 }

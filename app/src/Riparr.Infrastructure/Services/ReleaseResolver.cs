@@ -7,27 +7,24 @@ namespace Riparr.Infrastructure.Services;
 
 /// <summary>
 /// Resolves a disc to a named release via a prioritized waterfall:
-/// content hash → DiscDB-by-UPC → Amazon (bridge back to DiscDB by ASIN,
-/// else a synthetic release) → disc label. Each tier degrades gracefully to the next.
+/// content hash → DiscDB-by-UPC → a missing disc of a set already started (by title layout) → disc label.
+/// Each tier degrades gracefully to the next.
 /// </summary>
-public sealed class ReleaseResolver(
-    IDiscDbClient discDb, IAmazonScraper amazon, IDriveService drives, IReleaseCache? cache = null)
+public sealed class ReleaseResolver(IDiscDbClient discDb, IReleaseCache? cache = null, DiscMatchFinder? finder = null)
 {
-    public async Task<ReleaseResult?> ResolveAsync(
-        string? upc, DiscInfo discInfo, int driveIndex, CancellationToken ct = default)
+    public async Task<ReleaseResult?> ResolveAsync(string? upc, DiscInfo discInfo, CancellationToken ct = default)
     {
         // Cache hit: a prior disc of the same set (same UPC) already resolved the release — reuse it
-        // so we don't re-query DiscDB/Amazon and so each disc maps against the same disc list.
+        // so we don't re-query DiscDB and so each disc maps against the same disc list.
         var cached = cache?.Get(upc);
         if (cached is not null) return cached;
 
-        var resolved = await ResolveUncachedAsync(upc, discInfo, driveIndex, ct);
+        var resolved = await ResolveUncachedAsync(upc, discInfo, ct);
         if (resolved is not null) cache?.Put(upc, resolved);
         return resolved;
     }
 
-    private async Task<ReleaseResult?> ResolveUncachedAsync(
-        string? upc, DiscInfo discInfo, int driveIndex, CancellationToken ct)
+    private async Task<ReleaseResult?> ResolveUncachedAsync(string? upc, DiscInfo discInfo, CancellationToken ct)
     {
         // 1. Content hash — the primary lookup: exact disc identity, no typing needed. Skip the
         //    mkv:-prefixed structure pseudo-hash (assigned when the on-disc structure couldn't be
@@ -45,75 +42,12 @@ public sealed class ReleaseResolver(
             if (byUpc is not null) return byUpc;
         }
 
-        // 3. Amazon (bridges back to DiscDB by ASIN, else a synthetic release).
-        var fromAmazon = await ResolveFromAmazonAsync(upc, driveIndex, ct);
-        if (fromAmazon is not null) return fromAmazon;
+        // 3. A disc of a set the user has started whose hash didn't match (another pressing): recognized by
+        //    its title layout against the set's undone catalogued discs.
+        if (finder is not null && await finder.FindMissingSetDiscAsync(discInfo, ct) is { } sibling) return sibling;
 
         // 4. Disc label.
         return BuildLabelRelease(discInfo);
-    }
-
-    private async Task<ReleaseResult?> ResolveFromAmazonAsync(string? upc, int driveIndex, CancellationToken ct)
-    {
-        if (string.IsNullOrEmpty(upc)) return null;
-
-        var meta = await amazon.LookupByUpcAsync(upc, ct);
-        if (meta is null) return null;
-
-        // Try to bridge to a real DiscDB entry via the found ASIN.
-        var bridged = await discDb.GetByAsinAsync(meta.Asin, ct);
-        if (bridged is not null)
-        {
-            // Prefer DiscDB's cover; only fall back to the Amazon image if DiscDB has none.
-            if (string.IsNullOrEmpty(bridged.ImageUrl)) bridged.ImageUrl = meta.ImageUrl;
-            return bridged;
-        }
-
-        return await BuildAmazonReleaseAsync(meta, upc, driveIndex, ct);
-    }
-
-    private async Task<ReleaseResult> BuildAmazonReleaseAsync(
-        AmazonMetadata meta, string upc, int driveIndex, CancellationToken ct)
-    {
-        var format = meta.Format;
-        if (format == "Unknown Format") format = await DetectDiscFormatAsync(driveIndex, ct);
-
-        string releaseTitle;
-        if (format != "Unknown Format")
-        {
-            var simpleFormat = format switch
-            {
-                var f when f.Contains("4K") || f.Contains("UHD") => "4k",
-                var f when f.Contains("Blu-ray") => "blu-ray",
-                var f when f.Contains("DVD") => "dvd",
-                _ => "unknown",
-            };
-            releaseTitle = $"{meta.Year}-{simpleFormat}";
-        }
-        else
-        {
-            releaseTitle = meta.Title ?? "";
-        }
-
-        return new ReleaseResult
-        {
-            Source = ReleaseSource.Amazon,
-            ImageUrl = meta.ImageUrl,
-            MediaItem = new DiscDbMediaItem
-            {
-                Title = meta.Title,
-                Year = meta.Year,
-                Type = MediaTypeDetector.GuessFromTitle(meta.Title),
-            },
-            Release = new DiscDbRelease
-            {
-                FullTitle = releaseTitle,
-                Asin = meta.Asin,
-                Upc = upc,
-                ReleaseDate = meta.ReleaseDate,
-                Discs = [],
-            },
-        };
     }
 
     // Last-resort release built from the disc's internal volume label.
@@ -139,18 +73,6 @@ public sealed class ReleaseResolver(
                 Asin = LabelRelease.SyntheticAsin(discInfo.Name),
                 Discs = [],
             },
-        };
-    }
-
-    private async Task<string> DetectDiscFormatAsync(int driveIndex, CancellationToken ct)
-    {
-        var structure = await drives.ReadDiscStructureAsync(driveIndex, ct);
-        return structure?.MediaType switch
-        {
-            DiscMediaType.BluRay => "Blu-ray",
-            DiscMediaType.UhdBluRay => "4K UHD",
-            DiscMediaType.Dvd => "DVD",
-            _ => "Unknown Format",
         };
     }
 }

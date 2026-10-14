@@ -19,6 +19,10 @@ NAS/homelab (an Unraid Community-Apps template is included).
   of a kept language is included.
 - **Contribute to TheDiscDB** — a guided flow to rip-to-identify unmatched discs and hand off
   a contribution to your logged-in browser.
+- **Help naming unknown discs** — for discs TheDiscDB doesn't know: play-alls and duplicate
+  playlists are detected and unticked, the disc's own authoring labels and DVD menu buttons are
+  shown, ripped titles get contact sheets, and (optional) an AI model — Gemini, OpenAI, or a local
+  OpenAI-compatible server — suggests names from that evidence, which you review before saving.
 - **Cross-platform drives** — Windows (CIM enumeration) and Linux (`/dev/sr*`) optical drives,
   with disc eject.
 
@@ -30,6 +34,7 @@ app/                     # the entire application (.NET 10 solution: Riparr.slnx
   src/Riparr.Infrastructure/  # MakeMKV, DiscDB/Amazon clients, drives, jobs, storage
   src/Riparr.Web/          # Blazor Server UI (the deployable app)
   tests/Riparr.Tests/      # xUnit test suite
+  tools/Riparr.Eval/       # riparr-eval: run the naming pipeline on any disc without the UI
   Dockerfile               # 3-stage build; MakeMKV compiled headless into the image
   unraid/riparr.xml        # Unraid Community-Apps template
 ```

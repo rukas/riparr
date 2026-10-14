@@ -84,6 +84,10 @@ public sealed class RipJob
     /// <summary>Latest progress snapshot for the title currently ripping.</summary>
     public RipProgress? Progress { get; set; }
 
+    /// <summary>Ripping every title in one MakeMKV run (see <c>RipBatchPlanner</c>): progress is MakeMKV's
+    /// whole-run percentage rather than titles finished.</summary>
+    public bool OnePass { get; set; }
+
     public DateTimeOffset CreatedAt { get; } = DateTimeOffset.UtcNow;
 
     /// <summary>When the job reached a terminal status; <c>null</c> while queued/running. Lets the UI

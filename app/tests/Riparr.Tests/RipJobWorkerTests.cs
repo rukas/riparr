@@ -38,7 +38,7 @@ public class RipJobWorkerTests : IDisposable
         public FakeDrives Drives { get; } = new();
         private readonly RipJobWorker _worker;
 
-        public WorkerHarness(IMakeMkvClient makeMkv)
+        public WorkerHarness(IMakeMkvClient makeMkv, RiparrOptions? options = null)
         {
             _worker = new RipJobWorker(
                 Queue,
@@ -47,7 +47,7 @@ public class RipJobWorkerTests : IDisposable
                 makeMkv,
                 Drives,
                 new StubHttpClientFactory(),
-                TestOptionsMonitor.Of(new RiparrOptions()),
+                TestOptionsMonitor.Of(options ?? new RiparrOptions()),
                 NullLogger<RipJobWorker>.Instance);
         }
 
@@ -71,9 +71,9 @@ public class RipJobWorkerTests : IDisposable
         public async ValueTask DisposeAsync() => await _worker.StopAsync(CancellationToken.None);
     }
 
-    private async Task<RipJob> RunToTerminalAsync(IMakeMkvClient makeMkv, RipJob job)
+    private async Task<RipJob> RunToTerminalAsync(IMakeMkvClient makeMkv, RipJob job, RiparrOptions? options = null)
     {
-        await using var h = new WorkerHarness(makeMkv);
+        await using var h = new WorkerHarness(makeMkv, options);
         await h.Queue.EnqueueAsync(job);
         await h.StartAsync();
         await WorkerHarness.WaitForTerminalAsync(job);
@@ -261,6 +261,97 @@ public class RipJobWorkerTests : IDisposable
             await Task.Yield();
             yield return new RipProgress(100, 100, "Saving to MKV file");
         }
+    }
+
+    // ---- One-pass ripping ----
+
+    /// <summary>Supports "all": writes MakeMKV-style "DISC_tNN.mkv" for every title of the disc, and counts runs.</summary>
+    private sealed class OnePassMakeMkv(int[] discTitles, int? skip = null) : IMakeMkvClient
+    {
+        public int AllRuns { get; private set; }
+        public int TitleRuns { get; private set; }
+        public bool SupportsRipAll => true;
+        public Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(true);
+        public Task<MakeMkvScanResult> ScanDiscAsync(int driveIndex, int minLengthSec, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public async IAsyncEnumerable<RipProgress> RipTitleAsync(
+            int driveIndex, int titleIndex, string dir, int minLengthSec,
+            string? selectionRule = null, [EnumeratorCancellation] CancellationToken ct = default)
+        {
+            TitleRuns++;
+            Directory.CreateDirectory(dir);
+            await File.WriteAllTextAsync(Path.Combine(dir, $"DISC_t{titleIndex:00}.mkv"), "one", ct);
+            yield return new RipProgress(100, 100, "Saving to MKV file");
+        }
+
+        public async IAsyncEnumerable<RipProgress> RipAllAsync(
+            int driveIndex, string dir, int minLengthSec, string? selectionRule = null,
+            [EnumeratorCancellation] CancellationToken ct = default)
+        {
+            AllRuns++;
+            Directory.CreateDirectory(dir);
+            foreach (var i in discTitles.Where(i => i != skip))
+                await File.WriteAllTextAsync(Path.Combine(dir, $"DISC_t{i:00}.mkv"), $"title {i}", ct);
+            yield return new RipProgress(100, 100, "Saving all titles");
+        }
+    }
+
+    private RipJob DvdJob(int[] discTitles, params int[] selected)
+    {
+        var job = NewJob(0, "Extra", selected);
+        return new RipJob
+        {
+            DriveIndex = job.DriveIndex,
+            DiscName = job.DiscName,
+            OutputDirectory = job.OutputDirectory,
+            Titles = job.Titles,
+            // A DVD (no playlists) of small titles with a timed 90-second scan: one pass clearly wins.
+            DiscInfo = new DiscInfo
+            {
+                ScanSeconds = 90,
+                Titles = [.. discTitles.Select(i => new LocalTitle { Index = i, Duration = "0:01:00", Size = 30_000_000 })],
+            },
+        };
+    }
+
+    private static RiparrOptions OnePassOn() => new() { Features = new FeaturesOptions { OnePassRipping = true } };
+
+    [Fact]
+    public async Task OnePassRipsEverythingOnceAndKeepsOnlyTheSelectedTitles()
+    {
+        var mkv = new OnePassMakeMkv([0, 1, 2, 3]);
+
+        var job = await RunToTerminalAsync(mkv, DvdJob([0, 1, 2, 3], 0, 2, 3), OnePassOn());
+
+        Assert.Equal(RipJobStatus.Completed, job.Status);
+        Assert.Equal((1, 0), (mkv.AllRuns, mkv.TitleRuns));
+        Assert.All(job.Titles, t => Assert.Equal(RipJobStatus.Completed, t.Status));
+        Assert.Equal("title 2", File.ReadAllText(job.Titles.Single(t => t.TitleIndex == 2).OutputPath!));
+        // The unselected title 1 is gone with the staging folder; only the three kept titles remain.
+        Assert.Equal(3, Directory.GetFiles(_outDir, "*.mkv").Length);
+    }
+
+    [Fact]
+    public async Task OnePassMarksATitleMakeMkvDidNotWriteAsFailed()
+    {
+        var mkv = new OnePassMakeMkv([0, 1, 2], skip: 2);
+
+        var job = await RunToTerminalAsync(mkv, DvdJob([0, 1, 2], 0, 2), OnePassOn());
+
+        Assert.Equal(RipJobStatus.Failed, job.Status);
+        Assert.Equal(RipJobStatus.Completed, job.Titles.Single(t => t.TitleIndex == 0).Status);
+        Assert.Equal(RipJobStatus.Failed, job.Titles.Single(t => t.TitleIndex == 2).Status);
+    }
+
+    [Fact]
+    public async Task OnePassCanBeSwitchedOff()
+    {
+        var mkv = new OnePassMakeMkv([0, 1, 2, 3]);
+
+        await RunToTerminalAsync(mkv, DvdJob([0, 1, 2, 3], 0, 2, 3), new RiparrOptions { Features = new FeaturesOptions { OnePassRipping = false } });
+
+        Assert.Equal((0, 3), (mkv.AllRuns, mkv.TitleRuns));
     }
 
     // Title 0 writes a partial file and then fails; any other title exits cleanly without writing

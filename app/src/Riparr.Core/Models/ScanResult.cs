@@ -1,3 +1,5 @@
+using Riparr.Core.Evidence;
+
 namespace Riparr.Core.Models;
 
 /// <summary>
@@ -43,7 +45,25 @@ public sealed record ScanResult(
     // on disk, so the Review screen can warn that this title may already be in the library before ripping.
     // Only meaningful for identified (Track A) scans; unmatched discs have no library folder yet.
     bool ExistsInLibrary = false,
-    string? LibraryFolderPath = null);
+    string? LibraryFolderPath = null,
+    // Naming hints read from the mounted disc (Blu-ray disc-library title, BD-J strings, DVD menu
+    // button map). Null when the disc's filesystem couldn't be read.
+    DiscHints? Hints = null,
+    // An unmatched disc that a TheDiscDB title search found by its layout: offered, never applied unasked.
+    MatchSuggestion? Suggestion = null,
+    // How an identified disc was matched, for the drive card: "Matched by its disc fingerprint", "by UPC
+    // 883929563791" or "by its titles (8 of 8 match)". Null when unmatched.
+    string? MatchedBy = null);
+
+/// <summary>
+/// A catalogued disc an unmatched disc looks like: found by searching TheDiscDB for the disc's own name,
+/// then confirmed by its title layout (<see cref="Matching.DiscLayoutMatcher"/>).
+/// </summary>
+/// <param name="Label">E.g. "War Dogs (2016), disc 1 (4K UHD)".</param>
+public sealed record MatchSuggestion(ReleaseResult Release, int DiscIndex, string Label, int Matched, int Total)
+{
+    public string Describe() => $"{Matched} of {Total} title{(Total == 1 ? "" : "s")} match";
+}
 
 /// <summary>A catalogued disc of a matched release, for the multi-disc checklist (which disc is which).</summary>
 public sealed record ReleaseDiscSummary(int Index, string? Name, string? Format);
@@ -66,7 +86,12 @@ public sealed record ScanTitle(
     IReadOnlyList<ScanTrack>? Tracks = null,
     // Box set only: the movie's own library folder this title belongs to (or the boxset-level
     // fallback). Composed as "{MovieFolder}/{ResolvedName}" when the user keeps folder splitting on.
-    string? MovieFolder = null);
+    string? MovieFolder = null,
+    // The title's place in the disc's playlist graph (play-all, duplicate, region variant, …); null for
+    // results built before the graph existed. Drives the Review badges and the default selection.
+    TitleRole? Role = null,
+    // MakeMKV's comment for the title — on Blu-ray the authoring label, e.g. "SF_Trailer_01".
+    string? Comment = null);
 
 /// <summary>
 /// One stream of a title for the Review grid's track checkboxes: the parsed MakeMKV attributes

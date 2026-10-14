@@ -1,3 +1,4 @@
+using Riparr.Core.Evidence;
 using Riparr.Core.Models;
 
 namespace Riparr.Core.Releases;
@@ -245,6 +246,10 @@ public sealed class ReleaseDisc
     /// <summary>Full parsed MakeMKV structure (titles, segment maps, content hash).</summary>
     public DiscInfo DiscInfo { get; set; } = new();
 
+    /// <summary>Naming hints read from the disc's filesystem at scan time (Blu-ray disc-library
+    /// metadata + BD-J strings, DVD menu button map). Rides in the discs JSON — no schema change.</summary>
+    public DiscHints? Hints { get; set; }
+
     public List<ReleaseTitle> Titles { get; set; } = [];
 
     public RipDiscState RipState { get; set; } = RipDiscState.NotRipped;
@@ -336,9 +341,47 @@ public sealed class ReleaseTitle
     public RipJobStatus RipStatus { get; set; } = RipJobStatus.Queued;
     public string? Error { get; set; }
 
+    /// <summary>A contact sheet (3×3 frames) was generated for this title's ripped file; served from
+    /// the evidence store by release id + disc + title. Rides in the discs JSON.</summary>
+    public bool HasContactSheet { get; set; }
+
+    /// <summary>Subtitles were sampled for this title (episode-length titles of episodic releases): a
+    /// rendered strip and/or dialogue text sits next to the contact sheet. Set once tried, so a title
+    /// without subtitles isn't re-probed. Rides in the discs JSON.</summary>
+    public bool SubtitlesSampled { get; set; }
+
+    /// <summary>The latest AI naming proposal for this title, kept for display and tuning (compare with
+    /// what the user finally chose). Rides in the discs JSON.</summary>
+    public AiProposal? Proposal { get; set; }
+
     /// <summary>Path of the ripped file (the handle the user watches to identify the title), if any.</summary>
     public string? OutputPath { get; set; }
 
     /// <summary>Which audio/subtitle tracks the completed rip kept (human-readable), if known.</summary>
     public string? TrackSummary { get; set; }
+}
+
+/// <summary>An AI naming proposal for one title, as persisted on <see cref="ReleaseTitle.Proposal"/>.</summary>
+public sealed class AiProposal
+{
+    public string Type { get; set; } = "Extra";
+    public string Name { get; set; } = "";
+    public int? Season { get; set; }
+    public int? Episode { get; set; }
+
+    /// <summary>False when the model thinks the title doesn't deserve a library slot (menu, logo, ad, play-all).</summary>
+    public bool Keep { get; set; } = true;
+
+    /// <summary>False for titles TheDiscDB leaves unnamed (menus, logos, warnings, ads): the name stays a
+    /// suggestion and the title is left out of the contribution.</summary>
+    public bool Contribute { get; set; } = true;
+
+    /// <summary>Already applied to the title once, so applying again doesn't undo what the user changed since.</summary>
+    public bool Applied { get; set; }
+
+    public double Confidence { get; set; }
+    public string Reason { get; set; } = "";
+    public string Model { get; set; } = "";
+    public string PromptVersion { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; }
 }

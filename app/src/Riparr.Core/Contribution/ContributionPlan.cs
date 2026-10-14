@@ -105,10 +105,12 @@ public static partial class ContributionPlanBuilder
             Asin: Releases.LabelRelease.IsSyntheticAsin(release.Asin) ? null : release.Asin,
             RegionCode: release.RegionCode,
             Locale: release.Locale,
-            ReleaseTitle: Releases.LabelRelease.IsSyntheticTitle(release.ReleaseTitle) ? null : release.ReleaseTitle,
+            ReleaseTitle: Releases.LabelRelease.IsSyntheticTitle(release.ReleaseTitle)
+                ? DefaultReleaseTitle(release)
+                : release.ReleaseTitle ?? DefaultReleaseTitle(release),
             ReleaseSlug: !string.IsNullOrWhiteSpace(release.ReleaseSlug)
                 ? release.ReleaseSlug
-                : BuildReleaseSlug(ReleaseSlugYear(release), disc.Format),
+                : DefaultReleaseSlug(release, disc.Format),
             ReleaseDate: release.ReleaseDate,
             CoverUrl: release.CoverUrl,
             DiscName: !string.IsNullOrWhiteSpace(disc.DiscName) ? disc.DiscName : $"Disc {disc.DiscNumber}",
@@ -245,6 +247,17 @@ public static partial class ContributionPlanBuilder
         if (year is not int y) return Slugify(format);
         return FormatCode(format) is { Length: > 0 } code ? $"{y}-{code}" : y.ToString();
     }
+
+    /// <summary>The convention release slug a blank slug derives: <see cref="BuildReleaseSlug"/>, except a
+    /// multi-aspect DVD, which the catalogue slugs <c>{year}-multi-aspect-dvd</c>.</summary>
+    public static string DefaultReleaseSlug(Releases.Release release, string? format) =>
+        BuildReleaseSlug(ReleaseSlugYear(release),
+            Releases.MultiAspect.IsMultiAspectDvd(release) ? Releases.MultiAspect.ReleaseSlugFormat : format);
+
+    /// <summary>The release title to submit when the release has none of its own: "Multi-Aspect DVD"
+    /// for a multi-aspect DVD (the catalogue's name for one); otherwise null, and the movie title is used.</summary>
+    public static string? DefaultReleaseTitle(Releases.Release release) =>
+        Releases.MultiAspect.IsMultiAspectDvd(release) ? Releases.MultiAspect.ReleaseTitle : null;
 
     /// <summary>
     /// The year the convention release slug should carry: the year of this edition's <em>release date</em>

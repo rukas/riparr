@@ -15,6 +15,16 @@
         <span class="status__label">Files</span>
         @Chip(_location)
     </div>
+    @if (Activity is { } activity)
+    {
+        @* Background work on the release after its rip: contact sheets, dialogue samples, AI naming. *@
+        <div class="status" role="status">
+            <span class="status__label">Working</span>
+            <span class="status__chip status__chip--info">
+                <span class="spinner-border spinner-border-sm me-1" style="width: .7rem; height: .7rem; border-width: .12em;" aria-hidden="true"></span>@activity
+            </span>
+        </div>
+    }
 </div>
 
 @{
@@ -40,6 +50,9 @@
     /// <summary>A promote (staging → library copy) is in flight — Location reads "Copying…".</summary>
     [Parameter] public bool Promoting { get; set; }
 
+    /// <summary>Background work in progress (e.g. "Making contact sheets (3 of 30)"), shown as a third line.</summary>
+    [Parameter] public string? Activity { get; set; }
+
     private (string Text, string Tone, string? Icon) _contribution;
     private (string Text, string Tone, string? Icon) _location;
 
@@ -59,7 +72,10 @@
         if (r.Identified) return ("In TheDiscDB", "success", null);
         if (r.AllSubmitted) return ("Submitted", "primary", null);
         if (r.ContributionSkipped) return ("Not contributing", "muted", null);
-        if (r.AllTitlesNamed) return ("Ready to submit", "info", null);
+        if (r.AllTitlesNamed)
+            return Riparr.Core.Contribution.ContributionRequirements.Missing(r).Count == 0
+                ? ("Ready to submit", "info", null)
+                : ("Needs release details", "warning", null);
         var n = r.UnnamedTitleCount;
         return ($"{n} title{(n == 1 ? "" : "s")} to name", "warning", null);
     }

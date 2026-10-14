@@ -1,3 +1,4 @@
+using Riparr.Core.Evidence;
 using Riparr.Core.Models;
 
 namespace Riparr.Infrastructure.Drives;
@@ -25,7 +26,7 @@ public static class DiscStructureReader
             if (files.Count > 0)
             {
                 var type = IsUhd(Path.Combine(root, "BDMV")) ? DiscMediaType.UhdBluRay : DiscMediaType.BluRay;
-                return new DiscStructure(type, files);
+                return new DiscStructure(type, files, DiscHintsReader.Read(new FileSystemDiscSource(root), type));
             }
         }
 
@@ -33,7 +34,9 @@ public static class DiscStructureReader
         if (Directory.Exists(videoTs))
         {
             var files = EnumerateDiscFiles(videoTs, ".VOB");
-            if (files.Count > 0) return new DiscStructure(DiscMediaType.Dvd, files);
+            if (files.Count > 0)
+                return new DiscStructure(DiscMediaType.Dvd, files,
+                    DiscHintsReader.Read(new FileSystemDiscSource(root), DiscMediaType.Dvd));
         }
 
         return null;

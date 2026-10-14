@@ -17,6 +17,9 @@ public sealed class RiparrOptions
     public TrackSelectionOptions Tracks { get; set; } = new();
     public MonitorOptions Monitor { get; set; } = new();
     public MockOptions Mock { get; set; } = new();
+    public ToolsOptions Tools { get; set; } = new();
+    public AiOptions Ai { get; set; } = new();
+    public FeaturesOptions Features { get; set; } = new();
 
     /// <summary>
     /// Folder for app state (the SQLite job-history DB, the settings overrides file). Relative paths
@@ -24,6 +27,86 @@ public sealed class RiparrOptions
     /// container recreation (e.g. <c>Riparr__DataPath=/config</c>).
     /// </summary>
     public string DataPath { get; set; } = "data";
+}
+
+/// <summary>
+/// Switches for the naming helpers for discs TheDiscDB doesn't know, so each can be turned off on its
+/// own (Settings → Features). The local, offline ones default on; AI suggestions (which send data to a
+/// provider) are <see cref="AiOptions.Enabled"/>, off by default.
+/// </summary>
+public sealed class FeaturesOptions
+{
+    /// <summary>Playlist analysis: badge play-alls, duplicates, region variants, alternate cuts and decoys,
+    /// and untick the redundant ones by default on unidentified discs.</summary>
+    public bool PlaylistGraph { get; set; } = true;
+
+    /// <summary>Disc labels and menus: Blu-ray authoring labels, disc-library metadata ("disc 1 of 2") and
+    /// the DVD menu button → title map, read from the disc.</summary>
+    public bool DiscHints { get; set; } = true;
+
+    /// <summary>Contact sheets: 3×3 frame grids of identify rips (needs ffmpeg).</summary>
+    public bool ContactSheets { get; set; } = true;
+
+    /// <summary>Dialogue samples for TV-shaped discs (subtitles, or speech when a speech model is set) —
+    /// only gathered for AI suggestions, so they also need AI enabled.</summary>
+    public bool DialogueSamples { get; set; } = true;
+
+    /// <summary>Rip all of a disc's titles in one MakeMKV run (deleting the unselected ones after) when
+    /// that's estimated to be faster than one run per title, each of which rescans the disc.</summary>
+    public bool OnePassRipping { get; set; } = true;
+}
+
+/// <summary>
+/// AI-assisted naming of unidentified discs. One OpenAI-compatible client serves every backend:
+/// <see cref="Provider"/> picks defaults for <see cref="BaseUrl"/>/<see cref="Model"/>/<see cref="RequestsPerMinute"/>
+/// (see <c>AiProviders</c>); "Custom" covers any other OpenAI-compatible server. Nothing is sent
+/// anywhere until the user asks for suggestions, unless <see cref="AutoSuggest"/> is on.
+/// </summary>
+public sealed class AiOptions
+{
+    public bool Enabled { get; set; }
+
+    /// <summary>"Gemini" (default), "OpenAI" or "Custom".</summary>
+    public string Provider { get; set; } = "Gemini";
+
+    /// <summary>OpenAI-compatible base URL; blank uses the provider's.</summary>
+    public string? BaseUrl { get; set; }
+
+    /// <summary>API key; blank falls back to the provider's usual environment variable
+    /// (<c>GEMINI_API_KEY</c> / <c>OPENAI_API_KEY</c>).</summary>
+    public string? ApiKey { get; set; }
+
+    /// <summary>Model id; blank uses the provider's default.</summary>
+    public string? Model { get; set; }
+
+    /// <summary>"none", "minimal", "low", "medium", "high"; blank leaves the model's default.</summary>
+    public string? ReasoningEffort { get; set; } = "low";
+
+    /// <summary>Client-side request pacing; 0 uses the provider's default.</summary>
+    public int RequestsPerMinute { get; set; }
+
+    /// <summary>Suggest names automatically after an identify rip's contact sheets are made, filling blank
+    /// names whose suggestion reaches <see cref="AutoApplyConfidence"/>. Off: only the button sends anything.</summary>
+    public bool AutoSuggest { get; set; }
+
+    /// <summary>Minimum confidence (0-1) for an automatic suggestion to fill a blank name. 0.8 is where the
+    /// review screen marks a suggestion as confident.</summary>
+    public double AutoApplyConfidence { get; set; } = DefaultAutoApplyConfidence;
+
+    public const double DefaultAutoApplyConfidence = 0.8;
+
+    /// <summary>Whisper model for transcribing episode-length titles that have no subtitles ("base.en",
+    /// "small.en", "tiny.en", …). Runs locally; the model (~75-500 MB) downloads once into
+    /// <c>{DataPath}/models</c>. Blank = off.</summary>
+    public string? SpeechModel { get; set; }
+}
+
+/// <summary>External tools Riparr shells out to besides MakeMKV.</summary>
+public sealed class ToolsOptions
+{
+    /// <summary>Path to <c>ffmpeg</c> (contact sheets). Blank looks it up on PATH; <c>ffprobe</c> is
+    /// expected next to it. The Docker image installs both.</summary>
+    public string? FfmpegPath { get; set; }
 }
 
 public sealed class MakeMkvOptions
@@ -196,7 +279,7 @@ public sealed class TrackSelectionOptions
 }
 
 /// <summary>
-/// Developer-only mock mode. When <see cref="Enabled"/>, the drive + MakeMKV + DiscDB/Amazon
+/// Developer-only mock mode. When <see cref="Enabled"/>, the drive + MakeMKV + DiscDB
 /// services are replaced with fixture-driven mocks so the whole scan → rip → history → contribute
 /// UI can be walked through in seconds with no hardware, no network, and no real rips. Selected at
 /// startup (the services are singletons), so toggling requires a restart. Defaults to on in
@@ -204,7 +287,7 @@ public sealed class TrackSelectionOptions
 /// </summary>
 public sealed class MockOptions
 {
-    /// <summary>Replace real drive/MakeMKV/DiscDB/Amazon services with fixture-driven mocks.</summary>
+    /// <summary>Replace real drive/MakeMKV/DiscDB services with fixture-driven mocks.</summary>
     public bool Enabled { get; set; }
 
     /// <summary>

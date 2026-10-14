@@ -12,7 +12,10 @@
 @using Riparr.Infrastructure.Services
 @using Riparr.Web.Services
 @inject SessionState Session
+@inject Riparr.Infrastructure.Services.DriveMonitor Monitor
 @inject NavigationManager Nav
+@inject IJSRuntime JS
+@inject Microsoft.Extensions.Options.IOptionsMonitor<Riparr.Core.Configuration.RiparrOptions> Opts
 
 <PageTitle>Riparr</PageTitle>
 
@@ -118,6 +121,20 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
         </div>
     }
 
+    @* How it was matched when that's worth knowing (by title layout; a catalogue UPC that differs from the
+       one typed) and anything MakeMKV or the mapping flagged. *@
+    @if (result.Messages.Count > 0)
+    {
+        <div class="alert alert-secondary py-2 small mb-3" style="max-width: 48rem;">
+            <ul class="mb-0 ps-3">
+                @foreach (var message in result.Messages)
+                {
+                    <li>@message</li>
+                }
+            </ul>
+        </div>
+    }
+
     @if (result.DiscCount > 1 && result.ReleaseDiscs is { Count: > 0 } discs)
     {
         <div class="mb-3" style="max-width: 40rem;">
@@ -125,7 +142,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
             <ul class="list-group">
                 @foreach (var d in discs)
                 {
-                    var num = d.Index + 1;
+                    var num = Riparr.Core.Releases.CatalogDiscNumber.For(d.Index, discs.Select(x => x.Index));
                     var relDisc = rel?.Discs.FirstOrDefault(x => x.DiscNumber == num);
                     var isCurrent = Session.CurrentDisc?.DiscNumber == num;
                     <li class="list-group-item d-flex align-items-center py-1">
@@ -193,6 +210,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
                     <td>
                         @if (!string.IsNullOrEmpty(t.DiscDbName)) { <span>@t.DiscDbName</span> }
                         else { <span class="text-muted">—</span> }
+                        <TitleRoleBadge Role="Role(t)" />
                     </td>
                     <td>
                         <div class="input-group input-group-sm">
@@ -200,7 +218,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
                                    placeholder="@(t.ResolvedName ?? $"Title_{t.LocalIndex:00}")" />
                             <span class="input-group-text">.mkv</span>
                         </div>
-                        @if (t.ResolvedName is null) { <div class="form-text">unmapped (@t.SourceFile)</div> }
+                        @if (t.ResolvedName is null) { <div class="form-text">unmapped (@SourceLabel(t))</div> }
                         @if (PriorTitle(t.LocalIndex) is { RipStatus: RipJobStatus.Completed })
                         {
                             <div class="form-text text-success">✓ already ripped — ripping again writes a duplicate <code>(2)</code> file, it won't overwrite</div>
@@ -249,9 +267,17 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
     <div class="mb-3">
         <h3 class="mb-1">@result.DiscName</h3>
         <div><span class="badge bg-warning text-dark">Not in TheDiscDB</span></div>
+        @if (result.Suggestion is { } suggestion)
+        {
+            <div class="alert alert-info py-2 small mt-2 mb-1" style="max-width: 48rem;">
+                Looks like <strong>@suggestion.Label</strong>: @suggestion.Describe(). Its disc fingerprint differs
+                from TheDiscDB's (probably another pressing), so it wasn't matched automatically.
+                <button type="button" class="btn btn-sm btn-primary ms-2" @onclick="UseSuggestionAsync">Use this</button>
+            </div>
+        }
         <div class="text-muted small mt-1">
-            Pick the titles to rip — the largest title is pre-selected as the likely main feature. If it's
-            a box set, mark it below so all discs land in one staging folder.
+            Pick the titles to rip — every title with its own content is pre-selected; play-alls and
+            duplicates aren't. If it's a box set, mark it below so all discs land in one staging folder.
         </div>
     </div>
 
@@ -268,7 +294,40 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
             <input class="form-check-input" type="checkbox" id="partOfSet" checked="@Session.PartOfSet"
                    @onchange="e => Session.SetPartOfSetAsync((bool)(e.Value ?? false))" />
             <label class="form-check-label" for="partOfSet">This disc is part of a multi-disc set</label>
+            @if (DiscSetPosition(result) is { } setPosition)
+            {
+                <div class="form-text">The disc's own metadata says it's @setPosition.</div>
+            }
         </div>
+        @* After the fact: the set's earlier disc was ripped without the tick, or this disc belongs to a
+           release TheDiscDB matched but this disc's fingerprint didn't. *@
+        @if (_joinCandidates is null)
+        {
+            <button type="button" class="btn btn-link btn-sm p-0 mt-1" @onclick="LoadJoinCandidatesAsync">Add to an existing release…</button>
+        }
+        else if (_joinCandidates.Count == 0)
+        {
+            <div class="form-text">No releases to add it to: only ones not yet promoted, or matched ones with discs still to rip.</div>
+        }
+        else
+        {
+            <div class="d-flex gap-2 align-items-center mt-2 flex-wrap">
+                <select class="form-select form-select-sm" style="max-width: 24rem;" @bind="_joinTarget">
+                    <option value="">Add to an existing release…</option>
+                    @foreach (var r in _joinCandidates)
+                    {
+                        <option value="@r.Id">@JoinLabel(r)</option>
+                    }
+                </select>
+                <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(!Guid.TryParse(_joinTarget, out _))"
+                        @onclick="JoinReleaseAsync">Add</button>
+                <button type="button" class="btn btn-sm btn-link" @onclick="() => { _joinCandidates = null; _joinError = null; }">Cancel</button>
+            </div>
+        }
+        @if (_joinError is { } joinError)
+        {
+            <div class="form-text text-danger">@joinError</div>
+        }
         @if (Session.PartOfSet)
         {
             <div class="mt-2">
@@ -288,13 +347,19 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
     <div class="mb-2 d-flex gap-2 align-items-center flex-wrap">
         <span class="text-muted small me-1">Titles:</span>
         <div class="btn-group btn-group-sm" role="group" aria-label="Title selection">
-            <button class="btn btn-outline-primary" @onclick="KeepLargest">Keep largest only</button>
-            <button class="btn btn-outline-primary" @onclick="KeepAll">Keep all</button>
+            @if (RedundantCount > 0)
+            {
+                <button class="btn btn-outline-primary @Pressed(IsDistinct)" @onclick="KeepDistinct" aria-pressed="@Matches(IsDistinct)"
+                        title="Untick play-alls, duplicates and region variants — their content is already in another title">Keep distinct only</button>
+            }
+            <button class="btn btn-outline-primary @Pressed(IsLargest)" @onclick="KeepLargest" aria-pressed="@Matches(IsLargest)">Keep largest only</button>
+            <button class="btn btn-outline-primary @Pressed(_ => true)" @onclick="KeepAll" aria-pressed="@Matches(_ => true)">Keep all</button>
             @if (AnyAlreadyRipped)
             {
-                <button class="btn btn-outline-primary" @onclick="KeepUnripped" title="Select only titles that haven't been ripped yet">Keep un-ripped only</button>
+                <button class="btn btn-outline-primary @Pressed(IsUnripped)" @onclick="KeepUnripped" aria-pressed="@Matches(IsUnripped)"
+                        title="Select only titles that haven't been ripped yet">Keep un-ripped only</button>
             }
-            <button class="btn btn-outline-secondary" @onclick="KeepNone">Keep none</button>
+            <button class="btn btn-outline-secondary @Pressed(_ => false)" @onclick="KeepNone" aria-pressed="@Matches(_ => false)">Keep none</button>
         </div>
         @if (AnyTracks)
         {
@@ -307,6 +372,18 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
                         title="Re-apply the Settings language defaults to every title">Reset to defaults</button>
             </div>
         }
+        @* The playlist analysis' verdict, up where titles are chosen: play-alls and duplicates start unticked
+           and folded away, and this says so (and how many) instead of a link under a long table. *@
+        @if (HiddenRedundantCount > 0 || _showRedundant)
+        {
+            var shown = _showRedundant ? RedundantCount : HiddenRedundantCount;
+            <div class="vr mx-1"></div>
+            <button type="button" class="btn btn-sm btn-outline-secondary @(_showRedundant ? "active" : "")"
+                    aria-pressed="@(_showRedundant ? "true" : "false")" @onclick="() => _showRedundant = !_showRedundant"
+                    title="Play-alls, duplicates and region variants: their content is already in other titles, so they start unticked.">
+                @(_showRedundant ? "Hide" : "Show") @shown play-all@(shown == 1 ? "" : "s") &amp; duplicate@(shown == 1 ? "" : "s")
+            </button>
+        }
         <span class="ms-auto align-self-center text-muted">@KeptCount of @result.Titles.Count selected</span>
     </div>
 
@@ -316,16 +393,16 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
                 <th style="width: 3rem;">Keep</th>
                 <th style="width: 3rem;">#</th>
                 <th>Name</th>
-                <th>Type (guess)</th>
+                <th>Note</th>
                 <th>Duration</th>
                 <th>Size</th>
             </tr>
         </thead>
         <tbody>
-            @foreach (var t in result.Titles)
+            @foreach (var t in result.Titles.Where(t => ShowRow(t)))
             {
                 var kept = Session.Keep.GetValueOrDefault(t.LocalIndex);
-                <tr class="@(kept ? "" : "text-muted")">
+                <tr class="@(kept ? "" : "row-skipped")">
                     <td><input type="checkbox" class="form-check-input" checked="@kept" @onchange="e => Toggle(t.LocalIndex, e)" /></td>
                     <td>@t.LocalIndex</td>
                     <td>
@@ -336,7 +413,11 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
                         {
                             <span class="badge bg-success ms-1" title="Already ripped to staging — ripping again writes a duplicate, it won't overwrite">ripped</span>
                         }
-                        <div class="form-text">@t.SourceFile</div>
+                        <div class="form-text">@SourceLabel(t)</div>
+                        @if (MenuHint(result, t) is { } menuHint)
+                        {
+                            <div class="form-text" title="Disc menu buttons that play this title">@menuHint</div>
+                        }
                         @if (t.Tracks is { Count: > 0 })
                         {
                             <button type="button" class="btn btn-link btn-sm p-0 form-text d-block text-decoration-none"
@@ -345,7 +426,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
                             </button>
                         }
                     </td>
-                    <td>@(t.ItemType ?? "")</td>
+                    <td>@(t.ItemType ?? "")<TitleRoleBadge Role="Role(t)" /></td>
                     <td>@t.Duration</td>
                     <td>@t.DisplaySize</td>
                 </tr>
@@ -359,6 +440,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
             }
         </tbody>
     </table>
+
 
     <p class="text-muted small mb-2">
         Kept titles rip with title-number filenames into a staging folder so you can watch them and name
@@ -439,9 +521,28 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
     private ReleaseTitle? PriorTitle(int localIndex) =>
         Session.CurrentDisc?.Titles.FirstOrDefault(t => t.Index == localIndex);
 
-    protected override void OnInitialized() => Session.Changed += OnSessionChanged;
+    private IDisposable? _optionsListener;
+
+    protected override void OnInitialized()
+    {
+        Session.Changed += OnSessionChanged;
+        // Settings → Features switches show/hide Review helpers live; redraw when they change.
+        _optionsListener = Opts.OnChange((_, _) => InvokeAsync(StateHasChanged));
+    }
 
     private void OnSessionChanged() => InvokeAsync(StateHasChanged);
+
+    // Review and the TheDiscDB hand-off take the page over in place, so the browser would keep the list's
+    // scroll position (down at the Submit button) and open them part-way down. Start each phase at the top.
+    private SessionState.Phase? _renderedPhase;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_renderedPhase == Session.Current) return;
+        var changed = _renderedPhase is not null;
+        _renderedPhase = Session.Current;
+        if (changed) await JS.InvokeVoidAsync("window.scrollTo", 0, 0);
+    }
 
     private void Toggle(int index, ChangeEventArgs e) => Session.Keep[index] = (bool)(e.Value ?? false);
 
@@ -470,6 +571,39 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
         return $"audio {Fmt(audio)} · subs {Fmt(subs)}";
     }
 
+    // "Add to an existing release…": loaded on demand, since it reads every release.
+    private IReadOnlyList<Riparr.Core.Releases.Release>? _joinCandidates;
+    private string? _joinTarget;
+    private string? _joinError;
+
+    private async Task LoadJoinCandidatesAsync()
+    {
+        _joinError = null;
+        _joinTarget = null;
+        _joinCandidates = await Session.JoinCandidatesAsync();
+    }
+
+    private async Task JoinReleaseAsync()
+    {
+        if (!Guid.TryParse(_joinTarget, out var id)) return;
+        _joinError = await Session.JoinReleaseAsync(id);
+        if (_joinError is null) _joinCandidates = null;
+    }
+
+    private static string JoinLabel(Riparr.Core.Releases.Release r)
+    {
+        var name = r.DisplayName;
+        return r.Identified && r.CatalogDiscCount is int c
+            ? $"{name}: {r.Discs.Count} of {c} discs ripped (TheDiscDB)"
+            : $"{name}: {r.Discs.Count} disc{(r.Discs.Count == 1 ? "" : "s")}";
+    }
+
+    // Accept the title-layout suggestion: re-identify the scanned disc and reopen Review on the match.
+    private async Task UseSuggestionAsync()
+    {
+        if (Monitor.UseSuggestion(Session.DriveIndex) is { } matched) await Session.ReplaceScanAsync(matched);
+    }
+
     private void KeepMapped() { if (Session.Result is not null) foreach (var t in Session.Result.Titles) Session.Keep[t.LocalIndex] = t.IsMapped; }
     private void KeepAll() { if (Session.Result is not null) foreach (var t in Session.Result.Titles) Session.Keep[t.LocalIndex] = true; }
     private void KeepNone() { if (Session.Result is not null) foreach (var t in Session.Result.Titles) Session.Keep[t.LocalIndex] = false; }
@@ -480,13 +614,84 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
     {
         if (Session.Result is null) return;
         foreach (var t in Session.Result.Titles)
-            Session.Keep[t.LocalIndex] = PriorTitle(t.LocalIndex) is not { RipStatus: RipJobStatus.Completed };
+            Session.Keep[t.LocalIndex] = IsUnripped(t);
     }
 
     // Any title on the scanned disc already has a completed rip → the "Keep un-ripped only" affordance is
     // meaningful (otherwise it's identical to "Keep all").
     private bool AnyAlreadyRipped =>
         Session.Result?.Titles.Any(t => PriorTitle(t.LocalIndex) is { RipStatus: RipJobStatus.Completed }) ?? false;
+
+    // Feature switches apply to a scan already on screen, not just the next one.
+    private Riparr.Core.Configuration.FeaturesOptions Features => Opts.CurrentValue.Features;
+
+    private Riparr.Core.Evidence.TitleRole? Role(ScanTitle t) => Features.PlaylistGraph ? t.Role : null;
+
+    private int RedundantCount => Session.Result?.Titles.Count(t => Role(t) is { Redundant: true }) ?? 0;
+
+    // Play-alls/duplicates are unticked by default and folded away behind one toggle. One that's been on
+    // screen ticked stays visible after it's unticked (by its box or "Keep distinct only"), so the untick is
+    // seen instead of the row vanishing.
+    private bool _showRedundant;
+    private readonly HashSet<int> _revealed = [];
+    private ScanResult? _revealedFor;
+
+    private bool ShowRow(ScanTitle t)
+    {
+        if (!ReferenceEquals(_revealedFor, Session.Result))
+        {
+            _revealed.Clear();
+            _revealedFor = Session.Result;
+        }
+        if (_showRedundant || Role(t) is not { Redundant: true }) return true;
+        if (Session.Keep.GetValueOrDefault(t.LocalIndex)) _revealed.Add(t.LocalIndex);
+        return _revealed.Contains(t.LocalIndex);
+    }
+
+    // Which selection preset (if any) the current ticks match, so its button shows as pressed.
+    private bool Matches(Func<ScanTitle, bool> preset) =>
+        Session.Result is { Titles.Count: > 0 } r && r.Titles.All(t => Session.Keep.GetValueOrDefault(t.LocalIndex) == preset(t));
+
+    private string? Pressed(Func<ScanTitle, bool> preset) => Matches(preset) ? "active" : null;
+
+    private bool IsDistinct(ScanTitle t) => Role(t) is not { Redundant: true };
+
+    private bool IsLargest(ScanTitle t) =>
+        Session.Result?.Titles.OrderByDescending(x => x.Size).FirstOrDefault()?.LocalIndex == t.LocalIndex;
+
+    private bool IsUnripped(ScanTitle t) => PriorTitle(t.LocalIndex) is not { RipStatus: RipJobStatus.Completed };
+
+    private int HiddenRedundantCount => Session.Result?.Titles.Count(t => !ShowRow(t)) ?? 0;
+
+    private void KeepDistinct()
+    {
+        if (Session.Result is null) return;
+        foreach (var t in Session.Result.Titles) Session.Keep[t.LocalIndex] = IsDistinct(t);
+    }
+
+    // The playlist (or DVD title number) plus MakeMKV's authoring label when the disc has one,
+    // e.g. "00443.mpls · SF_Trailer_01".
+    private string SourceLabel(ScanTitle t)
+    {
+        var source = string.IsNullOrEmpty(t.SourceFile) ? null : t.SourceFile;
+        var label = Features.DiscHints ? t.Comment : null;
+        return string.Join(" · ", new[] { source, label }.Where(x => !string.IsNullOrEmpty(x)));
+    }
+
+    // "disc 1 of 2" from a Blu-ray's disc-library metadata, when it says the disc is one of a set.
+    private string? DiscSetPosition(ScanResult result) =>
+        !Features.DiscHints ? null : result.Hints?.BluRay?.Metadata.FirstOrDefault(m => m.SetCount > 1) is { SetNumber: int n, SetCount: int of }
+            ? $"disc {n} of {of}"
+            : null;
+
+    // DVD: which menu buttons play this title, e.g. "Menu: root · button 1; menu 3 · button 2".
+    private string? MenuHint(ScanResult result, ScanTitle t)
+    {
+        if (!Features.DiscHints || result.Hints?.Dvd is not { } dvd) return null;
+        var local = result.DiscInfo.Titles.FirstOrDefault(lt => lt.Index == t.LocalIndex);
+        if (!int.TryParse(local?.OriginalTitleId, out var number)) return null;
+        return dvd.MenuSummary(number) is { } summary ? "Menu: " + summary : null;
+    }
 
     private void KeepLargest()
     {
@@ -496,5 +701,9 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
         if (largest is not null) Session.Keep[largest.LocalIndex] = true;
     }
 
-    public void Dispose() => Session.Changed -= OnSessionChanged;
+    public void Dispose()
+    {
+        Session.Changed -= OnSessionChanged;
+        _optionsListener?.Dispose();
+    }
 }
