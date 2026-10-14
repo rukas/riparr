@@ -143,6 +143,27 @@ public class EpisodeSplitPlannerTests
     }
 
     [Fact]
+    public void Real_three_episode_Blu_ray_title_with_no_episode_length_splits_after_each_closing_chapter()
+    {
+        // The Office S1E01-E03 (Blu-ray remuxes) joined: each episode has a 55 s cold-open chapter and a 32 s
+        // closing chapter. The mark where the credits start (4, 9, 14) is quieter for longer than the real
+        // boundary, so the chapter layout has to decide; the count (3, not 2) isn't given.
+        double[] starts = [0, 54.721, 590.965, 1372.746, 1405.153, 1459.874, 1883.339, 2131.587, 2704.534, 2736.232, 2790.953, 3050.963, 3568.939, 4050.92];
+        var signals = new Dictionary<int, BoundarySignal>
+        {
+            [2] = new(2, 0.96, 0), [3] = new(3, 1.00, 1.90), [4] = new(4, 4.96, 7.98), [5] = new(5, 3.63, 2.12),
+            [6] = new(6, 0.33, 0), [7] = new(7, 1.13, 1.55), [8] = new(8, 1.09, 1.29), [9] = new(9, 3.17, 8.34),
+            [10] = new(10, 3.63, 2.11), [11] = new(11, 0.13, 0), [12] = new(12, 1.17, 1.06), [13] = new(13, 0, 1.15),
+            [14] = new(14, 3.05, 8.00),
+        };
+
+        var plan = EpisodeSplitPlanner.Plan(new SplitInput(4082.9, starts, Signals: signals));
+
+        Assert.Equal([1, 5, 10], plan!.StartChapters);
+        Assert.True(plan.Confidence >= 0.7, $"confidence {plan.Confidence}");
+    }
+
+    [Fact]
     public void A_mark_the_AI_sees_only_one_side_of_does_not_win()
     {
         // Gemini on the real title: chapter 8 is the title sequence after episode 3's cold open (a beginning,
