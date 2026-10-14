@@ -426,6 +426,15 @@ public sealed class TitlePart
     /// <summary>The part's own file, next to the title's ripped file.</summary>
     public string? OutputPath { get; set; }
 
+    /// <summary>A contact sheet was made for this episode's file (see <see cref="ReleaseTitle.HasContactSheet"/>).</summary>
+    public bool HasContactSheet { get; set; }
+
+    /// <summary>Its dialogue was sampled (see <see cref="ReleaseTitle.SubtitlesSampled"/>).</summary>
+    public bool SubtitlesSampled { get; set; }
+
+    /// <summary>The latest AI naming proposal for this episode.</summary>
+    public AiProposal? Proposal { get; set; }
+
     [JsonIgnore]
     public string Duration => Splitting.EpisodeSplitPlanner.Clock(EndSeconds - StartSeconds);
 }

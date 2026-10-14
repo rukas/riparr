@@ -48,3 +48,5 @@ Rules:
   title order, but trust dialogue over order. Without dialogue, say the match is by order/length and
   lower the confidence.
 - Answer for every title key you were given, exactly once.
+- A key ending in p1, p2… ("d1t00p2", with "part_of") is one episode Riparr cut out of a disc title that
+  joins several episodes back to back: name each one as its own episode, in order.

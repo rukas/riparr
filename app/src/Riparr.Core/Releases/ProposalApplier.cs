@@ -14,7 +14,7 @@ public static class ProposalApplier
             var title = release.Discs.FirstOrDefault(d => d.DiscNumber == p.DiscNumber)
                 ?.Titles.FirstOrDefault(t => t.Index == p.TitleIndex);
             if (title is null) continue;
-            title.Proposal = new AiProposal
+            var proposal = new AiProposal
             {
                 Type = p.Type,
                 Name = p.Name,
@@ -28,6 +28,14 @@ public static class ProposalApplier
                 PromptVersion = result.PromptVersion,
                 CreatedAt = now,
             };
+            if (p.Part is int number)
+            {
+                if (title.Parts.FirstOrDefault(x => x.Number == number) is { } part) part.Proposal = proposal;
+            }
+            else
+            {
+                title.Proposal = proposal;
+            }
         }
     }
 
@@ -45,6 +53,12 @@ public static class ProposalApplier
         var (filled, leftOut) = (0, 0);
         foreach (var title in release.Discs.SelectMany(d => d.Titles))
         {
+            // A split title is named through its episodes.
+            if (title.IsSplit)
+            {
+                filled += ApplyParts(title, minConfidence);
+                continue;
+            }
             if (title.Proposal is not { Applied: false } p || p.Confidence < minConfidence || !string.IsNullOrWhiteSpace(title.DiscDbName))
                 continue;
             if (!p.Contribute)
@@ -70,5 +84,31 @@ public static class ProposalApplier
             filled++;
         }
         return (filled, leftOut);
+    }
+
+    // The same rules for the episodes of a split title. An episode can't leave the contribution on its own
+    // (TheDiscDB keeps the whole title), so "don't contribute" or "don't keep" only keeps it out of the library.
+    private static int ApplyParts(ReleaseTitle title, double minConfidence)
+    {
+        if (!title.Included) return 0;
+        var filled = 0;
+        foreach (var part in title.Parts)
+        {
+            if (part.Proposal is not { Applied: false } p || p.Confidence < minConfidence || !string.IsNullOrWhiteSpace(part.Name))
+                continue;
+            p.Applied = true;
+            if (!p.Contribute || !p.Keep) part.PromoteToLibrary = false;
+            if (!p.Contribute || string.IsNullOrWhiteSpace(p.Name)) continue;
+            part.Name = p.Name;
+            part.Type = p.Type is "Episode" or "Extra" or "Featurette" or "Other" ? p.Type : "Other";
+            if (p.Type == "Episode")
+            {
+                part.Season ??= p.Season;
+                part.Episode ??= p.Episode;
+            }
+            filled++;
+        }
+        Splitting.TitleSplit.SyncTitle(title);
+        return filled;
     }
 }

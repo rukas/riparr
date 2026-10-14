@@ -159,6 +159,8 @@ public sealed partial class OpenAiCompatibleIdentifier(
             $"Release: {release.ReleaseTitle}{(release.Year is int y ? $" ({y})" : "")}{(release.MediaType is { } m ? $", {m}" : "")}",
             $"Title {t.Key}: length {t.Duration}, {t.Chapters} chapter(s), {t.DisplaySize}",
         };
+        if (t.Part is int part)
+            lines.Add($"This is episode {part} cut out of disc title {t.TitleIndex}, which joins several episodes back to back.");
         if (t.AuthoringLabel is { } label) lines.Add($"Authoring label on the disc: {label}");
         if (t.Role is { Kind: not TitleRoleKind.Distinct } role) lines.Add($"Playlist role: {role.Kind} ({role.Reason})");
         if (t.MenuHint is { } menu) lines.Add($"Disc menu: {menu}");
@@ -202,6 +204,7 @@ public sealed partial class OpenAiCompatibleIdentifier(
             titles = evidence.Titles.Select(t => new
             {
                 key = t.Key,
+                part_of = t.Part is null ? null : TitleEvidence.KeyOf(t.DiscNumber, t.TitleIndex, null),
                 length = t.Duration,
                 chapters = t.Chapters,
                 size = t.DisplaySize,
@@ -257,7 +260,8 @@ public sealed partial class OpenAiCompatibleIdentifier(
                     Math.Clamp(p.GetProperty("confidence").GetDouble(), 0, 1),
                     (p.GetProperty("reason").GetString() ?? "").Trim(),
                     // A model that ignores the field contributes everything, as before.
-                    !p.TryGetProperty("contribute", out var c) || c.ValueKind != JsonValueKind.False));
+                    !p.TryGetProperty("contribute", out var c) || c.ValueKind != JsonValueKind.False,
+                    title.Part));
             }
             return list;
         }
@@ -270,7 +274,7 @@ public sealed partial class OpenAiCompatibleIdentifier(
     /// <summary>Redundant titles are never kept; a duplicate the model skipped inherits its original's name.</summary>
     internal static IReadOnlyList<TitleProposal> Finalize(IReadOnlyList<TitleProposal> proposals, ReleaseEvidence evidence)
     {
-        var byKey = proposals.ToDictionary(p => $"d{p.DiscNumber}t{p.TitleIndex:00}");
+        var byKey = proposals.ToDictionary(p => p.Key);
         var result = new List<TitleProposal>();
         foreach (var t in evidence.Titles)
         {

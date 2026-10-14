@@ -772,6 +772,13 @@
                                     <td class="text-muted small">
                                         <span class="d-block text-truncate" style="max-width:10.5rem;" title="@part.OutputPath">↳ @System.IO.Path.GetFileName(part.OutputPath)</span>
                                         <span class="d-block">chapters @part.FirstChapter–@part.LastChapter</span>
+                                        @if (part.HasContactSheet && release.PromotedAt is null && Opts.CurrentValue.Features.ContactSheets)
+                                        {
+                                            var partSheetUrl = $"api/media/{release.Id}/{disc.DiscNumber}/{title.Index}/part/{part.Number}/sheet.jpg";
+                                            <a class="d-block mt-1" href="@partSheetUrl" target="_blank" title="Open the contact sheet full size">
+                                                <img class="contact-sheet-thumb" src="@partSheetUrl" alt="Frames from episode @part.Number of title @title.Index" loading="lazy" />
+                                            </a>
+                                        }
                                     </td>
                                     <td class="text-center text-nowrap">
                                         @if (part.OutputPath is { } partPath)
@@ -784,6 +791,19 @@
                                     <td>
                                         <input class="form-control form-control-sm" @bind="part.Name" @bind:after="() => TitleSplit.SyncTitle(title)"
                                                placeholder="Episode name…" disabled="@(!title.Included)" />
+                                        @if (part.Proposal is { } partProposal)
+                                        {
+                                            var partApplied = string.Equals(partProposal.Name, part.Name, StringComparison.Ordinal);
+                                            <button type="button" class="ai-hint" disabled="@(partApplied || !title.Included)"
+                                                    title="@(partApplied ? ProposalTooltip(partProposal) : $"Use \"{partProposal.Name}\": {ProposalTooltip(partProposal)}")"
+                                                    @onclick="() => UsePartProposal(title, part, partProposal)">
+                                                <span class="badge @ConfidenceCss(partProposal.Confidence)">AI @partProposal.Confidence.ToString("P0")</span>
+                                                @if (!partApplied)
+                                                {
+                                                    <span class="ai-hint-name">@partProposal.Name</span>
+                                                }
+                                            </button>
+                                        }
                                     </td>
                                     <td>
                                         <select class="form-select form-select-sm" style="min-width:8.5rem;" @bind="part.Type" @bind:after="() => TitleSplit.SyncTitle(title)"
@@ -1058,6 +1078,8 @@
                 foreach (var editedPart in editedTitle.Parts)
                 {
                     if (freshTitle.Parts.FirstOrDefault(p => p.Number == editedPart.Number) is not { } freshPart) continue;
+                    if (editedPart.Proposal is { } epp && freshPart.Proposal is { } fpp && fpp.CreatedAt == epp.CreatedAt)
+                        fpp.Applied = epp.Applied;
                     freshPart.Name = string.IsNullOrWhiteSpace(editedPart.Name) ? null : editedPart.Name.Trim();
                     freshPart.Type = editedPart.Type;
                     freshPart.Season = editedPart.Season;
@@ -1490,8 +1512,13 @@
     private static (int NoSheet, int Gone, int Ripping) EvidenceGap(Release release, int? discNumber = null)
     {
         var titles = release.Discs.Where(d => discNumber is null || d.DiscNumber == discNumber).SelectMany(d => d.Titles).ToList();
-        var unsheeted = titles.Where(t => t.RipStatus == RipJobStatus.Completed && !t.HasContactSheet).ToList();
-        var gone = unsheeted.Count(t => t.OutputPath is not { Length: > 0 } p || !File.Exists(p));
+        // A split title is looked at episode by episode, so its episodes' sheets count, not the whole file's.
+        var unsheeted = titles.Where(t => t.RipStatus == RipJobStatus.Completed)
+            .SelectMany(t => t.IsSplit
+                ? t.Parts.Where(p => !p.HasContactSheet).Select(p => p.OutputPath)
+                : t.HasContactSheet ? [] : [t.OutputPath])
+            .ToList();
+        var gone = unsheeted.Count(path => path is not { Length: > 0 } p || !File.Exists(p));
         // Only included titles: ones left unticked at the scan stay "Queued" but never rip.
         return (unsheeted.Count - gone, gone, titles.Count(t => t.Included && t.RipStatus is RipJobStatus.Running or RipJobStatus.Queued));
     }
@@ -1528,7 +1555,12 @@
         {
             foreach (var disc in release.Discs)
             foreach (var title in disc.Titles)
-                title.Proposal = fresh.FindDisc(disc.ContentHash)?.Titles.FirstOrDefault(t => t.Index == title.Index)?.Proposal ?? title.Proposal;
+            {
+                var freshTitle = fresh.FindDisc(disc.ContentHash)?.Titles.FirstOrDefault(t => t.Index == title.Index);
+                title.Proposal = freshTitle?.Proposal ?? title.Proposal;
+                foreach (var part in title.Parts)
+                    part.Proposal = freshTitle?.Parts.FirstOrDefault(p => p.Number == part.Number)?.Proposal ?? part.Proposal;
+            }
         }
         var (filled, leftOut) = ProposalApplier.ApplyCounts(release);
         _aiMessage = $"Suggested {result.Proposals.Count} title(s), filled {filled} blank name(s){LeftOutNote(leftOut)}: " +
@@ -1537,7 +1569,9 @@
 
     // Blank, included titles whose suggestion hasn't been applied yet.
     private static int UnusedProposals(Release release) => release.Discs.SelectMany(d => d.Titles)
-        .Count(t => t.Included && t.Proposal is { Applied: false, Name.Length: > 0 } && string.IsNullOrWhiteSpace(t.DiscDbName));
+        .Sum(t => !t.Included ? 0
+            : t.IsSplit ? t.Parts.Count(p => p.Proposal is { Applied: false, Name.Length: > 0 } && string.IsNullOrWhiteSpace(p.Name))
+            : t.Proposal is { Applied: false, Name.Length: > 0 } && string.IsNullOrWhiteSpace(t.DiscDbName) ? 1 : 0);
 
     private void UseAllProposals(Release release)
     {
@@ -1565,6 +1599,20 @@
             title.Episode = proposal.Episode ?? title.Episode;
         }
         if (!proposal.Keep) title.PromoteToLibrary = false;
+    }
+
+    private static void UsePartProposal(ReleaseTitle title, TitlePart part, AiProposal proposal)
+    {
+        proposal.Applied = true;
+        part.Name = proposal.Name;
+        part.Type = proposal.Type is "Episode" or "Extra" or "Featurette" or "Other" ? proposal.Type : "Other";
+        if (proposal.Type == "Episode")
+        {
+            part.Season = proposal.Season ?? part.Season;
+            part.Episode = proposal.Episode ?? part.Episode;
+        }
+        if (!proposal.Keep || !proposal.Contribute) part.PromoteToLibrary = false;
+        TitleSplit.SyncTitle(title);
     }
 
     private static string ProposalTooltip(AiProposal p) =>
@@ -1599,8 +1647,10 @@
                 foreach (var disc in Release.Discs)
                 foreach (var title in disc.Titles)
                 {
-                    title.HasContactSheet = fresh.FindDisc(disc.ContentHash)?.Titles
-                        .FirstOrDefault(t => t.Index == title.Index)?.HasContactSheet ?? title.HasContactSheet;
+                    var freshTitle = fresh.FindDisc(disc.ContentHash)?.Titles.FirstOrDefault(t => t.Index == title.Index);
+                    title.HasContactSheet = freshTitle?.HasContactSheet ?? title.HasContactSheet;
+                    foreach (var part in title.Parts)
+                        part.HasContactSheet = freshTitle?.Parts.FirstOrDefault(p => p.Number == part.Number)?.HasContactSheet ?? part.HasContactSheet;
                 }
             }
             StateHasChanged();
