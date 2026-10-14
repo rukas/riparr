@@ -33,11 +33,31 @@ public sealed class DiscDbGraphQlClient(HttpClient http, IOptionsMonitor<RiparrO
             releaseWhere: new { discs = new { some = new { contentHash = new { eq = contentHash } } } },
             ct);
 
-    public Task<ReleaseResult?> GetByUpcAsync(string upc, CancellationToken ct = default) =>
-        QueryAsync(
-            mediaWhere: new { releases = new { some = new { upc = new { eq = upc } } } },
-            releaseWhere: new { upc = new { eq = upc } },
+    // A box's 12-digit UPC-A and a catalogue's 13-digit EAN (or the reverse) are the same code.
+    public Task<ReleaseResult?> GetByUpcAsync(string upc, CancellationToken ct = default)
+    {
+        var codes = Riparr.Core.Releases.UpcCode.Variants(upc);
+        return QueryAsync(
+            mediaWhere: new { releases = new { some = new { upc = new { @in = codes } } } },
+            releaseWhere: new { upc = new { @in = codes } },
             ct);
+    }
+
+    public async Task<IReadOnlyList<ReleaseResult>> SearchByTitleAsync(string title, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(title)) return [];
+        var items = await FetchAsync(mediaWhere: new { title = new { contains = title.Trim() } }, releaseWhere: new { }, ct);
+        return items?
+            .SelectMany(item => item.Releases.Select(release => new ReleaseResult
+            {
+                Source = ReleaseSource.DiscDb,
+                MediaItem = item,
+                MediaItems = [item],
+                Release = release,
+                ImageUrl = DiscDbImageUrlResolver.Resolve(!string.IsNullOrEmpty(release.ImageUrl) ? release.ImageUrl : item.ImageUrl),
+            }))
+            .ToList() ?? [];
+    }
 
     public Task<ReleaseResult?> GetByAsinAsync(string asin, CancellationToken ct = default) =>
         QueryAsync(
@@ -45,7 +65,8 @@ public sealed class DiscDbGraphQlClient(HttpClient http, IOptionsMonitor<RiparrO
             releaseWhere: new { asin = new { eq = asin } },
             ct);
 
-    private async Task<ReleaseResult?> QueryAsync(object mediaWhere, object releaseWhere, CancellationToken ct)
+    // The media items (with their filtered releases) a query returns; null on a transport/parse failure.
+    private async Task<List<DiscDbMediaItem>?> FetchAsync(object mediaWhere, object releaseWhere, CancellationToken ct)
     {
         var request = new { query = ReleaseQuery, variables = new { mediaWhere, releaseWhere } };
 
@@ -61,10 +82,14 @@ public sealed class DiscDbGraphQlClient(HttpClient http, IOptionsMonitor<RiparrO
         {
             return null;
         }
+        return response?.Data?.MediaItems?.Nodes?.Where(n => n is not null).Cast<DiscDbMediaItem>().ToList() ?? [];
+    }
 
+    private async Task<ReleaseResult?> QueryAsync(object mediaWhere, object releaseWhere, CancellationToken ct)
+    {
         // A box-set release links several media items (one per movie), so keep every node — the
         // release filter guarantees they all share the matched release.
-        var mediaItems = response?.Data?.MediaItems?.Nodes?.Where(n => n is not null).Cast<DiscDbMediaItem>().ToList() ?? [];
+        var mediaItems = await FetchAsync(mediaWhere, releaseWhere, ct) ?? [];
         var mediaItem = mediaItems.FirstOrDefault();
         if (mediaItem is null) return null;
 

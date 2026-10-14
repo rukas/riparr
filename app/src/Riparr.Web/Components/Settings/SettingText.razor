@@ -27,6 +27,7 @@
     else
     {
         <input class="form-control @(Mono ? "mono" : "")" type="@Type" placeholder="@Placeholder"
+               min="@Min" max="@Max" step="@Step" disabled="@Disabled" style="@(Type == "number" ? "max-width: 10rem;" : null)"
                @bind="_value" @bind:after="CommitAsync" />
         @if (Hint is not null)
         {
@@ -49,6 +50,14 @@
     [Parameter] public string Type { get; set; } = "text";
     [Parameter] public string? Placeholder { get; set; }
     [Parameter] public bool Mono { get; set; }
+
+    /// <summary>Number fields: bounds and the arrow keys' step (unset attributes aren't rendered).</summary>
+    [Parameter] public string? Min { get; set; }
+    [Parameter] public string? Max { get; set; }
+    [Parameter] public string? Step { get; set; }
+
+    /// <summary>Greyed out (e.g. while the switch it depends on is off).</summary>
+    [Parameter] public bool Disabled { get; set; }
 
     /// <summary>When true, the field is read-only because an env var overrides it.</summary>
     [Parameter] public bool Locked { get; set; }

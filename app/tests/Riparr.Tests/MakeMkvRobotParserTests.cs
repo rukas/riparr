@@ -18,7 +18,9 @@ public class MakeMkvRobotParserTests
         TINFO:0,11,0,"42000000000"
         TINFO:0,16,0,"00800.mpls"
         TINFO:0,30,0,"Rocketman - 20 chapters, 39.1 GB"
-        TINFO:0,33,0,"1,2,3,4"
+        TINFO:0,26,0,"1,2,3,4"
+        TINFO:0,33,0,"0"
+        TINFO:0,49,0,"SEG FPL_MainFeature"
         TINFO:1,9,0,"0:02:00"
         TINFO:1,16,0,"00801.mpls"
         TINFO:1,10,0,"476.8 MB"
@@ -40,7 +42,8 @@ public class MakeMkvRobotParserTests
         Assert.Equal("39.1 GB", info.Titles[0].DisplaySize);      // code 10
         Assert.Equal("00800.mpls", info.Titles[0].SourceFile);
         Assert.Equal(20, info.Titles[0].Chapters);
-        Assert.Equal("1,2,3,4", info.Titles[0].SegmentMap);
+        Assert.Equal("1,2,3,4", info.Titles[0].SegmentMap);      // code 26, not 33 (OrderWeight)
+        Assert.Equal("SEG FPL_MainFeature", info.Titles[0].Comment); // code 49
         Assert.Equal("Rocketman", info.Titles[0].Name);
         Assert.Equal("Rocketman - 20 chapters, 39.1 GB", info.Titles[0].SourceDescription);
 

@@ -93,6 +93,10 @@ public static class PromotionPlanner
             }
         }
 
+        // Multi-aspect DVD: a movie the release has in both widescreen and fullscreen (a flipper's two
+        // sides, typically both named with the bare title) is tagged by aspect so the versions don't collide.
+        var aspectTags = MultiAspect.EditionTags(release, isBoxset ? t => ResolveMovie(t)?.Id : null);
+
         foreach (var disc in release.Discs.OrderBy(d => d.DiscNumber))
         {
             AddStagingDir(disc.OutputDirectory);
@@ -136,9 +140,10 @@ public static class PromotionPlanner
                 // The contribution "(Cut)" convention rides in the Plex {edition-…} tag; the library
                 // title stays clean. Only main features carry editions. In a box set the cut is
                 // relative to the title's own movie, not the set name.
-                var edition = title.Type == "MainMovie"
-                    ? EditionExtractor.FromTitleName(attributed?.Title ?? release.MediaTitle, title.DiscDbName) ?? ""
-                    : "";
+                var cut = title.Type == "MainMovie"
+                    ? EditionExtractor.FromTitleName(attributed?.Title ?? release.MediaTitle, title.DiscDbName)
+                    : null;
+                var edition = aspectTags.TryGetValue(title, out var aspect) ? AspectVariant.WithCut(cut, aspect) : cut ?? "";
                 var synthetic = new DiscDbTitle
                 {
                     Index = title.Index,
@@ -147,7 +152,7 @@ public static class PromotionPlanner
                     // DiscDB's lowercase "episode" where /contributions stores "Episode".
                     Item = new DiscDbItem
                     {
-                        Title = StripEdition(title.DiscDbName, edition),
+                        Title = StripEdition(title.DiscDbName, cut),
                         Type = MapItemType(title.Type),
                         Season = title.Season,
                         Episode = title.Episode,
@@ -226,7 +231,7 @@ public static class PromotionPlanner
     // A lifted edition ("This Is 40 (Unrated)" → "Unrated") means the DiscDB name is title + cut; the
     // namer's tokens want the clean title, which the media item already supplies. For extras/episodes the
     // DiscDB name is used verbatim.
-    private static string StripEdition(string? discDbName, string edition)
+    private static string StripEdition(string? discDbName, string? edition)
     {
         if (string.IsNullOrEmpty(edition) || discDbName is null) return discDbName ?? "";
         var suffix = $"({edition})";

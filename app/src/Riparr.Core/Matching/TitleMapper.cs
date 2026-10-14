@@ -68,11 +68,19 @@ public static class TitleMapper
             };
         }
 
-        // Find the matching disc in DiscDB: content hash first (most reliable), else by index.
+        // Find the matching disc in DiscDB: content hash first (most reliable), then by its title layout
+        // (another pressing of the disc hashes differently), else by index.
         DiscDbDisc? discDbDisc = null;
+        var layoutNote = (string?)null;
         if (!string.IsNullOrEmpty(discInfo.ContentHash))
         {
             discDbDisc = releaseData.Release.Discs.FirstOrDefault(d => d.ContentHash == discInfo.ContentHash);
+        }
+        if (discDbDisc is null && DiscLayoutMatcher.BestStrongMatch(discInfo.Titles, releaseData.Release.Discs) is { } layout)
+        {
+            discDbDisc = layout.Disc;
+            layoutNote = $"Matched to TheDiscDB's disc {layout.Disc.Index}{(layout.Disc.Format is { } f ? $" ({f})" : "")} by its " +
+                         $"titles ({layout.Describe()}): its disc fingerprint differs, probably a different pressing.";
         }
         discDbDisc ??= releaseData.Release.Discs.FirstOrDefault(d => d.Index == discIndex);
 
@@ -91,6 +99,7 @@ public static class TitleMapper
         // own library folder. Unattributable titles fall back to the boxset-level folder.
         var isBoxset = releaseData.IsBoxset;
         var warnings = new List<string>();
+        if (layoutNote is not null) warnings.Add(layoutNote);
         var attribution = new Dictionary<DiscDbTitle, DiscDbMediaItem?>();
         if (isBoxset)
         {
@@ -123,6 +132,28 @@ public static class TitleMapper
             ? discDbDisc.Titles.Count(t =>
                 t.HasItem && t.ItemType == "MainMovie" && attribution.GetValueOrDefault(t) == attribution.GetValueOrDefault(title)) > 1
             : discDbDisc.Titles.Count(t => t.HasItem && t.ItemType == "MainMovie") > 1;
+
+        // Multi-aspect DVD (a widescreen side and a fullscreen side, catalogued as two discs, or both
+        // versions on one disc): when the release has this movie's main feature in both aspects at this
+        // disc's resolution, the aspect becomes the edition tag. Otherwise two bare-titled sides would
+        // rip to the same filename. Compared within one resolution so a Blu-ray in a BD + flipper-DVD
+        // combo isn't tagged.
+        var discRank = ResolutionRanker.Rank(discDbDisc).Rank;
+        string? AspectEdition(DiscDbTitle title)
+        {
+            if (title.ItemType != "MainMovie") return null;
+            var movie = isBoxset ? AttributeMediaItem(title, releaseData.MediaItems) : null;
+            var aspects = releaseData.Release.Discs
+                .Where(d => ResolutionRanker.Rank(d).Rank == discRank)
+                .SelectMany(d => d.Titles
+                    .Where(t => t.HasItem && t.ItemType == "MainMovie"
+                                && (!isBoxset || AttributeMediaItem(t, releaseData.MediaItems) == movie))
+                    .Select(t => AspectOf(d, t)))
+                .OfType<string>()
+                .Distinct()
+                .Count();
+            return aspects > 1 ? AspectOf(discDbDisc, title) : null;
+        }
 
         // DiscDB titles that have content, ordered by index.
         IEnumerable<DiscDbTitle> targetDbTitles = discDbDisc.Titles.Where(t => t.HasItem).OrderBy(t => t.Index);
@@ -159,7 +190,7 @@ public static class TitleMapper
             }
             claimed.Add(match.Title.Index);
             mappedTitles.Add(NewMappedTitle(
-                releaseData, dbTitle, match, HasMultipleEditions(dbTitle), resolutionEdition, naming,
+                releaseData, dbTitle, match, HasMultipleEditions(dbTitle), AspectEdition(dbTitle), resolutionEdition, naming,
                 isBoxset, attribution.GetValueOrDefault(dbTitle), mediaFolder));
         }
 
@@ -171,7 +202,7 @@ public static class TitleMapper
             if (match is null) continue;
             claimed.Add(match.Title.Index);
             mappedTitles.Add(NewMappedTitle(
-                releaseData, dbTitle, match, HasMultipleEditions(dbTitle), resolutionEdition, naming,
+                releaseData, dbTitle, match, HasMultipleEditions(dbTitle), AspectEdition(dbTitle), resolutionEdition, naming,
                 isBoxset, attribution.GetValueOrDefault(dbTitle), mediaFolder));
         }
 
@@ -203,12 +234,20 @@ public static class TitleMapper
             ?? candidates.FirstOrDefault(m => name.StartsWith(m.Title!.Trim(), StringComparison.OrdinalIgnoreCase));
     }
 
+    // A catalogued title's aspect: its video track's ratio (TheDiscDB records 16:9 / 4:3 per side), else
+    // what its name or its disc's name says ("Side B Fullscreen").
+    private static string? AspectOf(DiscDbDisc disc, DiscDbTitle title) =>
+        AspectVariant.FromRatio(title.Tracks.FirstOrDefault(t => t.Type == "Video")?.AspectRatio)
+        ?? AspectVariant.FromName(title.Item?.Title ?? title.Description)
+        ?? AspectVariant.FromName(disc.Name);
+
     // Build one mapped-title entry: resolve the edition tag then the output filename.
     private static MappedTitle NewMappedTitle(
         ReleaseResult releaseData,
         DiscDbTitle dbTitle,
         TitleMatch match,
         bool hasMultipleEditions,
+        string? aspectEdition,
         string resolutionEdition,
         NamingOptions naming,
         bool isBoxset = false,
@@ -217,7 +256,7 @@ public static class TitleMapper
     {
         var localTitle = match.Title;
         var edition = "";
-        if (hasMultipleEditions && dbTitle.ItemType == "MainMovie")
+        if ((hasMultipleEditions || aspectEdition is not null) && dbTitle.ItemType == "MainMovie")
         {
             // Multi-cut disc: the community convention names each cut "Movie Title (Cut)", so lift
             // the parenthetical into the Plex edition tag — the filename's movie title stays clean
@@ -225,6 +264,9 @@ public static class TitleMapper
             // treats it as the default edition) rather than guessing "Theatrical".
             var cut = EditionExtractor.FromTitleName(
                 (attributedMedia ?? releaseData.MediaItem)?.Title, dbTitle.Item?.Title ?? dbTitle.Description);
+            // A multi-aspect version is tagged by its aspect whether or not the catalogue's name says so
+            // (most flippers name both sides' feature with the bare title).
+            if (aspectEdition is not null) cut = AspectVariant.WithCut(cut, aspectEdition);
             if (cut is not null) edition = FileNameSanitizer.SanitizeEdition(cut);
         }
         if (edition.Length == 0 && !string.IsNullOrEmpty(resolutionEdition) && dbTitle.ItemType == "MainMovie")

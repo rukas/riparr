@@ -41,6 +41,12 @@ public sealed class DriveMonitor(
         public DriveDiscState State = DriveDiscState.NoDisc;
         public string? MatchLabel;
         public ScanResult? Scan;
+        // The disc's own (unidentified) scan while Scan holds a UPC match, so a cleared or corrected UPC
+        // can fall back to it.
+        public ScanResult? UnmatchedScan;
+
+        // Scan holds the accepted title-layout suggestion (UnmatchedScan is the disc's own scan).
+        public bool MatchedBySuggestion;
         public string? Error;
         public CancellationTokenSource? Cts;
     }
@@ -58,7 +64,9 @@ public sealed class DriveMonitor(
             return _slots.Values
                 .OrderBy(s => s.Drive.Index)
                 .Select(s => new DriveStatus(
-                    s.Drive.Index, s.Drive.Name, s.Drive.Description, s.State, s.MatchLabel, s.Scan, s.Error))
+                    s.Drive.Index, s.Drive.Name, s.Drive.Description, s.State, s.MatchLabel, s.Scan, s.Error,
+                    MatchedByUpc: s.UnmatchedScan is not null && !s.MatchedBySuggestion,
+                    MatchedBySuggestion: s.UnmatchedScan is not null && s.MatchedBySuggestion))
                 .ToList();
         }
     }
@@ -119,6 +127,7 @@ public sealed class DriveMonitor(
                         slot.State = DriveDiscState.NoDisc;
                         slot.MatchLabel = null;
                         slot.Scan = null;
+                        slot.UnmatchedScan = null;
                         slot.Error = null;
                         changed = true;
                     }
@@ -148,9 +157,8 @@ public sealed class DriveMonitor(
     }
 
     /// <summary>
-    /// Manually (re)start a drive's pipeline: the board's "Scan disc" button when auto-scan is off,
-    /// "Retry" after a failure, and "Re-scan with UPC" on an unidentified disc (the UPC feeds release
-    /// resolution). Ignored when the drive is empty, ripping, or already mid-pipeline.
+    /// Manually (re)start a drive's pipeline: the board's "Scan disc" button when auto-scan is off, and
+    /// "Retry" after a failure. Ignored when the drive is empty, ripping, or already mid-pipeline.
     /// </summary>
     public void RequestScan(int driveIndex, string? upc = null)
     {
@@ -162,6 +170,68 @@ public sealed class DriveMonitor(
             BeginPipelineLocked(slot, upc, forceScan: true);
         }
         Notify();
+    }
+
+    /// <summary>
+    /// Identify a scanned disc by the UPC typed on its card: TheDiscDB is queried by UPC and the cached
+    /// scan is recomposed against the release, with no MakeMKV re-scan. A null UPC, or one TheDiscDB
+    /// doesn't know, restores the disc's own scan. Returns whether the disc is now UPC-matched; a lookup
+    /// overtaken by an eject or re-scan changes nothing.
+    /// </summary>
+    public async Task<bool> MatchUpcAsync(int driveIndex, string? upc, CancellationToken ct = default)
+    {
+        ScanResult? unmatched;
+        lock (_lock)
+        {
+            if (!_slots.TryGetValue(driveIndex, out var slot) || slot.State != DriveDiscState.Scanned) return false;
+            unmatched = slot.UnmatchedScan ?? (slot.Scan is { Identified: false } s ? s : null);
+        }
+        if (unmatched is null) return false;
+
+        var matched = string.IsNullOrEmpty(upc)
+            ? null
+            : await ScanService.MatchByUpcAsync(unmatched, upc, discDb, options.CurrentValue, ct);
+
+        lock (_lock)
+        {
+            if (ct.IsCancellationRequested
+                || !_slots.TryGetValue(driveIndex, out var slot)
+                || slot.State != DriveDiscState.Scanned
+                || !ReferenceEquals(slot.UnmatchedScan ?? slot.Scan, unmatched))
+                return false;
+
+            slot.Scan = matched ?? unmatched;
+            slot.UnmatchedScan = matched is null ? null : unmatched;
+            slot.MatchedBySuggestion = false;
+            slot.MatchLabel = matched is null ? null
+                : matched.Year is { } y ? $"{matched.MediaTitle} ({y})" : matched.MediaTitle;
+        }
+        Notify();
+        return matched is not null;
+    }
+
+    /// <summary>
+    /// Accept a scanned disc's <see cref="MatchSuggestion"/> (TheDiscDB release it lines up with by its
+    /// titles): the cached scan is recomposed against that release, no re-scan. Undone like a UPC match
+    /// (<see cref="MatchUpcAsync"/> with no UPC restores the disc's own scan). Returns the matched scan.
+    /// </summary>
+    public ScanResult? UseSuggestion(int driveIndex)
+    {
+        ScanResult matched;
+        lock (_lock)
+        {
+            if (!_slots.TryGetValue(driveIndex, out var slot) || slot.State != DriveDiscState.Scanned) return null;
+            var unmatched = slot.UnmatchedScan ?? (slot.Scan is { Identified: false } s ? s : null);
+            if (unmatched?.Suggestion is not { } suggestion) return null;
+
+            matched = ScanService.Recompose(unmatched, suggestion.Release, options.CurrentValue, discIndex: suggestion.DiscIndex);
+            slot.Scan = matched;
+            slot.UnmatchedScan = unmatched;
+            slot.MatchedBySuggestion = true;
+            slot.MatchLabel = matched.Year is { } y ? $"{matched.MediaTitle} ({y})" : matched.MediaTitle;
+        }
+        Notify();
+        return matched;
     }
 
     private HashSet<int> BusyDriveIndices() =>
@@ -178,6 +248,7 @@ public sealed class DriveMonitor(
         slot.Cts = cts;
         slot.State = DriveDiscState.Reading;
         slot.Scan = null;
+        slot.UnmatchedScan = null;
         slot.Error = null;
         _ = RunPipelineAsync(slot, upc, forceScan, cts.Token);
     }

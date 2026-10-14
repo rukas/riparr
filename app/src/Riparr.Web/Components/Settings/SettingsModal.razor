@@ -10,6 +10,7 @@
 @inject SettingsWriter Writer
 @inject UiState Ui
 @inject IJSRuntime JS
+@inject Riparr.Infrastructure.Identify.AiIdentifyService AiService
 
 @* Settings as an overlay rather than a route: it's a place you dip into and come back from, not a
    destination. Opening it in place also means the contextual "change this setting" links elsewhere
@@ -92,7 +93,7 @@
         <h4 class="settings-subhead">Rip guardrails</h4>
         <SettingText Label="Minimum free space (GB)" Type="number" Value="@Fmt(_opts.Output.MinFreeSpaceGb)"
                      Locked="@Locked("Output:MinFreeSpaceGb")" EnvVar="@Env("Output:MinFreeSpaceGb")"
-                     OnCommit='v => Save("Output:MinFreeSpaceGb", v)'>
+                     OnCommit='v => SaveNumber("Output:MinFreeSpaceGb", v)'>
             <Hint>Before a rip starts, Riparr checks the target volume keeps at least this much free after this disc plus any rips already in progress on the same volume. <code>0</code> disables the floor — a rip that won't physically fit is still blocked.</Hint>
         </SettingText>
 
@@ -119,8 +120,16 @@
 
         <SettingText Label="Minimum title length (seconds)" Type="number" Value="@Fmt(_opts.MakeMkv.MinLengthSeconds)"
                      Locked="@Locked("MakeMkv:MinLengthSeconds")" EnvVar="@Env("MakeMkv:MinLengthSeconds")"
-                     OnCommit='v => Save("MakeMkv:MinLengthSeconds", v)'>
+                     OnCommit='v => SaveNumber("MakeMkv:MinLengthSeconds", v)'>
             <Hint>Titles shorter than this are ignored (MakeMKV <code>--minlength</code>). Filters out menu loops and short filler.</Hint>
+        </SettingText>
+
+        <h4 class="settings-subhead">Other tools</h4>
+        <SettingText Label="ffmpeg path" Value="@_opts.Tools.FfmpegPath" Mono
+                     Placeholder="blank = ffmpeg on PATH"
+                     Locked="@Locked("Tools:FfmpegPath")" EnvVar="@Env("Tools:FfmpegPath")"
+                     OnCommit='v => Save("Tools:FfmpegPath", v)'>
+            <Hint>Used for contact sheets of unidentified rips. <code>ffprobe</code> must sit next to it. The Docker image includes both.</Hint>
         </SettingText>
     }
 
@@ -238,7 +247,7 @@
         </SettingToggle>
         <SettingText Label="Re-check interval (hours)" Type="number" Value="@Fmt(_opts.DiscDb.RecheckIntervalHours)"
                      Locked="@Locked("DiscDb:RecheckIntervalHours")" EnvVar="@Env("DiscDb:RecheckIntervalHours")"
-                     OnCommit='v => Save("DiscDb:RecheckIntervalHours", v)'>
+                     OnCommit='v => SaveNumber("DiscDb:RecheckIntervalHours", v)'>
             <Hint>Hours between scheduled re-checks (minimum 1). Keep it generous — TheDiscDB is a small community service.</Hint>
         </SettingText>
 
@@ -313,6 +322,226 @@
             </Hint>
         </SettingText>
     }
+    @* ─────────────── FEATURES ─────────────── *@
+    else if (_tab == "features")
+    {
+        <h3 class="panel-title">Features</h3>
+        <p class="text-secondary panel-lede">
+            Helpers for naming discs TheDiscDB doesn't know. Each can be turned off on its own and takes effect
+            straight away, even on a scan already on screen. Contact sheets, dialogue samples and AI also stop
+            running when off; nothing already ripped is touched.
+        </p>
+
+        <SettingToggle Label="Playlist analysis" Value="@_opts.Features.PlaylistGraph"
+                       Locked="@Locked("Features:PlaylistGraph")" EnvVar="@Env("Features:PlaylistGraph")"
+                       OnCommit='v => SaveBool("Features:PlaylistGraph", v)'>
+            <Hint>Badges play-alls, duplicates, region variants, alternate cuts and possible decoys on the Review screen,
+                and unticks the ones whose content is already in another title on discs TheDiscDB doesn't know.</Hint>
+        </SettingToggle>
+
+        <SettingToggle Label="Disc labels and menus" Value="@_opts.Features.DiscHints"
+                       Locked="@Locked("Features:DiscHints")" EnvVar="@Env("Features:DiscHints")"
+                       OnCommit='v => SaveBool("Features:DiscHints", v)'>
+            <Hint>Shows a Blu-ray's authoring labels (e.g. <code>SF_Trailer_01</code>) and "disc 1 of 2", and which DVD menu
+                button plays each title. Read from the disc at scan time (needs the disc mounted).</Hint>
+        </SettingToggle>
+
+        <SettingToggle Label="Contact sheets" Value="@_opts.Features.ContactSheets"
+                       Locked="@Locked("Features:ContactSheets")" EnvVar="@Env("Features:ContactSheets")"
+                       OnCommit='v => SaveBool("Features:ContactSheets", v)'>
+            <Hint>After an identify rip, grabs nine frames of each title so you can tell them apart without playing them.
+                Needs ffmpeg (see Health).</Hint>
+        </SettingToggle>
+
+        <SettingToggle Label="Dialogue samples for TV discs" Value="@_opts.Features.DialogueSamples"
+                       Locked="@Locked("Features:DialogueSamples")" EnvVar="@Env("Features:DialogueSamples")"
+                       OnCommit='v => SaveBool("Features:DialogueSamples", v)'>
+            <Hint>Samples subtitles (or speech, when a speech model is set under AI) from episode-length titles so AI
+                suggestions can tell episodes apart. Only runs with AI suggestions on.</Hint>
+        </SettingToggle>
+
+        <SettingToggle Label="One-pass ripping" Value="@_opts.Features.OnePassRipping"
+                       Locked="@Locked("Features:OnePassRipping")" EnvVar="@Env("Features:OnePassRipping")"
+                       OnCommit='v => SaveBool("Features:OnePassRipping", v)'>
+            <Hint>MakeMKV re-reads the whole disc before every title it rips (about a minute on a Blu-ray, more on a
+                DVD). When most of a disc's titles are wanted, rip them all in one run and discard the rest instead,
+                if that's estimated to be faster and there's room. Mostly speeds up DVDs.</Hint>
+        </SettingToggle>
+
+        <SettingToggle Label="AI name suggestions" Value="@_opts.Ai.Enabled"
+                       Locked="@Locked("Ai:Enabled")" EnvVar="@Env("Ai:Enabled")"
+                       OnCommit='v => SaveBool("Ai:Enabled", v)'>
+            <Hint>Same switch as on the AI tab, where the provider and key are set. Sends contact sheets and metadata to the
+                AI provider only when you press <strong>Suggest names</strong>.</Hint>
+        </SettingToggle>
+    }
+
+    @* ─────────────── AI ─────────────── *@
+    else if (_tab == "ai")
+    {
+        var ai = Riparr.Core.Identify.AiProviders.Resolve(_opts.Ai);
+        <h3 class="panel-title">AI</h3>
+        <p class="text-secondary panel-lede">
+            Suggest names for the titles of discs TheDiscDB doesn't know, from their contact sheets, the disc's
+            own labels and menus, and TMDB. Nothing is sent until you press <strong>Suggest names</strong> on a
+            release — and you see what will be sent first.
+        </p>
+
+        <SettingToggle Label="Enable AI suggestions" Value="@_opts.Ai.Enabled"
+                       Locked="@Locked("Ai:Enabled")" EnvVar="@Env("Ai:Enabled")"
+                       OnCommit='v => SaveBool("Ai:Enabled", v)'>
+            <Hint>Shows <strong>Suggest names</strong> on unidentified releases.</Hint>
+        </SettingToggle>
+
+        <div class="mb-3">
+            <label class="form-label small fw-semibold mb-1" for="aiProvider">Provider</label>
+            <select id="aiProvider" class="form-select form-select-sm" style="max-width: 16rem;"
+                    value="@ai.Provider.Name" disabled="@Locked("Ai:Provider")"
+                    @onchange='e => Save("Ai:Provider", e.Value?.ToString())'>
+                @foreach (var p in Riparr.Core.Identify.AiProviders.All)
+                {
+                    <option value="@p.Name">@p.Name</option>
+                }
+            </select>
+            <div class="form-text">
+                Fills in the defaults below. <strong>Custom</strong> is any OpenAI-compatible server — e.g. a local
+                Ollama (<code>http://host:11434/v1/</code>), llama.cpp or LM Studio.
+                @if (ai.Provider.Name == "Gemini")
+                {
+                    <span>A <strong>billing-enabled</strong> Gemini key is recommended: free-tier inputs may be used for
+                    training, and its per-minute and per-day limits are tight for a whole disc.</span>
+                }
+            </div>
+        </div>
+
+        <SettingText Label="API key" Type="password" Value="@_opts.Ai.ApiKey" Mono
+                     Placeholder="@(ai.Provider.KeyEnvVar is { } v ? $"{v} environment variable" : "optional for local servers")"
+                     Locked="@Locked("Ai:ApiKey")" EnvVar="@Env("Ai:ApiKey")"
+                     OnCommit='v => Save("Ai:ApiKey", v)'>
+            <Hint>
+                @if (ai.ApiKey is null) { <span class="text-warning">No key found.</span> }
+                else { <span class="text-success">Key found.</span> }
+            </Hint>
+        </SettingText>
+
+        <SettingText Label="Base URL" Value="@_opts.Ai.BaseUrl" Mono
+                     Placeholder="@(string.IsNullOrEmpty(ai.Provider.BaseUrl) ? "required for Custom" : ai.Provider.BaseUrl)"
+                     Locked="@Locked("Ai:BaseUrl")" EnvVar="@Env("Ai:BaseUrl")"
+                     OnCommit='v => Save("Ai:BaseUrl", v)' />
+
+        @if (Locked("Ai:Model") || _modelOther || _models is not { Count: > 0 } models)
+        {
+            <SettingText Label="Model" Value="@_opts.Ai.Model" Mono
+                         Placeholder="@(ai.Provider.DefaultModel is { } m ? m : "required")"
+                         Locked="@Locked("Ai:Model")" EnvVar="@Env("Ai:Model")"
+                         OnCommit='v => Save("Ai:Model", v)'>
+                <Hint>
+                    The model must accept images and JSON-schema output for the best results.
+                    @if (_modelsError is { } listError)
+                    {
+                        <span class="text-warning">Couldn't list the provider's models: @listError</span>
+                    }
+                    else if (_models is null)
+                    {
+                        <span>Loading the provider's models…</span>
+                    }
+                    else if (_modelOther && _models.Count > 0)
+                    {
+                        <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="() => _modelOther = false">Pick from the list</button>
+                    }
+                </Hint>
+            </SettingText>
+        }
+        else
+        {
+            <div class="mb-3">
+                <label class="form-label small fw-semibold mb-1" for="aiModel">Model</label>
+                <select id="aiModel" class="form-select form-select-sm" style="max-width: 24rem;"
+                        value="@(ai.Model ?? "")" @onchange="e => PickModel(e.Value?.ToString(), ai.Provider.DefaultModel)">
+                    @if (ai.Model is { } current && !models.Contains(current))
+                    {
+                        <option value="@current">@current (not listed by @ai.Provider.Name)</option>
+                    }
+                    @foreach (var id in models)
+                    {
+                        <option value="@id">@id@(id == ai.Provider.DefaultModel ? " (recommended)" : "")</option>
+                    }
+                    <option value="@OtherModel">Other…</option>
+                </select>
+                <div class="form-text">
+                    The @models.Count models @ai.Provider.Name lists that can name titles. It must accept images and
+                    JSON-schema output for the best results.
+                </div>
+            </div>
+        }
+
+        <SettingText Label="Reasoning effort" Value="@_opts.Ai.ReasoningEffort" Mono Placeholder="the model's default"
+                     Locked="@Locked("Ai:ReasoningEffort")" EnvVar="@Env("Ai:ReasoningEffort")"
+                     OnCommit='v => Save("Ai:ReasoningEffort", v)'>
+            <Hint><code>low</code> is as accurate as higher settings for naming and much faster.</Hint>
+        </SettingText>
+
+        <SettingText Label="Requests per minute" Type="number" Min="0" Step="1" Value="@Fmt(_opts.Ai.RequestsPerMinute)"
+                     Locked="@Locked("Ai:RequestsPerMinute")" EnvVar="@Env("Ai:RequestsPerMinute")"
+                     OnCommit='v => SaveNumber("Ai:RequestsPerMinute", v)'>
+            <Hint>0 = the provider default (@ai.Provider.DefaultRequestsPerMinute). Rate-limit errors are retried after the delay the server asks for.</Hint>
+        </SettingText>
+
+        <SettingToggle Label="Suggest names automatically" Value="@_opts.Ai.AutoSuggest"
+                       Locked="@Locked("Ai:AutoSuggest")" EnvVar="@Env("Ai:AutoSuggest")"
+                       OnCommit='v => SaveBool("Ai:AutoSuggest", v)'>
+            <Hint>
+                After an unidentified disc is ripped and its contact sheets are made, send it for suggestions without
+                pressing <strong>Suggest names</strong>. You still review and promote.
+            </Hint>
+        </SettingToggle>
+
+        <SettingText Label="Auto-fill confidence" Type="number" Min="0" Max="1" Step="0.05"
+                     Value="@Fmt(_opts.Ai.AutoApplyConfidence)"
+                     Placeholder="@Fmt(Riparr.Core.Configuration.AiOptions.DefaultAutoApplyConfidence)"
+                     Disabled="@(!_opts.Ai.AutoSuggest)"
+                     Locked="@Locked("Ai:AutoApplyConfidence")" EnvVar="@Env("Ai:AutoApplyConfidence")"
+                     OnCommit='v => SaveNumber("Ai:AutoApplyConfidence", v)'>
+            <Hint>
+                Automatic suggestions at or above this confidence (0–1) fill blank names; the rest wait for you to use
+                them. <strong>0.8</strong> is recommended — where a suggestion is marked confident. Lower fills more
+                names, but more will need correcting.
+            </Hint>
+        </SettingText>
+
+        <h4 class="settings-subhead">TV episodes</h4>
+        <div class="mb-3">
+            <label class="form-label small fw-semibold mb-1" for="aiSpeechModel">Speech model</label>
+            <select id="aiSpeechModel" class="form-select form-select-sm" style="max-width: 20rem;"
+                    value="@(_opts.Ai.SpeechModel ?? "")" disabled="@Locked("Ai:SpeechModel")"
+                    @onchange='e => Save("Ai:SpeechModel", e.Value?.ToString())'>
+                <option value="">Off</option>
+                @foreach (var (name, label) in SpeechModels)
+                {
+                    <option value="@name">@label</option>
+                }
+                @if (!string.IsNullOrEmpty(_opts.Ai.SpeechModel) && SpeechModels.All(m => m.Name != _opts.Ai.SpeechModel))
+                {
+                    <option value="@_opts.Ai.SpeechModel">@_opts.Ai.SpeechModel</option>
+                }
+            </select>
+            @if (Locked("Ai:SpeechModel"))
+            {
+                <div class="form-text">Set by environment variable <code>@Env("Ai:SpeechModel")</code>. Unset it to edit here.</div>
+            }
+            <div class="form-text">
+                For telling episodes apart when a title has <em>no subtitles</em>: a Whisper model transcribes a
+                couple of minutes of each episode on this machine — nothing is uploaded. Downloads once into Riparr's
+                data folder on first use. Titles with subtitles never need it. <code>base.en</code> is accurate enough
+                for English; the ones without <code>.en</code> handle other languages.
+            </div>
+        </div>
+
+        @if (ai.Problem is { } problem && _opts.Ai.Enabled)
+        {
+            <div class="alert alert-warning py-2 small">@problem</div>
+        }
+    }
             </div>
         </div>
     </div>
@@ -334,6 +563,8 @@
         ("naming", "Naming"),
         ("discdb", "TheDiscDB"),
         ("tmdb", "TMDB"),
+        ("features", "Features"),
+        ("ai", "AI"),
     ];
 
     protected override void OnInitialized()
@@ -351,6 +582,7 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (Ui.SettingsOpen && _tab == "ai") _ = InvokeAsync(LoadModelsAsync);
         if (Ui.SettingsOpen == _wasOpen) return;
         _wasOpen = Ui.SettingsOpen;
 
@@ -390,7 +622,59 @@
 
     private void SaveBool(string key, bool value) => Save(key, SettingsWriter.Format(value));
 
+    // ---- AI model list ----
+
+    private const string OtherModel = "other";
+    private IReadOnlyList<string>? _models;
+    private string? _modelsError;
+    private string? _modelsFor;
+    private bool _modelOther;
+
+    // Fetch the provider's models when the AI tab is showing, again whenever the provider, URL or key change.
+    private async Task LoadModelsAsync()
+    {
+        var s = Riparr.Core.Identify.AiProviders.Resolve(_opts.Ai);
+        var key = $"{s.Provider.Name}|{s.BaseUrl}|{s.ApiKey}";
+        if (key == _modelsFor) return;
+        _modelsFor = key;
+        _models = null;
+        _modelsError = null;
+        var (models, error) = await AiService.ListModelsAsync();
+        if (key != _modelsFor) return; // settings changed while this was in flight
+        _models = models;
+        _modelsError = error ?? (models.Count == 0 ? $"{s.Provider.Name} listed no models that can name titles." : null);
+        StateHasChanged();
+    }
+
+    // Picking the provider's default saves nothing, so a newer default is picked up later.
+    private void PickModel(string? id, string? providerDefault)
+    {
+        if (id == OtherModel)
+        {
+            _modelOther = true;
+            return;
+        }
+        Save("Ai:Model", id == providerDefault ? null : id);
+    }
+
+    // A cleared number field must revert to its default: "" doesn't bind to a number and would break every
+    // option read. (Text fields keep "" — for some, empty is meaningful, e.g. "keep every language".)
+    private void SaveNumber(string key, string? value) => Save(key, string.IsNullOrWhiteSpace(value) ? null : value.Trim());
+
     private static string Fmt(object? value) => SettingsWriter.Format(value);
+
+    // Whisper models WhisperSpeechTranscriber knows, with their one-time download sizes.
+    private static readonly (string Name, string Label)[] SpeechModels =
+    [
+        ("tiny.en", "tiny.en — 75 MB"),
+        ("base.en", "base.en — 140 MB (recommended)"),
+        ("small.en", "small.en — 470 MB"),
+        ("medium.en", "medium.en — 1.5 GB"),
+        ("tiny", "tiny — 75 MB, any language"),
+        ("base", "base — 140 MB, any language"),
+        ("small", "small — 470 MB, any language"),
+        ("medium", "medium — 1.5 GB, any language"),
+    ];
 
     private static bool Locked(string key) => SettingKeys.IsEnvLocked(key);
     private static string Env(string key) => SettingKeys.EnvVarName(key);

@@ -74,7 +74,7 @@
 
     <p>
         Every disc you insert follows one of two paths, decided by whether TheDiscDB recognises it
-        (by content hash, or by the UPC you look up):
+        (by content hash, or by the UPC you type):
     </p>
 
     @* The two paths as a glanceable flow rather than two cards of prose: insert → fork → library. *@
@@ -116,10 +116,10 @@
             disc from its content hash, and starts the MakeMKV scan automatically. With several drives,
             each gets its own card on the <a href="">home page</a> and they're handled independently.</li>
         <li>When the card shows the scan is done, click <strong>Review &amp; rip</strong>.</li>
-        <li>If the disc wasn't in TheDiscDB, you can optionally type its <strong>UPC</strong> (the barcode
-            on the box) on the card and <strong>Look up</strong>. That pulls the title, year, and cover from
-            Amazon so the disc stages with real metadata for the Contributions section, and re-checks TheDiscDB
-            by UPC — which occasionally matches a catalogued release whose disc hash isn't recorded.</li>
+        <li>If the disc wasn't in TheDiscDB, type its <strong>UPC</strong> (the barcode number on the box)
+            on the card. TheDiscDB is checked by UPC as soon as the number is complete, with no re-scan —
+            about one in ten of its releases has no disc hash recorded, so this can find a match the scan
+            couldn't. Either way the UPC goes on the release, ready for the Contributions section.</li>
     </ol>
     <p class="small text-muted mb-0">
         Scans run server-side, so they keep going (and start!) with no browser open — the drive board

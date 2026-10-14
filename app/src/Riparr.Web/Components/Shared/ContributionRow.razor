@@ -3,25 +3,32 @@
    merged Rips page can drop it into its "Contributions" section. Calls OnChanged after any store
    mutation so the host reloads its release list. *@
 @implements IDisposable
+@inject Riparr.Infrastructure.Releases.ReleaseDiscMover Mover
 @using System.IO
 @using Microsoft.Extensions.Options
 @using Riparr.Core.Abstractions
 @using Riparr.Core.Configuration
 @using Riparr.Core.Contribution
 @using Riparr.Core.Models
+@using Riparr.Core.Naming
 @using Riparr.Core.Promotion
 @using Riparr.Core.Releases
+@using Riparr.Core.Identify
+@using Riparr.Infrastructure.Evidence
+@using Riparr.Infrastructure.Identify
 @using Riparr.Infrastructure.Promotion
 @using Riparr.Infrastructure.Services
 @using Riparr.Web.Components.Pages
 @using Riparr.Web.Services
 @inject IDiscDbContributionClient Contrib
 @inject ITmdbClient Tmdb
-@inject IAmazonScraper Amazon
 @inject IReleaseStore ReleaseStore
 @inject SessionState Session
 @inject NavigationManager Nav
 @inject PromotionService Promoter
+@inject ContactSheetService Sheets
+@inject AiIdentifyService Ai
+@inject UiState Ui
 @inject IOptionsMonitor<RiparrOptions> Opts
 @inject IJSRuntime JS
 
@@ -42,7 +49,7 @@
             <span>@release.Discs.Count disc@(release.Discs.Count == 1 ? "" : "s") · @release.IncludedTitleCount titles</span>
         </Info>
         <Badges>
-            <StatusBadges Release="release" Promoting="Promoting" />
+            <StatusBadges Release="release" Promoting="Promoting" Activity="@Activity(release)" />
         </Badges>
         <Actions>
             @* Editable rows get "Edit" (the full editor); finalized rows (in TheDiscDB / imported) get a
@@ -159,20 +166,20 @@
                     }
                     else
                     {
-                        <input class="form-control form-control-sm" @bind="release.MediaTitle" />
+                        <input class="form-control form-control-sm @Needed(release, "Title")" @bind="release.MediaTitle" />
                     }
                 </div>
                 <div class="col-2">
                     <label class="form-label form-label-sm text-muted mb-1">Year</label>
-                    <input class="form-control form-control-sm" type="number" value="@release.Year"
+                    <input class="form-control form-control-sm @Needed(release, "Year")" type="number" value="@release.Year"
                            @onchange="e => release.Year = ParseNullableInt(e.Value?.ToString())" />
                 </div>
                 <div class="col-2">
                     <label class="form-label form-label-sm text-muted mb-1"
-                           title="This disc's release date (not the film's year). Sent to TheDiscDB; leave blank and it defaults to Jan 1 of the year.">
+                           title="This disc's release date (not the film's year). TheDiscDB requires it.">
                         Release date
                     </label>
-                    <input class="form-control form-control-sm" type="date" value="@ReleaseDateInput(release)"
+                    <input class="form-control form-control-sm @Needed(release, "Release date")" type="date" value="@ReleaseDateInput(release)"
                            @onchange="e => release.ReleaseDate = string.IsNullOrWhiteSpace(e.Value?.ToString()) ? null : e.Value!.ToString()" />
                 </div>
                 <div class="col-2">
@@ -187,22 +194,21 @@
                 </div>
                 <div class="col-2">
                     <label class="form-label form-label-sm text-muted mb-1">UPC</label>
-                    <input class="form-control form-control-sm" @bind="release.Upc" />
+                    <input class="form-control form-control-sm @Needed(release, "UPC")" @bind="release.Upc" />
                 </div>
                 <div class="col-2">
                     <label class="form-label form-label-sm text-muted mb-1"
-                           title="Amazon Standard Identification Number — TheDiscDB links a release to its Amazon listing by ASIN. Auto-filled when the disc matched an Amazon listing; set or correct it here.">
+                           title="Amazon Standard Identification Number — TheDiscDB links a release to its Amazon listing by ASIN. Auto-filled when the disc matched TheDiscDB; set or correct it here.">
                         ASIN
                     </label>
-                    <input class="form-control form-control-sm @(HasRealAsin(release) ? "" : "border-warning")"
+                    <input class="form-control form-control-sm"
                            value="@DisplayAsin(release)"
-                           @onchange="e => OnAsinChangedAsync(release, e.Value?.ToString())"
-                           placeholder="e.g. B00003CXI1"
-                           title="Setting the ASIN pulls the disc's box cover from that Amazon listing." />
+                           @onchange="e => release.Asin = NormalizeAsin(e.Value?.ToString())"
+                           placeholder="e.g. B00003CXI1" />
                     @if (!HasRealAsin(release))
                     {
-                        <div class="form-text text-warning mt-1 mb-0">
-                            No Amazon match — set the ASIN manually if you have it.
+                        <div class="form-text mt-1 mb-0">
+                            Optional: set it if you have it.
                         </div>
                     }
                 </div>
@@ -229,13 +235,13 @@
                                title="TheDiscDB links a contribution to a TMDB title. Auto-filled when the disc matched DiscDB; set it here (id or themoviedb.org URL) so automated submit can run.">
                             TMDB id
                         </label>
-                        <input class="form-control form-control-sm" @bind="release.TmdbId"
+                        <input class="form-control form-control-sm @Needed(release, "TMDB id")" @bind="release.TmdbId"
                                placeholder="e.g. 68734" />
                     </div>
                 }
                 <div class="col-12">
                     <label class="form-label form-label-sm text-muted mb-1"
-                           title="The disc's box cover — shown on this release and copied into your library on promote. Pulled from Amazon when you set the ASIN; paste an image URL here if the lookup fails.">
+                           title="The disc's box cover — shown on this release and copied into your library on promote. Paste an image URL or upload your own.">
                         Cover image
                     </label>
                     <div class="d-flex gap-2 align-items-start">
@@ -244,23 +250,8 @@
                             <img src="@release.CoverUrl" alt="cover" style="height: 4rem; border-radius: .25rem;" />
                         }
                         <div class="flex-grow-1">
-                            <div class="input-group input-group-sm">
-                                <input class="form-control form-control-sm" @bind="release.CoverUrl"
-                                       placeholder="https://…jpg — paste a box-cover image URL" />
-                                <button class="btn btn-outline-secondary" type="button"
-                                        @onclick="() => LookupCoverAsync(release)"
-                                        disabled="@(_coverBusy || !HasRealAsin(release))"
-                                        title="@(HasRealAsin(release) ? "Pull the box cover from this release's Amazon listing" : "Set a real ASIN first, then fetch the cover from Amazon")">
-                                    @if (_coverBusy)
-                                    {
-                                        <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-                                    }
-                                    else
-                                    {
-                                        <span>Fetch from Amazon</span>
-                                    }
-                                </button>
-                            </div>
+                            <input class="form-control form-control-sm @Needed(release, "Cover image")" @bind="release.CoverUrl"
+                                   placeholder="https://…jpg — paste a box-cover image URL" />
                             <div class="d-flex align-items-center gap-2 mt-1">
                                 <label class="btn btn-sm btn-outline-secondary mb-0">
                                     Upload image…
@@ -271,7 +262,7 @@
                                     <button class="btn btn-sm btn-link text-danger p-0" type="button"
                                             @onclick="() => ClearCover(release)">Remove</button>
                                 }
-                                <span class="form-text mb-0">Paste a URL, fetch from Amazon, or upload your own (max 5 MB).</span>
+                                <span class="form-text mb-0">Paste a URL or upload your own (max 5 MB).</span>
                             </div>
                             @* Suppress the "couldn't pull a cover" warning once a cover exists (pasted,
                                uploaded, or from an earlier fetch) — it's only actionable while there's no image.
@@ -399,6 +390,7 @@
                 <ul class="mb-0 mt-1">
                     <li><strong>Release slug:</strong> <code>year-format</code>, e.g. <code>2016-blu-ray</code> — becomes part of the release URL. Leave blank to use the suggested default.</li>
                     <li><strong>Disc slug:</strong> the format token (<code>blu-ray</code>, <code>4k</code>, <code>dvd</code>), with <code>-2</code>, <code>-3</code> for further discs of the same format (<code>blu-ray</code>, <code>blu-ray-2</code>).</li>
+                    <li><strong>Multi-aspect DVD</strong> (widescreen on one side, fullscreen on the other): each side is its own disc, named <code>Side A Widescreen</code> / <code>Side B Fullscreen</code>, with the main feature bare-titled on both; the release is <code>Multi-Aspect DVD</code> (<code>2009-multi-aspect-dvd</code>). Riparr spots these from the scan and offers the names; in your library the versions get <code>{edition-Widescreen}</code> / <code>{edition-Fullscreen}</code>.</li>
                     <li><strong>Format codes:</strong> <code>blu-ray</code> (Blu-ray), <code>4k</code> (4K UHD), <code>dvd</code>.</li>
                     <li><strong>Main feature:</strong> the movie's exact title, e.g. <code>Blade Runner</code>. If the disc has more than one cut, append the cut in parentheses: <code>Kingdom of Heaven (Director's Cut)</code>, <code>… (Theatrical)</code>, <code>… (Extended Edition)</code>. This never leaks into your library filenames — when ripping a multi-cut disc, Riparr lifts the parenthetical into a Plex <code>{edition-…}</code> tag and keeps the movie title clean (e.g. <code>This Is 40 (2012) {edition-Unrated}.mkv</code>).</li>
                     <li><strong>TV episode:</strong> just the episode's title, e.g. <code>Currahee</code> — no show name or SxxExx prefix; set the Season and Episode fields instead.</li>
@@ -420,6 +412,57 @@
                     <li>Definitions: <a href="https://github.com/TheDiscDb/data/wiki/Summary-File-Format" target="_blank" rel="noopener">TheDiscDb summary file format ↗</a></li>
                 </ul>
             </details>
+
+            @if (Ai.Enabled)
+            {
+                <div class="ai-suggest mb-2" style="max-width: 48rem;">
+                    @if (Ai.StatusFor(release.Id) is { } aiStatus)
+                    {
+                        <span class="text-muted small"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> @aiStatus</span>
+                    }
+                    else if (_sheetsThenSend)
+                    {
+                        <span class="text-muted small"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Making contact sheets, then suggesting names…</span>
+                    }
+                    else if (_aiPreview is { } preview && _aiPreviewDisc is null)
+                    {
+                        @AiPreviewBox(release, preview)
+                    }
+                    else
+                    {
+                        <button class="btn btn-sm btn-outline-primary" @onclick="() => PreviewSuggestAsync(release)"
+                                title="Ask the AI to propose names and types from the contact sheets and the disc's own labels">
+                            Suggest names
+                        </button>
+                        @if (UnusedProposals(release) is > 0 and var unused)
+                        {
+                            <button class="btn btn-sm btn-link" @onclick="() => UseAllProposals(release)"
+                                    title="Fill every blank name with the AI's suggestion (you still review and Save)">
+                                Use @unused suggestion@(unused == 1 ? "" : "s")
+                            </button>
+                        }
+                        @if (_aiMessage is not null)
+                        {
+                            <span class="small ms-2 @(_aiMessageIsError ? "text-danger" : "text-success")">@_aiMessage</span>
+                        }
+                    }
+                </div>
+            }
+
+            @* A flipper with the movie widescreen on one side and fullscreen on the other: offer TheDiscDB's
+               naming for it once, so it doesn't rely on remembering the convention. Hidden once each disc's
+               name says its aspect. *@
+            @if (MultiAspect.SideNames(release) is { } sideNames && sideNames.Keys.Any(d => AspectVariant.FromName(d.DiscName) is null))
+            {
+                <div class="alert alert-info py-1 px-2 small mt-3 mb-0" style="max-width: 48rem;">
+                    These look like the two sides of a multi-aspect DVD: the movie is widescreen on one and fullscreen
+                    on the other. TheDiscDB names each side
+                    @string.Join(" / ", sideNames.OrderBy(kv => kv.Key.DiscNumber).Select(kv => $"“{kv.Value}”"))
+                    and the release "@MultiAspect.ReleaseTitle". Check the side letters against the disc itself.
+                    <button class="btn btn-sm btn-link p-0 align-baseline" type="button"
+                            @onclick="() => UseSideNames(sideNames)">Use these names</button>
+                </div>
+            }
 
             @foreach (var disc in release.Discs.OrderBy(d => d.DiscNumber))
             {
@@ -445,12 +488,69 @@
                         <span class="text-warning" title="Unusual slug — convention is blu-ray / 4k / dvd, with -2, -3 for further discs of the same format">⚠</span>
                     }
                     @if (DiscBadge(disc) is { } b) { <span class="badge bg-@b.Color">@b.Text</span> }
-                    <button class="btn btn-sm btn-outline-danger ms-auto text-nowrap"
-                            @onclick="() => RemoveDiscAsync(release, disc)"
-                            title="Delete this disc from the contribution and remove its ripped files from disk">
-                        Remove disc
-                    </button>
+                    <div class="ms-auto d-flex align-items-center gap-2">
+                        @if (Sheets.ProgressFor(release.Id) is { } sheetsProgress)
+                        {
+                            <span class="text-muted small text-nowrap">
+                                <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> @sheetsProgress…
+                            </span>
+                        }
+                        else if (Opts.CurrentValue.Features.ContactSheets && release.PromotedAt is null
+                                 && disc.Titles.Any(t => t.RipStatus == RipJobStatus.Completed && !t.HasContactSheet && t.OutputPath is not null))
+                        {
+                            <button class="btn btn-sm btn-outline-secondary text-nowrap" @onclick="() => MakeSheetsAsync(release)"
+                                    title="Grab nine frames from each ripped title so you can tell them apart without playing them">
+                                Make contact sheets
+                            </button>
+                        }
+                        @if (Ai.Enabled && release.Discs.Count > 1 && Ai.StatusFor(release.Id) is null
+                             && disc.Titles.Any(t => t.RipStatus == RipJobStatus.Completed))
+                        {
+                            <button class="btn btn-sm btn-outline-primary text-nowrap" @onclick="() => PreviewSuggestAsync(release, disc.DiscNumber)"
+                                    title="Suggest names for this disc's titles only (other discs' suggestions are kept)">
+                                Suggest names
+                            </button>
+                        }
+                        @if (!release.Identified && release.PromotedAt is null)
+                        {
+                            <button class="btn btn-sm btn-outline-secondary text-nowrap" @onclick="() => OpenMoveAsync(release, disc)"
+                                    title="This disc belongs to another release (the &quot;part of a set&quot; tick was missed): move it and its ripped files there">
+                                Move to…
+                            </button>
+                        }
+                        <button class="btn btn-sm btn-outline-danger text-nowrap"
+                                @onclick="() => RemoveDiscAsync(release, disc)"
+                                title="Delete this disc from the contribution and remove its ripped files from disk">
+                            Remove disc
+                        </button>
+                    </div>
                 </div>
+                @if (_moveDisc == disc.ContentHash && _moveTargets is { } targets)
+                {
+                    <div class="d-flex gap-2 align-items-center mb-2 flex-wrap" style="max-width: 48rem;">
+                        @if (targets.Count == 0)
+                        {
+                            <span class="small text-muted">No other release to move it to: only ones not in TheDiscDB and not yet promoted.</span>
+                        }
+                        else
+                        {
+                            <select class="form-select form-select-sm" style="max-width: 24rem;" @bind="_moveTarget">
+                                <option value="">Move disc @disc.DiscNumber to…</option>
+                                @foreach (var r in targets)
+                                {
+                                    <option value="@r.Id">@r.DisplayName (@r.Discs.Count disc@(r.Discs.Count == 1 ? "" : "s"))</option>
+                                }
+                            </select>
+                            <button class="btn btn-sm btn-primary" disabled="@(!Guid.TryParse(_moveTarget, out _) || _moving)"
+                                    @onclick="() => MoveDiscAsync(release, disc)">Move</button>
+                        }
+                        <button class="btn btn-sm btn-link" @onclick="() => { _moveDisc = null; _moveTargets = null; }">Cancel</button>
+                    </div>
+                }
+                @if (_aiPreview is { } discPreview && _aiPreviewDisc == disc.DiscNumber && Ai.StatusFor(release.Id) is null)
+                {
+                    <div style="max-width: 48rem;">@AiPreviewBox(release, discPreview)</div>
+                }
 
                 @* Whole-disc shortcut: a disc usually holds one movie (e.g. the DVD of a single film), so
                    set them all at once, then override any exceptions per title below. *@
@@ -469,15 +569,16 @@
                     </div>
                 }
 
-                <table class="table table-sm align-middle mb-2">
+                <div class="table-responsive">
+                <table class="table table-sm align-middle mb-2 naming-grid">
                     <thead>
                         <tr>
                             <th style="width:3rem;">#</th>
-                            <th style="width:18rem;">Ripped file</th>
+                            <th style="width:11rem;">Ripped file</th>
                             <th style="width:4rem;" class="text-center" title="Play or copy the stream URL">Play</th>
                             <th style="width:5rem;">Duration</th>
                             <th style="width:5rem;">Size</th>
-                            <th>Name</th>
+                            <th style="min-width:15rem;">Name</th>
                             <th style="width:10rem;">Type</th>
                             @if (isSeries)
                             {
@@ -504,12 +605,20 @@
                     <tbody>
                         @foreach (var title in disc.Titles.OrderBy(t => t.Index))
                         {
-                            <tr @key="title.Index" class="@(!title.Included ? "text-muted" : string.IsNullOrWhiteSpace(title.DiscDbName) ? "table-warning-subtle" : "")">
+                            <tr @key="title.Index" class="@(!title.Included ? "text-muted" : string.IsNullOrWhiteSpace(title.DiscDbName) ? "needs-name" : "")">
                                 <td>@title.Index</td>
                                 <td class="text-muted small">
                                     @if (title.OutputPath is { } path)
                                     {
-                                        <span title="@path">@System.IO.Path.GetFileName(path)</span>
+                                        <span class="d-block text-truncate" style="max-width:10.5rem;" title="@path">@System.IO.Path.GetFileName(path)</span>
+                                        @* Sheets are only kept until the release is promoted (then the cleanup removes them). *@
+                                        @if (title.HasContactSheet && release.PromotedAt is null && Opts.CurrentValue.Features.ContactSheets)
+                                        {
+                                            var sheetUrl = $"api/media/{release.Id}/{disc.DiscNumber}/{title.Index}/sheet.jpg";
+                                            <a class="d-block mt-1" href="@sheetUrl" target="_blank" title="Open the contact sheet full size">
+                                                <img class="contact-sheet-thumb" src="@sheetUrl" alt="Frames from title @title.Index" loading="lazy" />
+                                            </a>
+                                        }
                                     }
                                     else
                                     {
@@ -522,17 +631,34 @@
                                         <MediaLinks ReleaseId="release.Id" DiscNumber="disc.DiscNumber" TitleIndex="title.Index" OutputPath="@playPath" />
                                     }
                                 </td>
-                                <td>@title.Duration</td>
-                                <td>@title.DisplaySize</td>
+                                <td class="text-nowrap">@title.Duration</td>
+                                <td class="text-nowrap">@title.DisplaySize</td>
                                 <td>
                                     <input class="form-control form-control-sm" @bind="title.DiscDbName"
-                                           placeholder="@NamePlaceholder(release, title)" title="@NameHint(title)"
+                                           title="@NameHint(title)"
                                            disabled="@(!title.Included)" />
+                                    @if (title.Proposal is { } proposal)
+                                    {
+                                        @* One line: confidence chip + the suggested name (truncated); click to use it.
+                                           Once it's the name, only the chip stays (hover for the reason). *@
+                                        var applied = string.Equals(proposal.Name, title.DiscDbName, StringComparison.Ordinal);
+                                        @* A left-out title (menu, logo, warning) keeps its suggestion clickable: using it
+                                           puts the title back in the contribution. *@
+                                        <button type="button" class="ai-hint" disabled="@(applied || (!title.Included && proposal.Contribute))"
+                                                title="@(applied ? ProposalTooltip(proposal) : $"Use \"{proposal.Name}\": {ProposalTooltip(proposal)}")"
+                                                @onclick="() => UseProposal(title, proposal)">
+                                            <span class="badge @ConfidenceCss(proposal.Confidence)">AI @proposal.Confidence.ToString("P0")</span>
+                                            @if (!applied)
+                                            {
+                                                <span class="ai-hint-name">@proposal.Name</span>
+                                            }
+                                        </button>
+                                    }
                                 </td>
                                 <td>
                                     @* Options mirror the itemType vocabulary the DiscDB catalogue actually uses;
                                        Episode is only offered on TV releases. *@
-                                    <select class="form-select form-select-sm" @bind="title.Type" disabled="@(!title.Included)">
+                                    <select class="form-select form-select-sm" style="min-width:8.5rem;" @bind="title.Type" disabled="@(!title.Included)">
                                         @if (title.Type is not ("MainMovie" or "Episode" or "Extra" or "Trailer" or "DeletedScene" or "Featurette" or "Interview" or "Short" or "Scene" or "Music" or "Other"))
                                         {
                                             <option value="@title.Type">@title.Type</option>
@@ -588,7 +714,9 @@
                                            title="@(title.Included ? "In the contribution — uncheck to exclude this title" : "Excluded — check to include it in the contribution")" />
                                 </td>
                                 <td class="text-center">
-                                    <input class="form-check-input" type="checkbox" @bind="title.PromoteToLibrary"
+                                    @* An excluded title never reaches the library, so it shows unticked whatever its flag says. *@
+                                    <input class="form-check-input" type="checkbox" checked="@(title.Included && title.PromoteToLibrary)"
+                                           @onchange="e => title.PromoteToLibrary = e.Value is true"
                                            disabled="@(!title.Included)"
                                            title="@(title.Included ? "Copy this title into the media library on promote" : "Excluded titles aren't promoted")" />
                                 </td>
@@ -596,6 +724,7 @@
                         }
                     </tbody>
                 </table>
+                </div>
 
                 @* Submit affordances stay per-disc (the guided hand-off is one disc at a time); the single
                    Save button below the discs covers all the release + disc + title edits at once. Hidden
@@ -617,9 +746,17 @@
                         {
                             @* Guided per-disc hand-off (no session cookie); auto mode uses the one
                                release-level submit button below instead. *@
-                            <button class="btn btn-sm btn-success" @onclick="() => SubmitDiscAsync(release, disc.ContentHash)">
+                            var discMissing = ContributionRequirements.Missing(release);
+                            <button class="btn btn-sm btn-success" disabled="@(discMissing.Count > 0)"
+                                    @onclick="() => SubmitDiscAsync(release, disc.ContentHash)">
                                 Submit disc @disc.DiscNumber to TheDiscDB
                             </button>
+                            @if (discMissing.Count > 0)
+                            {
+                                <span class="text-warning small align-self-center">
+                                    TheDiscDB needs: @ContributionRequirements.Describe(discMissing).
+                                </span>
+                            }
                         }
                     </div>
                 }
@@ -644,10 +781,16 @@
                 <div class="d-flex gap-2 align-items-center mb-2">
                     @if (unsubmitted > 0)
                     {
-                        @* Hidden once every ready disc is submitted/imported — resubmit only via Reset. *@
-                        <button class="btn btn-sm btn-success" @onclick="() => SubmitReleaseAsync(release)">
+                        @* Hidden once every ready disc is submitted/imported — resubmit only via Reset. Disabled
+                           until the release details TheDiscDB requires are filled in. *@
+                        var missing = ContributionRequirements.Missing(release);
+                        <button class="btn btn-sm btn-success" disabled="@(missing.Count > 0)" @onclick="() => SubmitReleaseAsync(release)">
                             Submit release to TheDiscDB (@readyDiscs.Count disc@(readyDiscs.Count == 1 ? "" : "s"))
                         </button>
+                        @if (missing.Count > 0)
+                        {
+                            <span class="text-warning small">TheDiscDB needs: @ContributionRequirements.Describe(missing).</span>
+                        }
                     }
                     else
                     {
@@ -769,7 +912,7 @@
         // A blank field left over from a suppressed synthetic ASIN keeps the sentinel (edited.Asin is the
         // untouched in-memory value); a typed value replaces it, a cleared field nulls it.
         fresh.Asin = edited.Asin;
-        // Box cover: whatever the editor shows — an Amazon pull, a hand-pasted URL, or a cleared field.
+        // Box cover: whatever the editor shows — a hand-pasted URL, an upload, or a cleared field.
         fresh.CoverUrl = string.IsNullOrWhiteSpace(edited.CoverUrl) ? null : edited.CoverUrl.Trim();
         fresh.MediaType = edited.MediaType;
         fresh.IsBoxset = edited.IsBoxset;
@@ -807,6 +950,9 @@
                 freshTitle.Episode = editedTitle.Episode;
                 freshTitle.Included = editedTitle.Included;
                 freshTitle.PromoteToLibrary = editedTitle.PromoteToLibrary;
+                // The same suggestion run (not a newer one that landed since): keep whether it was used.
+                if (editedTitle.Proposal is { } ep && freshTitle.Proposal is { } fp && fp.CreatedAt == ep.CreatedAt)
+                    fp.Applied = ep.Applied;
                 // Box set: which movie (in fresh.Movies) this title belongs to.
                 freshTitle.MovieId = editedTitle.MovieId;
             }
@@ -870,7 +1016,269 @@
     protected override void OnInitialized()
     {
         Promoter.Changed += OnPromoterChanged;
+        Sheets.Changed += OnSheetsChanged;
+        Ai.Changed += OnAiChanged;
         _wasPromoting = Promoting;
+    }
+
+    // ---- AI suggestions ----
+
+    // The "what will be sent" confirmation for a suggestion run: release-wide (under Suggest names) or one
+    // disc's (under that disc's header), so it opens next to the button that asked for it.
+    private RenderFragment AiPreviewBox(Release release, ReleaseEvidence preview) => __builder =>
+    {
+        var settings = Ai.Settings;
+        var (images, bytes) = preview.Payload;
+                        <div class="border rounded p-2 small">
+                            @if (settings.Problem is { } problem)
+                            {
+                                <div class="text-warning mb-2">@problem</div>
+                                <button class="btn btn-sm btn-outline-secondary" @onclick='() => Ui.OpenSettings("ai")'>Open AI settings</button>
+                                <button class="btn btn-sm btn-link" @onclick="() => { _aiPreview = null; _aiPreviewDisc = null; }">Close</button>
+                            }
+                            else
+                            {
+                                var gap = _aiGap;
+                                var sheetsOn = Opts.CurrentValue.Features.ContactSheets;
+                                var offerSheets = sheetsOn && gap.NoSheet > 0 && !Sheets.IsRunning(release.Id);
+                                @if (sheetsOn && Sheets.IsRunning(release.Id))
+                                {
+                                    <div class="text-warning mb-2">
+                                        Contact sheets are still being made. Wait for them for better suggestions: without a
+                                        sheet the AI only sees a title's length and labels.
+                                    </div>
+                                }
+                                @if (gap.Gone > 0)
+                                {
+                                    <div class="text-warning mb-2">
+                                        @(gap.Gone >= preview.Titles.Count ? $"None of the {preview.Titles.Count} ripped files are" : $"{gap.Gone} of the {preview.Titles.Count} ripped files {(gap.Gone == 1 ? "is" : "are")}")
+                                        on disk any more (moved or deleted), so no contact sheets can be made for
+                                        @(gap.Gone == 1 ? "it" : "them") — the AI only gets lengths and labels. Re-rip the disc for better suggestions.
+                                    </div>
+                                }
+                                @if (offerSheets)
+                                {
+                                    <div class="text-warning mb-2">
+                                        @(gap.NoSheet >= preview.Titles.Count
+                                            ? $"None of the {preview.Titles.Count} ripped titles has a contact sheet yet"
+                                            : $"{gap.NoSheet} of the {preview.Titles.Count} ripped titles {(gap.NoSheet == 1 ? "has" : "have")} no contact sheet yet"),
+                                        so the AI would only see @(gap.NoSheet == 1 ? "its" : "their") length and labels and the names would be guesses.
+                                        Making them takes a few seconds per title, on this machine.
+                                    </div>
+                                }
+                                @if (gap.Ripping > 0)
+                                {
+                                    <div class="text-muted mb-2">
+                                        @gap.Ripping title@(gap.Ripping == 1 ? " is" : "s are") still ripping and won't be included —
+                                        suggest again once the rip finishes.
+                                    </div>
+                                }
+                                <div class="mb-2">
+                                    Will send
+                                    @if (images > 0)
+                                    {
+                                        <strong>@images contact sheet@(images == 1 ? "" : "s")</strong> <span>(~@(bytes / 1024) KB) and</span>
+                                    }
+                                    the metadata of @preview.Titles.Count title@(preview.Titles.Count == 1 ? "" : "s") (lengths, the disc's own
+                                    labels and menus@(preview.TmdbCandidates.Count > 0 ? ", TMDB matches" : "")) to
+                                    <strong>@settings.Provider.Name</strong> (<code>@settings.Model</code>), in about @(images + 1)
+                                    request@(images == 0 ? "" : "s")@(_aiPreviewDisc is int pd ? $", for disc {pd} only" : ""). No video, audio or files leave this machine.
+                                </div>
+                                @if (offerSheets)
+                                {
+                                    <button class="btn btn-sm btn-primary" @onclick="() => MakeSheetsThenSuggestAsync(release, _aiPreviewDisc)">Make contact sheets, then send</button>
+                                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => SuggestNamesAsync(release, _aiPreviewDisc)">Send without them</button>
+                                }
+                                else
+                                {
+                                    <button class="btn btn-sm btn-primary" @onclick="() => SuggestNamesAsync(release, _aiPreviewDisc)">Send</button>
+                                }
+                                <button class="btn btn-sm btn-link" @onclick="() => { _aiPreview = null; _aiPreviewDisc = null; }">Cancel</button>
+                            }
+                        </div>
+    };
+
+    private ReleaseEvidence? _aiPreview;
+    private string? _aiMessage;
+    private bool _aiMessageIsError;
+
+    private int? _aiPreviewDisc;
+
+    // "Move to…" a disc that belongs to another release: the releases it can go to, and the pick.
+    private string? _moveDisc;
+    private IReadOnlyList<Release>? _moveTargets;
+    private string? _moveTarget;
+    private bool _moving;
+
+    private async Task OpenMoveAsync(Release release, ReleaseDisc disc)
+    {
+        _error = null;
+        _moveTarget = null;
+        _moveDisc = disc.ContentHash;
+        _moveTargets = (await ReleaseStore.GetAllAsync())
+            .Where(r => r.Id != release.Id && !r.Identified && r.PromotedAt is null && r.Discs.Count > 0)
+            .ToList();
+    }
+
+    private async Task MoveDiscAsync(Release release, ReleaseDisc disc)
+    {
+        if (!Guid.TryParse(_moveTarget, out var target)) return;
+        _moving = true;
+        try
+        {
+            // Save edits first: the move works on the stored copies.
+            await SaveReleaseAsync(release);
+            _error = await Mover.MoveDiscAsync(release.Id, disc.ContentHash, target);
+            if (_error is null)
+            {
+                _moveDisc = null;
+                _moveTargets = null;
+                await NotifyChangedAsync();
+            }
+        }
+        finally
+        {
+            _moving = false;
+        }
+    }
+
+    private async Task PreviewSuggestAsync(Release release, int? discNumber = null)
+    {
+        _aiPreviewDisc = discNumber;
+        _aiMessage = null;
+        _aiPreview = await Ai.BuildEvidenceAsync(release.Id, discNumber);
+        _aiGap = EvidenceGap(release, discNumber);
+        if (_aiPreview is null) _aiMessage = "Save the release first.";
+    }
+
+    // What's running for the release in the background: AI naming wins over the sheets it waits on.
+    private string? Activity(Release release) =>
+        Ai.StatusFor(release.Id) is { } ai ? $"AI naming: {ai.TrimEnd('…')}"
+        : Sheets.ProgressFor(release.Id);
+
+    private bool _sheetsThenSend;
+    private (int NoSheet, int Gone, int Ripping) _aiGap;
+
+    // For the preview: ripped titles without a contact sheet that can still get one, ripped titles whose file
+    // is gone (no sheet possible), and titles still ripping (left out). Checked once, when the preview opens.
+    private static (int NoSheet, int Gone, int Ripping) EvidenceGap(Release release, int? discNumber = null)
+    {
+        var titles = release.Discs.Where(d => discNumber is null || d.DiscNumber == discNumber).SelectMany(d => d.Titles).ToList();
+        var unsheeted = titles.Where(t => t.RipStatus == RipJobStatus.Completed && !t.HasContactSheet).ToList();
+        var gone = unsheeted.Count(t => t.OutputPath is not { Length: > 0 } p || !File.Exists(p));
+        // Only included titles: ones left unticked at the scan stay "Queued" but never rip.
+        return (unsheeted.Count - gone, gone, titles.Count(t => t.Included && t.RipStatus is RipJobStatus.Running or RipJobStatus.Queued));
+    }
+
+    private async Task MakeSheetsThenSuggestAsync(Release release, int? discNumber = null)
+    {
+        _aiPreview = null;
+        _sheetsThenSend = true;
+        try
+        {
+            await Sheets.GenerateAsync(release.Id);
+        }
+        finally
+        {
+            _sheetsThenSend = false;
+        }
+        // Whatever came out, send: titles whose file is gone still go as metadata.
+        await SuggestNamesAsync(release, discNumber);
+    }
+
+    private async Task SuggestNamesAsync(Release release, int? discNumber = null)
+    {
+        _aiPreview = null;
+        _aiPreviewDisc = null;
+        var result = await Ai.SuggestAsync(release.Id, discNumber);
+        _aiMessageIsError = !result.Ok;
+        if (!result.Ok)
+        {
+            _aiMessage = result.Error;
+            return;
+        }
+        // Copy the recorded proposals onto the copy being edited, then fill only the blank names.
+        if (await ReleaseStore.GetAsync(release.Id) is { } fresh)
+        {
+            foreach (var disc in release.Discs)
+            foreach (var title in disc.Titles)
+                title.Proposal = fresh.FindDisc(disc.ContentHash)?.Titles.FirstOrDefault(t => t.Index == title.Index)?.Proposal ?? title.Proposal;
+        }
+        var (filled, leftOut) = ProposalApplier.ApplyCounts(release);
+        _aiMessage = $"Suggested {result.Proposals.Count} title(s), filled {filled} blank name(s){LeftOutNote(leftOut)}: " +
+                     $"review them, then Save. ({result.Requests} requests, {result.TotalTokens:N0} tokens)";
+    }
+
+    // Blank, included titles whose suggestion hasn't been applied yet.
+    private static int UnusedProposals(Release release) => release.Discs.SelectMany(d => d.Titles)
+        .Count(t => t.Included && t.Proposal is { Applied: false, Name.Length: > 0 } && string.IsNullOrWhiteSpace(t.DiscDbName));
+
+    private void UseAllProposals(Release release)
+    {
+        var (filled, leftOut) = ProposalApplier.ApplyCounts(release);
+        _aiMessageIsError = false;
+        _aiMessage = $"Filled {filled} name(s){LeftOutNote(leftOut)}: review them, then Save.";
+    }
+
+    private static string LeftOutNote(int leftOut) => leftOut switch
+    {
+        0 => "",
+        1 => " and left out 1 menu, logo or warning (TheDiscDB doesn't list those)",
+        _ => $" and left out {leftOut} menus, logos or warnings (TheDiscDB doesn't list those)",
+    };
+
+    private static void UseProposal(ReleaseTitle title, AiProposal proposal)
+    {
+        proposal.Applied = true;
+        title.Included = true; // using a left-out title's suggestion means contributing it after all
+        title.DiscDbName = proposal.Name;
+        title.Type = proposal.Type;
+        if (proposal.Type == "Episode")
+        {
+            title.Season = proposal.Season ?? title.Season;
+            title.Episode = proposal.Episode ?? title.Episode;
+        }
+        if (!proposal.Keep) title.PromoteToLibrary = false;
+    }
+
+    private static string ProposalTooltip(AiProposal p) =>
+        $"{p.Type}{(!p.Contribute ? ", not for TheDiscDB" : p.Keep ? "" : ", not for the library")}: {p.Reason} ({p.Model})";
+
+    private static string ConfidenceCss(double confidence) =>
+        confidence >= 0.8 ? "bg-success" : confidence >= 0.5 ? "bg-warning text-dark" : "bg-secondary";
+
+    private void OnAiChanged(Guid changedId)
+    {
+        if (changedId == Release.Id) InvokeAsync(StateHasChanged);
+    }
+
+    private async Task MakeSheetsAsync(Release release)
+    {
+        _error = null;
+        var made = await Sheets.GenerateAsync(release.Id);
+        if (made == 0)
+            _error = "No contact sheets were made — check that ffmpeg is installed (see Health) and the ripped files still exist.";
+    }
+
+    // Sheets are generated in the background (after a rip, or the button). When a run for this release
+    // ends, copy the fresh flags onto the in-memory copy being edited so the thumbnails appear without
+    // discarding unsaved edits.
+    private void OnSheetsChanged(Guid changedId)
+    {
+        if (changedId != Release.Id) return;
+        InvokeAsync(async () =>
+        {
+            if (!Sheets.IsRunning(changedId) && await ReleaseStore.GetAsync(changedId) is { } fresh)
+            {
+                foreach (var disc in Release.Discs)
+                foreach (var title in disc.Titles)
+                {
+                    title.HasContactSheet = fresh.FindDisc(disc.ContentHash)?.Titles
+                        .FirstOrDefault(t => t.Index == title.Index)?.HasContactSheet ?? title.HasContactSheet;
+                }
+            }
+            StateHasChanged();
+        });
     }
 
     // Reflect promote start/tick/finish. When a run this row was showing ends, reload the host list so the
@@ -895,6 +1303,8 @@
     public void Dispose()
     {
         Promoter.Changed -= OnPromoterChanged;
+        Sheets.Changed -= OnSheetsChanged;
+        Ai.Changed -= OnAiChanged;
         _debounceCts?.Cancel();
         _debounceCts?.Dispose();
     }
@@ -1207,6 +1617,11 @@
             release.Movies = BoxsetMovies.Derive(release);
     }
 
+    private static void UseSideNames(Dictionary<ReleaseDisc, string> sideNames)
+    {
+        foreach (var (disc, name) in sideNames) disc.DiscName = name;
+    }
+
     private static void AddMovie(Release release) => release.Movies.Add(new BoxsetMovie());
 
     // Remove a movie from the set and unassign any titles that pointed at it (they fall back to the
@@ -1243,6 +1658,10 @@
         : m.Year is null ? ("Needs year", "warning")
         : string.IsNullOrWhiteSpace(m.TmdbId) ? ("Needs TMDB", "info")
         : ("Ready", "success");
+
+    // Outlines a release field TheDiscDB requires while it's empty (not once the user opted out of contributing).
+    private static string? Needed(Release release, string field) =>
+        !release.ContributionSkipped && ContributionRequirements.Missing(release).Contains(field) ? "border-warning" : null;
 
     // A disc is submit-ready when every included title has a name.
     private static bool DiscTitlesNamed(ReleaseDisc disc) =>
@@ -1312,12 +1731,12 @@
 
     private static int? ParseNullableInt(string? value) => int.TryParse(value, out var n) ? n : null;
 
-    // The synthetic "LABEL-…" ASIN sentinel (disc-label releases with no real Amazon match) isn't a real
+    // The synthetic "LABEL-…" ASIN sentinel (disc-label releases) isn't a real
     // ASIN, so show a blank the user can fill rather than the placeholder value.
     private static string DisplayAsin(Release release) =>
         LabelRelease.IsSyntheticAsin(release.Asin) ? "" : release.Asin ?? "";
 
-    // No real ASIN on file: either the Amazon lookup found nothing (null) or the resolver fell back to the
+    // No real ASIN on file: either the release carries none (null) or the resolver fell back to the
     // synthetic disc-label sentinel. Drives the "set it manually" hint on the editor.
     private static bool HasRealAsin(Release release) =>
         !string.IsNullOrWhiteSpace(release.Asin) && !LabelRelease.IsSyntheticAsin(release.Asin);
@@ -1326,60 +1745,14 @@
     private static string? NormalizeAsin(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-    private bool _coverBusy;
     private string? _coverMessage;
     private bool _coverMessageIsError;
-
-    // The ASIN drives the disc's box art: on set/correct, pull the cover straight from that Amazon
-    // listing (the box cover, not a TMDB poster). Persisted on Save with the rest of the grid edits.
-    private async Task OnAsinChangedAsync(Release release, string? raw)
-    {
-        release.Asin = NormalizeAsin(raw);
-        _coverMessage = null;
-        if (HasRealAsin(release))
-            await LookupCoverAsync(release);
-    }
-
-    // Pull the box cover from the release's Amazon listing. Only overwrites the cover when Amazon returns
-    // an image, so a failed/blocked lookup leaves any hand-pasted URL intact and nudges the user to add one.
-    private async Task LookupCoverAsync(Release release)
-    {
-        if (!HasRealAsin(release))
-        {
-            _coverMessageIsError = true;
-            _coverMessage = "Set a real ASIN first, then fetch the cover from Amazon.";
-            return;
-        }
-
-        _coverBusy = true;
-        _coverMessage = null;
-        StateHasChanged();
-        try
-        {
-            var meta = await Amazon.LookupByAsinAsync(release.Asin!);
-            if (!string.IsNullOrWhiteSpace(meta?.ImageUrl))
-            {
-                release.CoverUrl = meta!.ImageUrl;
-                _coverMessageIsError = false;
-                _coverMessage = "Pulled the box cover from Amazon — Save to keep it.";
-            }
-            else
-            {
-                _coverMessageIsError = true;
-                _coverMessage = "Couldn't pull a cover from Amazon — paste a URL or upload your own image below.";
-            }
-        }
-        finally
-        {
-            _coverBusy = false;
-        }
-    }
 
     // Largest cover we'll inline as a data URI. Box art is small; 5 MB is a generous ceiling that keeps the
     // base64 out of "bloats the release row" territory while accepting any reasonable scan.
     private const long MaxCoverBytes = 5 * 1024 * 1024;
 
-    // Upload path for when Amazon is blocked and the user has no URL to paste: read the picked image and
+    // Upload path for when the user has no URL to paste: read the picked image and
     // inline it as a data URI on CoverUrl. Self-contained (no file paths to manage), previews immediately,
     // and round-trips through the store like any other cover; persisted on Save.
     private async Task OnCoverFileSelectedAsync(InputFileChangeEventArgs e)
@@ -1387,9 +1760,7 @@
         var file = e.File;
         if (file is null) return;
 
-        _coverBusy = true;
         _coverMessage = null;
-        StateHasChanged();
         try
         {
             if (!file.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
@@ -1418,10 +1789,6 @@
             _coverMessageIsError = true;
             _coverMessage = $"Couldn't read the image: {ex.Message}";
         }
-        finally
-        {
-            _coverBusy = false;
-        }
     }
 
     private void ClearCover(Release release)
@@ -1437,8 +1804,7 @@
     // Convention-default slugs (matching TheDiscDb's catalogue) shown as placeholders while blank. The
     // slug year is the release date's year (this edition's release), falling back to the film year.
     private static string ReleaseSlugDefault(Release release) =>
-        ContributionPlanBuilder.BuildReleaseSlug(
-            ContributionPlanBuilder.ReleaseSlugYear(release), release.Discs.FirstOrDefault()?.Format);
+        ContributionPlanBuilder.DefaultReleaseSlug(release, release.Discs.FirstOrDefault()?.Format);
 
     private static string DiscSlugDefault(Release release, ReleaseDisc disc) =>
         ContributionPlanBuilder.BuildDiscSlug(disc.Format, ContributionPlanBuilder.SameFormatOrdinal(release, disc));
@@ -1446,16 +1812,6 @@
     // Type-aware naming suggestion (placeholder) + rule (tooltip), matching how the DiscDB catalogue
     // names titles: exact movie title (+ cut in parens when a disc has several), bare episode title,
     // Title Case disc-menu names for extras.
-    private static string NamePlaceholder(Release release, ReleaseTitle title) => title.Type switch
-    {
-        "MainMovie" when !string.IsNullOrWhiteSpace(release.MediaTitle) => $"e.g. {release.MediaTitle}",
-        "MainMovie" => "Movie title",
-        "Episode" => "Episode title, e.g. Currahee",
-        "Trailer" => "e.g. Theatrical Trailer",
-        "DeletedScene" => "e.g. Deleted & Extended Scenes",
-        _ => "Menu name, e.g. Introduction by Ridley Scott",
-    };
-
     private static string NameHint(ReleaseTitle title) => title.Type switch
     {
         "MainMovie" => "The movie's exact title. If this disc has more than one cut, append the cut in parentheses — e.g. Kingdom of Heaven (Director's Cut), … (Theatrical), … (Extended Edition).",

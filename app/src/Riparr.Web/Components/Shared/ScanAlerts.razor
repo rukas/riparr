@@ -7,21 +7,6 @@
    drive status: these are wide decision/confirmation blocks that would squeeze the rail and
    push the drive cards out of view — the one thing the sticky rail exists to prevent. *@
 
-@if (Session.RipStartedMessage is { } started)
-{
-    <div class="alert alert-success alert-dismissible">
-        @started
-        @if (Session.RipStartedIdentify)
-        {
-            <div class="small mt-1">
-                This disc wasn't in TheDiscDB, so it's ripping to staging — name the titles under
-                <strong>Contributions</strong> afterwards, then promote them into your library.
-            </div>
-        }
-        <button type="button" class="btn-close" aria-label="Close" @onclick="Session.DismissRipStarted"></button>
-    </div>
-}
-
 @if (Session.ContinuingSet && Session.CurrentRelease is { } cont)
 {
     var ripping = Session.CurrentReleaseHasActiveRip;

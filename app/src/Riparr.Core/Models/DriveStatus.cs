@@ -29,7 +29,8 @@ public enum DriveDiscState
 /// A drive's slot on the scan page's drive board: the physical drive plus the state of the disc
 /// pipeline the insertion monitor is running for it. <see cref="MatchLabel"/> is the fast
 /// content-hash identification ("Title (Year)") available seconds after insertion, while the full
-/// scan (<see cref="Scan"/>) may still be minutes away.
+/// scan (<see cref="Scan"/>) may still be minutes away. <see cref="MatchedByUpc"/> marks a scan that
+/// was identified from a typed UPC rather than the disc hash, so the board keeps the UPC box editable.
 /// </summary>
 public sealed record DriveStatus(
     int Index,
@@ -38,4 +39,7 @@ public sealed record DriveStatus(
     DriveDiscState State,
     string? MatchLabel = null,
     ScanResult? Scan = null,
-    string? Error = null);
+    string? Error = null,
+    bool MatchedByUpc = false,
+    // Identified by accepting the scan's MatchSuggestion (its title layout), rather than its hash or a UPC.
+    bool MatchedBySuggestion = false);

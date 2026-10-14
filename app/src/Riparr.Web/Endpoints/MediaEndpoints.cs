@@ -2,6 +2,7 @@ using System.Text;
 using Microsoft.AspNetCore.Mvc;
 using Riparr.Core.Abstractions;
 using Riparr.Core.Models;
+using Riparr.Infrastructure.Evidence;
 
 namespace Riparr.Web.Endpoints;
 
@@ -26,6 +27,14 @@ public static class MediaEndpoints
                 return path is null
                     ? Results.NotFound()
                     : Results.File(path, "video/x-matroska", enableRangeProcessing: true);
+            });
+
+        // A title's contact sheet (identify rips), from the evidence store.
+        media.MapGet("/{releaseId:guid}/{disc:int}/{title:int}/sheet.jpg",
+            (Guid releaseId, int disc, int title, ContactSheetService sheets) =>
+            {
+                var path = sheets.SheetPath(releaseId, disc, title);
+                return File.Exists(path) ? Results.File(path, "image/jpeg") : Results.NotFound();
             });
 
         // One-click play: the browser downloads the .m3u, the OS opens it in VLC, and VLC streams

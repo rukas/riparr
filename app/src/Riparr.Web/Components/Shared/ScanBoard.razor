@@ -69,11 +69,23 @@ else
                             </div>
                             break;
                         case DriveDiscState.Scanned when d.Scan is not null:
+                            var lookingUp = _lookingUp.Contains(d.Index);
                             @if (d.Scan.Identified)
                             {
                                 <div class="small text-success">
-                                    ✓ <strong>@(d.MatchLabel ?? d.Scan.DiscName)</strong> — identified, nothing to type.
+                                    ✓ <strong>@(d.MatchLabel ?? d.Scan.DiscName)</strong>
                                 </div>
+                                @if (d.Scan.MatchedBy is { } matchedBy)
+                                {
+                                    <div class="small text-muted">
+                                        @matchedBy
+                                        @if (d.MatchedBySuggestion)
+                                        {
+                                            <button type="button" class="btn btn-link btn-sm p-0 align-baseline ms-1"
+                                                    @onclick="() => Monitor.MatchUpcAsync(d.Index, null)">Undo</button>
+                                        }
+                                    </div>
+                                }
                             }
                             else
                             {
@@ -81,22 +93,39 @@ else
                                     <span class="badge bg-warning text-dark">Not in TheDiscDB</span>
                                     <strong class="ms-1">@d.Scan.DiscName</strong>
                                 </div>
+                                @if (d.Scan.Suggestion is { } suggestion)
+                                {
+                                    @* Found by searching TheDiscDB for the disc's name and checking its titles line up:
+                                       its fingerprint didn't match (another pressing), so it's offered, not applied. *@
+                                    <div class="small border rounded p-2 mt-2">
+                                        Looks like <strong>@suggestion.Label</strong>: @suggestion.Describe().
+                                        <div class="mt-1">
+                                            <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => Monitor.UseSuggestion(d.Index)">Use this</button>
+                                        </div>
+                                    </div>
+                                }
                             }
                             <div class="d-flex gap-2 align-items-center mt-2 flex-wrap">
-                                <button class="btn btn-primary btn-sm" @onclick="() => ReviewAsync(d)">Review &amp; rip</button>
+                                <button class="btn btn-primary btn-sm" disabled="@lookingUp" @onclick="() => ReviewAsync(d)">Review &amp; rip</button>
                                 <button class="btn btn-outline-secondary btn-sm" @onclick="() => EjectAsync(d.Index)">Eject</button>
                             </div>
-                            @if (!d.Scan.Identified)
+                            @if (!d.Scan.Identified || d.MatchedByUpc)
                             {
                                 @* The full rationale lives on the tooltip rather than as body copy — it's
                                    reference material, and the rail's job is at-a-glance drive status. *@
-                                <div class="input-group input-group-sm mt-2"
-                                     title="Fetches the title, year, and cover from Amazon so the disc stages with real metadata even when TheDiscDB has nothing. Also re-checks TheDiscDB by UPC, which occasionally matches a catalogued release whose disc hash isn't recorded.">
-                                    <input class="form-control" placeholder="UPC, e.g. 032429244482"
-                                           @bind="_upcInput[d.Index]" @bind:event="oninput" />
-                                    <button class="btn btn-outline-primary" disabled="@(!IsLikelyUpc(UpcFor(d.Index)))"
-                                            @onclick="() => Monitor.RequestScan(d.Index, UpcFor(d.Index))">Look up</button>
+                                <div class="d-flex align-items-center gap-2 mt-2"
+                                     title="Type the barcode number from the box and TheDiscDB is checked by UPC — about one in ten of its releases has no disc hash, so this can find a match the scan couldn't. Either way the UPC goes on the release.">
+                                    <input class="form-control form-control-sm" placeholder="UPC, e.g. 032429244482"
+                                           @bind="_upcInput[d.Index]" @bind:event="oninput" @bind:after="() => OnUpcChangedAsync(d.Index)" />
+                                    @if (lookingUp)
+                                    {
+                                        <span class="spinner-border spinner-border-sm flex-shrink-0" role="status" aria-label="Looking up UPC"></span>
+                                    }
                                 </div>
+                                @if (!lookingUp && !d.Scan.Identified && _notFound.Contains(d.Index))
+                                {
+                                    <div class="small text-muted mt-1">No TheDiscDB release for that UPC — it'll still go on the release.</div>
+                                }
                             }
                             break;
                         case DriveDiscState.ScanFailed:
@@ -137,15 +166,75 @@ else
     private void RefreshBoard()
     {
         _driveBoard = Monitor.GetStatuses();
-        // Seed the per-drive UPC inputs so the indexer @bind never reads a missing key.
-        foreach (var d in _driveBoard) _upcInput.TryAdd(d.Index, "");
+        // Seed the per-drive UPC inputs so the indexer @bind never reads a missing key, and clear a
+        // drive's UPC once its disc is gone or being re-scanned so it doesn't carry over to the next one.
+        foreach (var d in _driveBoard)
+        {
+            if (d.State is DriveDiscState.Scanned or DriveDiscState.Ripping) _upcInput.TryAdd(d.Index, "");
+            else
+            {
+                _upcInput[d.Index] = "";
+                _notFound.Remove(d.Index);
+            }
+        }
     }
 
     private string UpcFor(int index) => _upcInput.GetValueOrDefault(index, "").Trim();
 
-    // Pull a finished monitor scan into this session and enter Review.
-    private Task ReviewAsync(DriveStatus d) =>
-        d.Scan is null ? Task.CompletedTask : Session.AdoptScanAsync(d.Index, d.Scan);
+    // Per-drive UPC lookup state for this circuit: the in-flight lookup (superseded by further typing)
+    // and the drives whose last lookup found nothing.
+    private readonly Dictionary<int, CancellationTokenSource> _lookupCts = [];
+    private readonly HashSet<int> _lookingUp = [];
+    private readonly HashSet<int> _notFound = [];
+
+    // Look the UPC up as soon as the box holds a plausible one. A short pause lets a 13-digit EAN finish
+    // typing before its 12-digit prefix is queried; clearing the box drops a previous UPC match.
+    private async Task OnUpcChangedAsync(int index)
+    {
+        if (_lookupCts.Remove(index, out var previous)) previous.Cancel();
+        _notFound.Remove(index);
+
+        var upc = UpcFor(index);
+        if (!IsLikelyUpc(upc))
+        {
+            _lookingUp.Remove(index);
+            if (_driveBoard.Any(d => d.Index == index && d.MatchedByUpc)) await Monitor.MatchUpcAsync(index, null);
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        _lookupCts[index] = cts;
+        _lookingUp.Add(index);
+        try
+        {
+            await Task.Delay(400, cts.Token);
+            var matched = await Monitor.MatchUpcAsync(index, upc, cts.Token);
+            if (cts.IsCancellationRequested) return;
+            if (!matched) _notFound.Add(index);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        finally
+        {
+            if (_lookupCts.GetValueOrDefault(index) == cts)
+            {
+                _lookupCts.Remove(index);
+                _lookingUp.Remove(index);
+            }
+        }
+    }
+
+    // Pull a finished monitor scan into this session and enter Review. A UPC typed but not looked up
+    // still rides along, so the release can join its set and the contribution has it pre-filled.
+    private Task ReviewAsync(DriveStatus d)
+    {
+        if (d.Scan is null) return Task.CompletedTask;
+        var upc = UpcFor(d.Index);
+        var scan = d.Scan.Upc is null && IsLikelyUpc(upc) ? d.Scan with { Upc = upc } : d.Scan;
+        return Session.AdoptScanAsync(d.Index, scan);
+    }
 
     private async Task EjectAsync(int index)
     {
@@ -155,5 +244,9 @@ else
 
     private void OnMonitorChanged() => InvokeAsync(() => { RefreshBoard(); StateHasChanged(); });
 
-    public void Dispose() => Monitor.Changed -= OnMonitorChanged;
+    public void Dispose()
+    {
+        Monitor.Changed -= OnMonitorChanged;
+        foreach (var cts in _lookupCts.Values) cts.Cancel();
+    }
 }
