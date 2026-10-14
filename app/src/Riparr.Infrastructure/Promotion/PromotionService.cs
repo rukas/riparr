@@ -138,11 +138,14 @@ public sealed class PromotionService(
             var updated = await releases.UpdateAsync(releaseId, fresh =>
             {
                 fresh.MediaFolder = plan.MediaFolderName;
-                foreach (var (discNumber, titleIndex, newPath) in moved)
+                foreach (var (discNumber, titleIndex, part, newPath) in moved)
                 {
                     var disc = fresh.Discs.FirstOrDefault(d => d.DiscNumber == discNumber);
                     var title = disc?.Titles.FirstOrDefault(t => t.Index == titleIndex);
-                    if (title is not null) title.OutputPath = newPath;
+                    if (part is int number && title?.Parts.FirstOrDefault(p => p.Number == number) is { } split)
+                        split.OutputPath = newPath;
+                    else if (part is null && title is not null)
+                        title.OutputPath = newPath;
                     // Repoint the disc only once everything moved: after a partial run, leftovers still
                     // live in the staging directory, and a re-run finds them through it.
                     if (disc is not null && fullSuccess) disc.OutputDirectory = plan.DestinationDirectory;
@@ -264,9 +267,7 @@ public sealed class PromotionService(
         if (!string.IsNullOrWhiteSpace(disc.OutputDirectory)) dirs.Add(disc.OutputDirectory);
 
         var files = disc.Titles
-            .Select(t => t.OutputPath)
-            .Where(p => !string.IsNullOrWhiteSpace(p))
-            .Select(p => p!)
+            .SelectMany(t => t.RippedFiles)
             .Distinct(StringComparer.OrdinalIgnoreCase);
 
         var deleted = DeleteFiles(files, d => { if (d is { } dir) dirs.Add(dir); }, "Remove-disc", errors);
@@ -304,9 +305,8 @@ public sealed class PromotionService(
             TrackDir(disc.OutputDirectory);
 
             var files = disc.Titles
-                .Select(t => t.OutputPath)
-                .Where(p => !string.IsNullOrWhiteSpace(p) && PromotionPlanner.IsStaged(p!, identifyRoot))
-                .Select(p => p!)
+                .SelectMany(t => t.RippedFiles)
+                .Where(p => PromotionPlanner.IsStaged(p, identifyRoot))
                 .Distinct(StringComparer.OrdinalIgnoreCase);
 
             deleted += DeleteFiles(files, TrackDir, "Delete-release", errors);
@@ -363,10 +363,10 @@ public sealed class PromotionService(
         if (remaining.Count == 0) Directory.Delete(dir);
     }, dir);
 
-    private (List<(int DiscNumber, int TitleIndex, string NewPath)> Moved, List<string> SkippedMissing, List<string> Errors)
+    private (List<(int DiscNumber, int TitleIndex, int? Part, string NewPath)> Moved, List<string> SkippedMissing, List<string> Errors)
         ExecuteMoves(PromotionPlan plan, IProgress<PromotionProgress>? progress)
     {
-        var moved = new List<(int, int, string)>();
+        var moved = new List<(int, int, int?, string)>();
         var skippedMissing = new List<string>();
         var errors = new List<string>();
 
@@ -396,7 +396,7 @@ public sealed class PromotionService(
             {
                 if (sourceExists)
                     TryDelete(() => File.Delete(move.SourcePath), move.SourcePath);
-                moved.Add((move.DiscNumber, move.TitleIndex, move.DestinationPath));
+                moved.Add((move.DiscNumber, move.TitleIndex, move.PartNumber, move.DestinationPath));
                 continue;
             }
 
@@ -412,7 +412,7 @@ public sealed class PromotionService(
                 var target = OutputPathBuilder.NonColliding(move.DestinationPath);
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 File.Move(move.SourcePath, target);
-                moved.Add((move.DiscNumber, move.TitleIndex, target));
+                moved.Add((move.DiscNumber, move.TitleIndex, move.PartNumber, target));
             }
             catch (Exception ex)
             {
