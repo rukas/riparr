@@ -275,31 +275,40 @@ boundary signals + AI answers, with the menu answer taken as given when present.
 proposal with a confidence and a plain reason ("menu: Episodes 1–2 start at chapters 1 and 7"; "fade to
 black + 3 s silence at chapter 7, parts 43:58 / 44:12 match TMDB 44 / 44 min").
 
-- [ ] **8a Core (pure):** `EpisodeSplitPlanner` (candidates, menu episode starts, DP over chapter
-      marks, confidence/reason) + model: `ReleaseTitle.ChapterStarts`, `ReleaseTitle.SplitProposal`
-      (suggested boundary chapters, part lengths, source, confidence, reason), `ReleaseTitle.Parts`
-      (`TitlePart`: first chapter, start/end seconds, name/type/season/episode, output path). Tests:
-      synthetic chapter layouts (act breaks vs episode breaks), menu cases, k unknown.
-- [ ] **8b Infrastructure:** ffprobe chapters, black/silence probes around marks, ffmpeg split
-      (`-ss`/`-to` input seek on chapter times, `-map 0 -c copy`, chapters kept and rebased per part),
-      run after the identify rip's contact sheets. Part files sit next to the staged title
-      (`…_t01.part1.mkv`); undo deletes them. Test against a real two-episode DVD rip.
-- [ ] **8c Release flow:** promotion moves parts (each named like any episode) instead of the whole
-      file, and cleans the whole file up; a split title's contribution name/type/season/episode derive
-      from its parts; media endpoints and play links address parts; evidence janitor unchanged.
-- [ ] **8d UI:** on the naming grid, a split-proposal strip under the title ("Looks like 2 episodes —
-      split at chapter 7 (43:58)", before/after frames, Split / Not episodes / pick another chapter),
-      then one sub-row per part with its own name/season/episode and play link. Existing AI naming and
-      TMDB episode matching fill parts like titles.
-- [ ] **8e AI boundary check:** prompt `split-boundary.v1.md`, behind the AI switch; feature flag
-      Features → Episode splitting (default on, since 1–5 are local).
-- [ ] **8f Read-error warning** (found on *Smallville S3 D1*, 2026-10-13): MakeMKV dropped 2 of 4
-      episode titles as "fake" after uncorrectable read errors (MSG 2003), so the disc looked like 2
-      titles holding 4 episodes. The DVD title table lists every title, so compare it with what MakeMKV
-      returned and warn on the drive card / review: "The disc lists 4 episode-length titles but only 2
-      could be read: clean the disc and scan again." Read errors also explain a slow scan (550 s here).
+- [x] **8a Core (pure)** — done 2026-10-14: `Splitting/EpisodeSplitPlanner` (candidate check, typical
+      episode length, DVD episode-menu starts, DP over chapter marks, confidence + reason) and the model:
+      `ReleaseTitle.ChapterStarts` / `SplitProposal` / `Parts` (`TitlePart`). Marks are scored against the
+      title's own marks, not absolute thresholds (see the findings below).
+- [x] **8b Infrastructure** — done: `IEpisodeSplitTools` on `FfmpegFrameExtractor` (ffprobe chapters,
+      `blackdetect` + `silencedetect` in a ±8 s window per mark, 3×2 mark picture, stream-copy cut with
+      its own chapters from an ffmetadata file), `EpisodeSplitService` (detect after the identify rip's
+      contact sheets, split, undo, dismiss). Part files: `…_t00.part1.mkv` next to the title.
+- [x] **8c Release flow** — done: promotion moves parts (named as episodes) and cleans up the whole file;
+      re-scans keep the split; deleting or moving a disc takes the part files; `/api/media/…/part/{n}` and
+      `/mark/{chapter}.jpg`; `TitleSplit.SyncTitle` names the contribution title "A / B".
+- [x] **8d UI** — done: proposal strip (count, lengths, chapters, reason, mark pictures; Split / Different
+      chapters… / Not episodes), per-episode sub-rows, Undo split, "Split by chapter…" on long titles,
+      "Find joined episodes" for rips made before this existed.
+- [x] **8e AI boundary check** — done: `OpenAiSplitBoundaryJudge` + `split-boundary.v1.md`, the
+      chosen marks plus runners-up only. Frames go to the provider only on "Find joined episodes" or after a
+      rip with automatic suggestions on. Settings → Features → Episode splitting (default on).
+- [x] **8f Read-error warning** — done: `UnreadTitles` compares the IFO title table with MakeMKV's
+      titles (ignoring play-alls) and the Review screen + naming grid say what's missing and how many read
+      errors there were. On the real Smallville S3 D1 scan: "title 4, 41:37; title 5, 43:58 … 5 read errors".
+- [ ] Next: AI names for parts (contact sheet + dialogue per part, keyed `d1t00p1`, TMDB episode match).
 - [ ] Later: remember a confirmed split by content hash + title, so a re-rip (or a DiscDB-matched rip
       of the same disc) splits without asking. Blu-ray: same approach by playlist marks, untested.
+
+**Findings (real title: Smallville S01E02 + S01E03 DVD remuxes joined with their chapters, 89 min, 12
+chapters).** Every act break fades to black (~2 s) and dips the sound (~1.2 s), so absolute thresholds
+can't tell them from the episode change (4.5 s black, 4.1 s silence); relative to the title's own marks
+it stands out. Lengths alone pick the wrong mark: the credits get their own 42 s chapter (6), which
+splits the length more evenly than the real boundary (7). The layout cue (a mark right after a chapter
+as short as the title's last one) and "black ≥ 8 s at the mark = credits rolling" fix it. 11 marks
+measure in 4 s; the cut takes ~6 s per episode locally and matches the original episode files to within
+a frame. Gemini (gemini-flash, low reasoning) scored the change ending 1.0 / beginning 0.95 and every act
+break ≤ 0.05; it scores one-sided marks (credits starting, a title sequence after a cold open) high on
+one side only, so the weaker side counts for half.
 
 ---
 
