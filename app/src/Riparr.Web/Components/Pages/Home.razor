@@ -121,6 +121,14 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
         </div>
     }
 
+    @* A damaged DVD: MakeMKV dropped titles the disc lists (read errors), so fewer titles show than it holds. *@
+    @if (Features.DiscHints && Riparr.Core.Evidence.UnreadTitles.Check(result.DiscInfo, result.Hints?.Dvd) is { } unread)
+    {
+        <div class="alert alert-warning py-2 small mb-3" role="alert" style="max-width: 48rem;">
+            <strong>⚠ Not everything on this disc could be read.</strong> @unread.Message
+        </div>
+    }
+
     @* How it was matched when that's worth knowing (by title layout; a catalogue UPC that differs from the
        one typed) and anything MakeMKV or the mapping flagged. *@
     @if (result.Messages.Count > 0)

@@ -30,6 +30,7 @@
 @inject AiIdentifyService Ai
 @inject EpisodeSplitService Splits
 @using Riparr.Core.Splitting
+@using Riparr.Core.Evidence
 @inject UiState Ui
 @inject IOptionsMonitor<RiparrOptions> Opts
 @inject IJSRuntime JS
@@ -535,6 +536,10 @@
                         </button>
                     </div>
                 </div>
+                @if (Opts.CurrentValue.Features.DiscHints && UnreadTitles.Check(disc.DiscInfo, disc.Hints?.Dvd) is { } unread)
+                {
+                    <div class="text-warning small mb-1" style="max-width: 48rem;">⚠ @unread.Message</div>
+                }
                 @* Its own line: the disc header's inputs would otherwise be squeezed by the text. *@
                 @if (Splits.ProgressFor(release.Id) is { } splitProgress)
                 {
