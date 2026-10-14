@@ -20,10 +20,15 @@ public sealed record TitleEvidence(
     IReadOnlyList<string> AudioLanguages,
     byte[]? ContactSheet,
     byte[]? SubtitleSheet = null,
-    string? Dialogue = null)
+    string? Dialogue = null,
+    int? Part = null)
 {
-    /// <summary>"d1t07" — how prompts and responses refer to a title.</summary>
-    public string Key => $"d{DiscNumber}t{TitleIndex:00}";
+    /// <summary>"d1t07" — how prompts and responses refer to a title; "d1t00p2" for the second episode
+    /// cut out of a split title (<see cref="Part"/>).</summary>
+    public string Key => KeyOf(DiscNumber, TitleIndex, Part);
+
+    public static string KeyOf(int discNumber, int titleIndex, int? part) =>
+        part is int p ? $"d{discNumber}t{titleIndex:00}p{p}" : $"d{discNumber}t{titleIndex:00}";
 }
 
 /// <summary>A release's evidence: its titles plus disc-level hints and TMDB candidates.</summary>
@@ -76,7 +81,12 @@ public sealed record TitleProposal(
     bool Keep,
     double Confidence,
     string Reason,
-    bool Contribute = true);
+    bool Contribute = true,
+    int? Part = null)
+{
+    /// <summary>The key of the title (or split-off episode) this proposal is for.</summary>
+    public string Key => TitleEvidence.KeyOf(DiscNumber, TitleIndex, Part);
+}
 
 /// <summary>Outcome of one identify run.</summary>
 public sealed record IdentificationResult(

@@ -39,6 +39,14 @@ public static class MediaEndpoints
                     : Results.File(path, "video/x-matroska", enableRangeProcessing: true);
             });
 
+        // The contact sheet of one episode of a split title.
+        media.MapGet("/{releaseId:guid}/{disc:int}/{title:int}/part/{part:int}/sheet.jpg",
+            (Guid releaseId, int disc, int title, int part, ContactSheetService sheets) =>
+            {
+                var path = sheets.SheetPath(releaseId, disc, title, part);
+                return File.Exists(path) ? Results.File(path, "image/jpeg") : Results.NotFound();
+            });
+
         // The frames either side of a chapter mark proposed as an episode change.
         media.MapGet("/{releaseId:guid}/{disc:int}/{title:int}/mark/{chapter:int}.jpg",
             (Guid releaseId, int disc, int title, int chapter, EpisodeSplitService splits) =>
