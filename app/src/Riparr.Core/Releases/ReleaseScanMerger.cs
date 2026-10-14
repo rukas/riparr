@@ -56,7 +56,9 @@ public static class ReleaseScanMerger
 
         // Prefer the content-hash-matched catalogue slot; for an existing disc keep its current number
         // (a re-scan must not renumber a Track B disc to max+1); else let the planner pick.
-        var preferredSlot = scan.MatchedDiscIndex is int mi ? mi + 1 : disc?.DiscNumber;
+        var preferredSlot = scan.MatchedDiscIndex is int mi
+            ? CatalogDiscNumber.For(mi, scan.ReleaseDiscs?.Select(d => d.Index) ?? [])
+            : disc?.DiscNumber;
         var usedSlots = release.Discs.Where(d => d != disc).Select(d => d.DiscNumber);
         var discNumber = RipSetPlanner.AssignDiscNumber(preferredSlot, scan.Identified ? scan.DiscCount : null, usedSlots);
 
@@ -151,6 +153,8 @@ public static class ReleaseScanMerger
         disc.ContentHash = info.ContentHash;
         disc.RawLog = scan.RawMakeMkvOutput;
         disc.DiscInfo = info;
+        // A re-scan that couldn't read the filesystem (unmounted in Docker) keeps what an earlier one found.
+        disc.Hints = scan.Hints ?? disc.Hints;
         disc.Titles = scan.Titles.Select(st =>
         {
             prior.TryGetValue(st.LocalIndex, out var old);

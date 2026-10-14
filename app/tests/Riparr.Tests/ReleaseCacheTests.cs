@@ -38,10 +38,10 @@ public class ReleaseCacheTests
     {
         var discDb = new CountingDiscDb();
         var cache = new InMemoryReleaseCache();
-        var resolver = new ReleaseResolver(discDb, new NoAmazon(), new NoDrives(), cache);
+        var resolver = new ReleaseResolver(discDb, cache);
 
-        var first = await resolver.ResolveAsync("UPC1", new DiscInfo(), 0);
-        var second = await resolver.ResolveAsync("UPC1", new DiscInfo(), 0);
+        var first = await resolver.ResolveAsync("UPC1", new DiscInfo());
+        var second = await resolver.ResolveAsync("UPC1", new DiscInfo());
 
         Assert.Same(first, second);          // same cached instance
         Assert.Equal(1, discDb.UpcCallCount); // queried once, not twice
@@ -59,22 +59,5 @@ public class ReleaseCacheTests
         }
         public Task<ReleaseResult?> GetByAsinAsync(string asin, CancellationToken ct = default) =>
             Task.FromResult<ReleaseResult?>(null);
-    }
-
-    private sealed class NoAmazon : IAmazonScraper
-    {
-        public Task<AmazonMetadata?> LookupByUpcAsync(string upc, CancellationToken ct = default) =>
-            Task.FromResult<AmazonMetadata?>(null);
-        public Task<AmazonMetadata?> LookupByAsinAsync(string asin, CancellationToken ct = default) =>
-            Task.FromResult<AmazonMetadata?>(null);
-    }
-
-    private sealed class NoDrives : IDriveService
-    {
-        public Task<IReadOnlyList<OpticalDrive>> ListDrivesAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<OpticalDrive>>([]);
-        public Task<DiscStructure?> ReadDiscStructureAsync(int driveIndex, CancellationToken ct = default) =>
-            Task.FromResult<DiscStructure?>(null);
-        public Task EjectAsync(int driveIndex, CancellationToken ct = default) => Task.CompletedTask;
     }
 }

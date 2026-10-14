@@ -31,7 +31,9 @@ public static class MockFixtureBuilder
                         ChannelLayout: NullIfEmpty(tr.ChannelLayout),
                         VideoSize: NullIfEmpty(tr.VideoSize),
                         Flags: tr.StreamFlags,
-                        TreeInfo: NullIfEmpty(tr.TreeInfo))).ToList()))
+                        TreeInfo: NullIfEmpty(tr.TreeInfo))).ToList(),
+                    Comment: NullIfEmpty(t.Comment),
+                    OriginalTitleId: NullIfEmpty(t.OriginalTitleId)))
                 .ToList(),
             Structure: (structureFiles ?? [])
                 .Select(f => new MockFileFixture(f.Name, f.Size))

@@ -54,6 +54,10 @@ public sealed class LocalTrack
     /// <summary>Video frame size (SINFO code 19), e.g. "3840x2160".</summary>
     public string VideoSize { get; set; } = "";
 
+    /// <summary>Video display aspect ratio (SINFO code 20), e.g. "16:9" or "4:3" — what tells the two sides
+    /// of a multi-aspect DVD apart.</summary>
+    public string AspectRatio { get; set; } = "";
+
     /// <summary>Raw AP_AVStreamFlag_* bitmask (SINFO code 22).</summary>
     public int StreamFlags { get; set; }
 

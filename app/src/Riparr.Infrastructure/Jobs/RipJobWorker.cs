@@ -6,6 +6,8 @@ using Riparr.Core.Configuration;
 using Riparr.Core.Metadata;
 using Riparr.Core.Models;
 using Riparr.Core.Releases;
+using Riparr.Infrastructure.Evidence;
+using Riparr.Infrastructure.Identify;
 using Riparr.Infrastructure.Io;
 
 namespace Riparr.Infrastructure.Jobs;
@@ -17,7 +19,7 @@ namespace Riparr.Infrastructure.Jobs;
 /// <see cref="IMakeMkvClient"/> into a per-job staging folder (moving MakeMKV's
 /// <c>title*.mkv</c> output to the resolved Plex name with file-unlock polling), then ejects.
 /// </summary>
-public sealed class RipJobWorker(
+public sealed partial class RipJobWorker(
     IRipJobQueue queue,
     IRipJobStore store,
     IReleaseStore releases,
@@ -25,7 +27,9 @@ public sealed class RipJobWorker(
     IDriveService drives,
     IHttpClientFactory httpClientFactory,
     IOptionsMonitor<RiparrOptions> options,
-    ILogger<RipJobWorker> logger) : BackgroundService
+    ILogger<RipJobWorker> logger,
+    ContactSheetService? contactSheets = null,
+    AiIdentifyService? aiIdentify = null) : BackgroundService
 {
     // Tail of the processing chain per drive index; touched only from the dispatcher loop.
     private readonly Dictionary<int, Task> _driveTails = [];
@@ -85,7 +89,16 @@ public sealed class RipJobWorker(
         {
             await WriteArtworkAsync(job, ct);
 
-            foreach (var title in job.Titles)
+            var plan = PlanRip(job);
+            if (plan is not null) logger.LogInformation("Rip plan for '{DiscName}': {Mode} — {Reason}", job.DiscName, plan.Mode, plan.Reason);
+            if (plan is { Mode: RipMode.OnePass })
+            {
+                logger.LogInformation("Ripping {Count} titles of '{DiscName}' in one MakeMKV pass: {Reason}",
+                    job.Titles.Count, job.DiscName, plan.Reason);
+                job.OnePass = true;
+                anyFailed = !await RipOnePassAsync(job, minLength, plan.SelectionRule, ct);
+            }
+            else foreach (var title in job.Titles)
             {
                 ct.ThrowIfCancellationRequested();
                 title.Status = RipJobStatus.Running;
@@ -135,7 +148,108 @@ public sealed class RipJobWorker(
         // Keep the disc in on failure so "Retry failed" from the Rips page can re-rip it.
         if (job.Status is RipJobStatus.Completed or RipJobStatus.Canceled)
             await TryEjectAsync(job.DriveIndex);
+
+        // Identify rips get contact sheets for naming. Off the drive's queue (the next disc can start
+        // ripping) and best-effort: the service never throws, and a rip never waits on or fails by it.
+        if (job.IdentifyMode && job.ReleaseId is Guid releaseId && contactSheets is not null
+            && options.CurrentValue.Features.ContactSheets
+            && job.Titles.Any(t => t.Status == RipJobStatus.Completed))
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await contactSheets.GenerateAsync(releaseId);
+                    // Opt-in only (AI enabled + automatic suggestions): name this disc's titles straight away.
+                    if (aiIdentify is not null) await aiIdentify.AutoSuggestAsync(releaseId, job.DiscNumber);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Post-rip evidence step failed for release {ReleaseId}", releaseId);
+                }
+            });
+        }
     }
+
+    // One makemkvcon run per title rescans the disc each time; one "all" run scans once but also reads the
+    // titles nobody picked. RipBatchPlanner decides from the timed scan, the titles' sizes and free space.
+    private RipPlan? PlanRip(RipJob job)
+    {
+        if (!options.CurrentValue.Features.OnePassRipping || !makeMkv.SupportsRipAll || job.DiscInfo is not { } disc)
+            return null;
+        return RipBatchPlanner.Plan(
+            disc.Titles,
+            job.Titles.Select(t => t.TitleIndex).ToList(),
+            job.Titles.ToDictionary(t => t.TitleIndex, t => t.SelectionRule),
+            disc.ScanSeconds,
+            DiskSpace.FreeBytes(job.OutputDirectory));
+    }
+
+    // Rip every title in one run, keep the selected ones (MakeMKV names files "..._tNN.mkv" by title number,
+    // the same numbering as the scan since the min length matches) and leave the rest for staging cleanup.
+    // Returns false when any selected title didn't come out.
+    private async Task<bool> RipOnePassAsync(RipJob job, int minLength, string? selectionRule, CancellationToken ct)
+    {
+        foreach (var t in job.Titles) t.Status = RipJobStatus.Running;
+        ClearStalePartials(job.StagingDirectory);
+        try
+        {
+            await foreach (var progress in makeMkv
+                .RipAllAsync(job.DriveIndex, job.StagingDirectory, minLength, selectionRule, ct)
+                .WithCancellation(ct))
+            {
+                job.Progress = progress;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "One-pass rip failed for disc '{DiscName}'", job.DiscName);
+            foreach (var t in job.Titles)
+            {
+                t.Status = RipJobStatus.Failed;
+                t.Error = ex.Message;
+            }
+            return false;
+        }
+
+        var outputs = new DirectoryInfo(job.StagingDirectory).GetFiles("*.mkv")
+            .Select(f => (File: f, Match: TitleSuffix().Match(f.Name)))
+            .Where(x => x.Match.Success)
+            .GroupBy(x => int.Parse(x.Match.Groups[1].Value))
+            .ToDictionary(g => g.Key, g => g.First().File);
+
+        var allOk = true;
+        foreach (var title in job.Titles)
+        {
+            if (outputs.TryGetValue(title.TitleIndex, out var file))
+            {
+                try
+                {
+                    await FinalizeFileAsync(file, job.OutputDirectory, title);
+                    title.Status = RipJobStatus.Completed;
+                    continue;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    title.Error = ex.Message;
+                }
+            }
+            else
+            {
+                title.Error = "MakeMKV didn't write this title.";
+            }
+            title.Status = RipJobStatus.Failed;
+            allOk = false;
+        }
+        return allOk;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"_t(\d+)\.mkv$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex TitleSuffix();
 
     // Best-effort: anything left in staging is a canceled/failed partial — worthless.
     private void TryCleanupStaging(RipJob job)
@@ -202,6 +316,11 @@ public sealed class RipJobWorker(
         if (newest is null)
             throw new InvalidOperationException($"Rip finished but no .mkv file appeared in {stagingDir}.");
 
+        await FinalizeFileAsync(newest, finalDir, title);
+    }
+
+    private async Task FinalizeFileAsync(FileInfo newest, string finalDir, RipJobTitle title)
+    {
         // OutputFileName is a path relative to the media folder (e.g. "Season 01/Show - S01E01 - Title").
         var relative = title.OutputFileName.Replace('/', Path.DirectorySeparatorChar);
         var target = OutputPathBuilder.NonColliding(Path.Combine(finalDir, relative + ".mkv"));

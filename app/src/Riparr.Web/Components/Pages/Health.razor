@@ -2,6 +2,8 @@
 @rendermode InteractiveServer
 @using Riparr.Infrastructure.Services
 @inject HealthService HealthSvc
+@inject Riparr.Infrastructure.Identify.AiIdentifyService Ai
+@implements IDisposable
 
 <PageTitle>Health</PageTitle>
 
@@ -43,6 +45,49 @@ else
                 <td>@Badge(_status.DriveAccess)</td>
             </tr>
             <tr>
+                <td>ffmpeg <span class="text-muted small">(contact sheets)</span></td>
+                <td>
+                    @if (_status.FfmpegVersion is { } ffmpeg)
+                    {
+                        <span class="badge bg-success" title="@ffmpeg">Yes</span>
+                        <span class="text-muted small ms-1">@ffmpeg.Replace("ffmpeg version ", "").Split(' ')[0]</span>
+                    }
+                    else
+                    {
+                        <span class="badge bg-secondary">No</span>
+                        <span class="text-muted small ms-1">set its path in Settings → MakeMKV</span>
+                    }
+                </td>
+            </tr>
+            <tr>
+                <td>AI suggestions</td>
+                <td>
+                    @if (!Ai.Enabled)
+                    {
+                        <span class="badge bg-secondary">Off</span>
+                    }
+                    else if (_checkingAi)
+                    {
+                        <span class="text-muted small">checking…</span>
+                    }
+                    else if (Ai.Availability is not { } ai)
+                    {
+                        @* The settings changed since the last answer. *@
+                        <span class="text-muted small">Not checked since the AI settings changed ·</span>
+                        <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="CheckAiAsync">Check now</button>
+                    }
+                    else
+                    {
+                        <span class="badge @(ai.Ok ? "bg-success" : "bg-warning text-dark")">@(ai.Ok ? "Yes" : "Problem")</span>
+                        <span class="text-muted small ms-1">@ai.Message</span>
+                        <div class="text-muted small">
+                            @(ai.FromSuggestion ? "Last suggestions" : "Checked") @Ago(ai.At) ·
+                            <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="CheckAiAsync">Check now</button>
+                        </div>
+                    }
+                </td>
+            </tr>
+            <tr>
                 <td>Browser extension</td>
                 <td>
                     @if (!_status.ExtensionSyncEnabled)
@@ -70,10 +115,35 @@ else
 
 @code {
     private HealthStatus? _status;
+    private bool _checkingAi;
 
     protected override async Task OnInitializedAsync()
     {
+        // A suggestion run elsewhere updates the row live.
+        Ai.AvailabilityChanged += OnAiChanged;
         _status = await HealthSvc.GetStatusAsync();
+        if (Ai.Enabled) await Ai.GetAvailabilityAsync();
+    }
+
+    private async Task CheckAiAsync()
+    {
+        _checkingAi = true;
+        try { await Ai.GetAvailabilityAsync(refresh: true); }
+        finally { _checkingAi = false; }
+    }
+
+    private void OnAiChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Ai.AvailabilityChanged -= OnAiChanged;
+
+    internal static string Ago(DateTimeOffset at)
+    {
+        var span = DateTimeOffset.UtcNow - at;
+        static string Plural(int n, string unit) => $"{n} {unit}{(n == 1 ? "" : "s")} ago";
+        return span.TotalMinutes < 1 ? "just now"
+            : span.TotalHours < 1 ? Plural((int)span.TotalMinutes, "min")
+            : span.TotalDays < 1 ? Plural((int)span.TotalHours, "hr")
+            : Plural((int)span.TotalDays, "day");
     }
 
     private static MarkupString Badge(bool ok) =>

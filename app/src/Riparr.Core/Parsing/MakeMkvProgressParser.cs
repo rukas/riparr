@@ -16,6 +16,7 @@ namespace Riparr.Core.Parsing;
 public sealed partial class MakeMkvProgressParser
 {
     private string _currentOp = "";
+    private string _totalOp = "";
     private int _currentTitlePercent;
     private int _overallPercent;
 
@@ -28,6 +29,14 @@ public sealed partial class MakeMkvProgressParser
         if (c.Success)
         {
             _currentOp = c.Groups[3].Value;
+            return Snapshot();
+        }
+
+        var t = Prgt().Match(line);
+        if (t.Success)
+        {
+            _totalOp = t.Groups[3].Value;
+            _overallPercent = 0; // a new phase starts its own total bar
             return Snapshot();
         }
 
@@ -46,7 +55,7 @@ public sealed partial class MakeMkvProgressParser
         return null;
     }
 
-    private RipProgress Snapshot() => new(_currentTitlePercent, _overallPercent, _currentOp);
+    private RipProgress Snapshot() => new(_currentTitlePercent, _overallPercent, _currentOp, _totalOp);
 
     private static int Percent(long value, long max) => (int)Math.Clamp(value * 100 / max, 0, 100);
 
@@ -55,4 +64,7 @@ public sealed partial class MakeMkvProgressParser
 
     [GeneratedRegex(@"^PRGC:(\d+),(\d+),""(.*)""")]
     private static partial Regex Prgc();
+
+    [GeneratedRegex(@"^PRGT:(\d+),(\d+),""(.*)""")]
+    private static partial Regex Prgt();
 }

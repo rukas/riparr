@@ -1,0 +1,27 @@
+@using Riparr.Core.Evidence
+@* A title's playlist-graph role as a small badge; the reason is the tooltip. Distinct titles show nothing. *@
+@if (Role is { Kind: not TitleRoleKind.Distinct } role)
+{
+    <span class="badge @Css(role.Kind) ms-1" title="@role.Reason">@Label(role)</span>
+}
+
+@code {
+    [Parameter] public TitleRole? Role { get; set; }
+
+    private static string Label(TitleRole r) => r.Kind switch
+    {
+        TitleRoleKind.PlayAll => $"Play-all of {r.Related.Count}",
+        TitleRoleKind.Duplicate => $"Duplicate of #{r.Related[0]}",
+        TitleRoleKind.RegionVariant => $"Region variant of #{r.Related[0]}",
+        TitleRoleKind.BranchCut => "Alternate cut",
+        TitleRoleKind.Decoy => "Possible decoy",
+        _ => "",
+    };
+
+    private static string Css(TitleRoleKind kind) => kind switch
+    {
+        TitleRoleKind.Decoy => "bg-warning text-dark",
+        TitleRoleKind.BranchCut => "bg-info text-dark",
+        _ => "bg-secondary",
+    };
+}
