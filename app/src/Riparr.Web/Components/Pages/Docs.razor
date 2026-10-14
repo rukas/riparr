@@ -200,6 +200,14 @@
         <li><strong>Name each title.</strong> The Type-aware placeholders follow TheDiscDB conventions
             (main feature = the movie title; episodes carry Season/Episode; extras use their disc-menu name).
             Remove titles you don't want with the per-title toggle.</li>
+        <li><strong>Split titles that hold several episodes.</strong> Some TV DVDs only carry episodes joined
+            into one long title. Riparr checks long titles of TV discs after the rip and, when one looks like
+            several episodes, shows how many, where each starts (a chapter), why it thinks so, and the frames
+            either side of that chapter. <strong>Split</strong> cuts the file losslessly into one file per episode
+            (seconds, no re-encoding); each episode then gets its own name, season and episode, and is promoted
+            on its own. <strong>Split by chapter…</strong> does it by hand, <strong>Undo split</strong> puts the
+            title back together. TheDiscDB stores a title as one item, so the contribution keeps the whole title,
+            named after its episodes ("Pilot / Metamorphosis").</li>
         <li><strong>Promote to library.</strong> Once every kept title is named, the
             <strong>Promote to library</strong> button moves the files out of staging into your Movies/TV
             folders with proper Plex/Jellyfin names. It's all-or-nothing and leaves a "Promoted" badge.</li>

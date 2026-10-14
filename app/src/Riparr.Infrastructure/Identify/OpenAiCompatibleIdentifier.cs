@@ -57,7 +57,7 @@ public sealed partial class OpenAiCompatibleIdentifier(
         if (evidence.Titles.Count == 0) return IdentificationResult.Fail("No ripped titles to identify.", model, PromptVersion);
 
         var chat = clientFactory?.Invoke(settings) ?? CreateClient(settings);
-        var pacer = Pacers.GetOrAdd($"{settings.BaseUrl}|{model}", _ => new RequestPacer());
+        var pacer = PacerFor(settings);
         var usage = new UsageTotals();
 
         // ---- Stage A ----
@@ -114,6 +114,16 @@ public sealed partial class OpenAiCompatibleIdentifier(
         return new IdentificationResult(true, null, Finalize(proposals, evidence), model, PromptVersion,
             usage.Input, usage.Output, usage.Total, usage.Requests, trace, input);
     }
+
+    /// <summary>The shared pacer for an endpoint+model, so naming and split checks together stay under its limit.</summary>
+    internal static RequestPacer PacerFor(ResolvedAiSettings settings) =>
+        Pacers.GetOrAdd($"{settings.BaseUrl}|{settings.Model}", _ => new RequestPacer());
+
+    /// <summary>The provider-specific reasoning effort, when one is set.</summary>
+    internal static Func<IChatClient, object?>? ReasoningOptions(ResolvedAiSettings settings) =>
+        settings.ReasoningEffort is { } effort
+            ? _ => new ChatCompletionOptions { ReasoningEffortLevel = new ChatReasoningEffortLevel(effort) }
+            : null;
 
     // ---- Stage A ---------------------------------------------------------------------------------
 
@@ -293,9 +303,7 @@ public sealed partial class OpenAiCompatibleIdentifier(
         {
             Temperature = 0,
             ResponseFormat = ChatResponseFormat.ForJsonSchema(schema, schemaName),
-            RawRepresentationFactory = settings.ReasoningEffort is { } effort
-                ? _ => new ChatCompletionOptions { ReasoningEffortLevel = new ChatReasoningEffortLevel(effort) }
-                : null,
+            RawRepresentationFactory = ReasoningOptions(settings),
         };
 
         for (var attempt = 1; ; attempt++)
@@ -329,7 +337,7 @@ public sealed partial class OpenAiCompatibleIdentifier(
         }
     }
 
-    private static IChatClient CreateClient(ResolvedAiSettings settings) =>
+    internal static IChatClient CreateClient(ResolvedAiSettings settings) =>
         new OpenAIClient(
                 new ApiKeyCredential(settings.ApiKey ?? "none"),
                 new OpenAIClientOptions { Endpoint = new Uri(settings.BaseUrl), NetworkTimeout = TimeSpan.FromMinutes(3) })

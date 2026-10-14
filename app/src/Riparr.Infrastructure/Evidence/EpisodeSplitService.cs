@@ -50,10 +50,11 @@ public sealed class EpisodeSplitService(
 
     /// <summary>
     /// Check a release's ripped titles for several episodes each and record what's found. Titles already
-    /// split or already checked are left alone unless <paramref name="recheck"/>. Returns how many titles
-    /// now carry a proposal.
+    /// split or already checked are left alone unless <paramref name="recheck"/>. With
+    /// <paramref name="askAi"/> (and AI on), pictures of the likeliest marks go to the AI provider: the
+    /// caller decides, since that sends frames off the machine. Returns how many titles now carry a proposal.
     /// </summary>
-    public async Task<int> DetectAsync(Guid releaseId, bool recheck = false, CancellationToken ct = default)
+    public async Task<int> DetectAsync(Guid releaseId, bool recheck = false, bool askAi = false, CancellationToken ct = default)
     {
         if (!Enabled || !_running.TryAdd(releaseId, "Looking for episodes joined together")) return 0;
         Changed?.Invoke(releaseId);
@@ -82,7 +83,7 @@ public sealed class EpisodeSplitService(
 
                     Report(releaseId, $"Checking title {title.Index} for joined episodes");
                     var lt = disc.DiscInfo.Titles.FirstOrDefault(t => t.Index == title.Index);
-                    var (starts, proposal) = await CheckTitleAsync(release, disc, title, path, seconds, episodeSeconds, lt, ct);
+                    var (starts, proposal) = await CheckTitleAsync(release, disc, title, path, seconds, episodeSeconds, lt, askAi, ct);
                     if (starts is not null) found.Add((disc.DiscNumber, title.Index, starts, proposal));
                 }
             }
@@ -121,7 +122,7 @@ public sealed class EpisodeSplitService(
 
     private async Task<(List<double>? Starts, SplitProposal? Proposal)> CheckTitleAsync(
         Release release, ReleaseDisc disc, ReleaseTitle title, string path, double seconds, double? episodeSeconds,
-        LocalTitle? local, CancellationToken ct)
+        LocalTitle? local, bool askAi, CancellationToken ct)
     {
         var raw = await tools.ReadChapterStartsAsync(path, ct);
         if (raw is null) return (null, null);
@@ -142,7 +143,7 @@ public sealed class EpisodeSplitService(
         var plan = EpisodeSplitPlanner.Plan(input);
 
         // The AI looks only at the marks worth asking about, then the plan is made again with its answers.
-        if (judge is { Enabled: true } && plan is { Source: not "menu" })
+        if (askAi && judge is { Enabled: true } && plan is not { Source: "menu" })
             plan = await JudgeAsync(release, disc, title, path, seconds, input, plan, ct) ?? plan;
 
         if (plan is null) return ([.. raw], null);
@@ -171,10 +172,11 @@ public sealed class EpisodeSplitService(
         var starts = input.ChapterStarts;
         var scores = EpisodeSplitPlanner.MarkScores(starts, seconds, input.Signals);
         var chosen = plan?.StartChapters.Skip(1).ToList() ?? [];
-        var wanted = Math.Max(2, 2 * Math.Max(1, chosen.Count));
+        // The chosen marks plus as many runners-up (four when the fades and lengths chose nothing).
+        var runnersUp = chosen.Count == 0 ? 4 : 2 * chosen.Count;
         var ask = chosen.Concat(scores.OrderByDescending(kv => kv.Value).Select(kv => kv.Key))
             .Distinct()
-            .Take(wanted + chosen.Count)
+            .Take(chosen.Count + runnersUp)
             .ToList();
 
         var signals = input.Signals?.ToDictionary(kv => kv.Key, kv => kv.Value) ?? [];

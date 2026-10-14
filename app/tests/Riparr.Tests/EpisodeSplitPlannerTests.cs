@@ -142,6 +142,25 @@ public class EpisodeSplitPlannerTests
         Assert.Contains("AI saw an ending and a new start", plan.Reason);
     }
 
+    [Fact]
+    public void A_mark_the_AI_sees_only_one_side_of_does_not_win()
+    {
+        // Gemini on the real title: chapter 8 is the title sequence after episode 3's cold open (a beginning,
+        // no ending), chapter 6 the start of episode 2's credits (an ending, no beginning).
+        var signals = Measured.ToDictionary(kv => kv.Key, kv => kv.Value with { AiEnding = 0.0, AiBeginning = 0.0 });
+        signals[6] = signals[6] with { AiEnding = 0.8, AiBeginning = 0.05 };
+        signals[7] = signals[7] with { AiEnding = 1.0, AiBeginning = 0.95 };
+        signals[8] = signals[8] with { AiEnding = 0.05, AiBeginning = 0.95 };
+        signals[12] = signals[12] with { AiEnding = 0.9, AiBeginning = 0.0 };
+
+        var scores = EpisodeSplitPlanner.MarkScores(EpisodeSplitPlanner.CleanStarts(Starts, Duration), Duration, signals);
+        var plan = EpisodeSplitPlanner.Plan(new SplitInput(Duration, Starts, Signals: signals));
+
+        Assert.True(scores[7] > 0.8, $"chapter 7 {scores[7]}");
+        Assert.True(scores[8] < 0.4 && scores[6] < 0.4, $"chapter 6 {scores[6]}, chapter 8 {scores[8]}");
+        Assert.Equal([1, 7], plan!.StartChapters);
+    }
+
     [Theory]
     [InlineData(5353, 2640, 2)]
     [InlineData(2640, 2640, null)]
@@ -199,4 +218,21 @@ public class EpisodeSplitPlannerTests
         Assert.Null(EpisodeSplitPlanner.MenuEpisodeStarts(hints, 1, 24));
         Assert.Equal([1, 7], EpisodeSplitPlanner.MenuEpisodeStarts(hints, 2, 12));
     }
+}
+
+public class SplitBoundaryJudgeTests
+{
+    [Fact]
+    public void Answers_are_read_from_fenced_json_and_clamped()
+    {
+        var answer = Riparr.Infrastructure.Identify.OpenAiSplitBoundaryJudge.Parse(
+            "```json\n{\"ending\": 1.4, \"beginning\": 0.9, \"reason\": \" Credits, then a new scene. \"}\n```");
+
+        Assert.Equal(new Riparr.Core.Abstractions.BoundaryAnswer(1, 0.9, "Credits, then a new scene."), answer);
+        Assert.Null(Riparr.Infrastructure.Identify.OpenAiSplitBoundaryJudge.Parse("not json"));
+    }
+
+    [Fact]
+    public void The_prompt_is_embedded() =>
+        Assert.Contains("act breaks", Riparr.Infrastructure.Identify.OpenAiSplitBoundaryJudge.Prompt);
 }
