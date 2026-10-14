@@ -198,19 +198,14 @@ public sealed partial class AiIdentifyService(
             hints.Distinct().ToList(), await TmdbCandidatesAsync(release, ct), await EpisodesAsync(release, ct));
     }
 
-    /// <summary>A TV release's TMDB episode list for the season its discs hold: the season already set on
-    /// its titles, else one named in a disc name ("Season 2", "S02"), else season 1.</summary>
+    /// <summary>A TV release's TMDB episode list for the season its discs hold (<see cref="ReleaseSeason.Guess"/>).</summary>
     private async Task<IReadOnlyList<string>?> EpisodesAsync(Release release, CancellationToken ct)
     {
         if (!tmdb.IsConfigured || release.TmdbId is not { Length: > 0 } tvId
             || !string.Equals(release.MediaType, "Series", StringComparison.OrdinalIgnoreCase))
             return null;
 
-        var season = release.Discs.SelectMany(d => d.Titles).Select(t => t.Season).OfType<int>()
-            .GroupBy(s => s).OrderByDescending(g => g.Count()).Select(g => (int?)g.Key).FirstOrDefault()
-            ?? release.Discs.Select(d => SeasonInName().Match(d.DiscName)).Where(m => m.Success)
-                .Select(m => (int?)int.Parse(m.Groups[1].Value)).FirstOrDefault()
-            ?? 1;
+        var season = ReleaseSeason.Guess(release);
         try
         {
             var found = await tmdb.GetSeasonAsync(tvId, season, ct);
@@ -224,9 +219,6 @@ public sealed partial class AiIdentifyService(
             return null;
         }
     }
-
-    [System.Text.RegularExpressions.GeneratedRegex(@"(?:season\s*|\bs)0*(\d{1,2})\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
-    private static partial System.Text.RegularExpressions.Regex SeasonInName();
 
     private async Task<IReadOnlyList<string>> TmdbCandidatesAsync(Release release, CancellationToken ct)
     {
