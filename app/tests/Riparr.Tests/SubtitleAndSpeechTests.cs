@@ -134,7 +134,7 @@ public sealed class SubtitleAndSpeechTests : IDisposable
             Task.FromResult<string?>($"spoken words at {durationSeconds:0}s");
     }
 
-    private Release Episodes(string mediaType = "Series")
+    private Release Episodes(string? mediaType = "Series")
     {
         var disc = new ReleaseDisc { DiscNumber = 1, ContentHash = "HASH" };
         foreach (var (index, duration) in new[] { (0, "0:22:10"), (1, "0:23:05"), (2, "0:00:45") })
