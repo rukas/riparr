@@ -1147,11 +1147,20 @@
     private static int GridColumns(Release release, bool isSeries) =>
         9 + (isSeries ? 2 : 0) + (release.IsBoxset && !isSeries ? 1 : 0);
 
-    // A ripped title of a TV-shaped release with chapters to split at, not split yet.
-    private bool CanOfferSplit(Release release, ReleaseTitle title, bool isSeries) =>
-        Splits.Enabled && release.PromotedAt is null && !title.IsSplit
-        && title.RipStatus == RipJobStatus.Completed && title.OutputPath is not null && title.Chapters >= 2
-        && (isSeries || title.SplitProposal is not null);
+    // A ripped title of a TV-shaped release, long enough for two of its episodes, with chapters to split
+    // at and not split yet (or one Riparr already proposed splitting).
+    private bool CanOfferSplit(Release release, ReleaseTitle title, bool isSeries)
+    {
+        if (!Splits.Enabled || release.PromotedAt is not null || title.IsSplit
+            || title.RipStatus != RipJobStatus.Completed || title.OutputPath is null || title.Chapters < 2)
+            return false;
+        if (title.SplitProposal is not null) return true;
+        if (!isSeries) return false;
+        var typical = EpisodeSplitPlanner.TypicalEpisodeSeconds(release.Discs.SelectMany(d => d.Titles)
+            .Select(t => (double)(Core.Util.DurationParser.ToSeconds(t.Duration) ?? 0)));
+        var seconds = Core.Util.DurationParser.ToSeconds(title.Duration) ?? 0;
+        return typical is double ep ? seconds >= 1.6 * ep : EpisodeSplitPlanner.IsCandidate(seconds, null);
+    }
 
     private bool EditorOpen(ReleaseDisc disc, ReleaseTitle title) => _splitEditor == (disc.ContentHash, title.Index);
 
