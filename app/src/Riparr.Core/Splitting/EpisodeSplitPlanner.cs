@@ -293,7 +293,9 @@ public static class EpisodeSplitPlanner
         return new Candidate(chosen, best[k, n + 1] / k, expected);
     }
 
-    private static IReadOnlyList<SplitPart>? FromStarts(IReadOnlyList<int> startChapters, IReadOnlyList<double> starts, double duration)
+    /// <summary>The parts a title splits into when episodes start at <paramref name="startChapters"/> (1
+    /// first), from its cleaned chapter starts; null when a chapter doesn't exist.</summary>
+    public static IReadOnlyList<SplitPart>? FromStarts(IReadOnlyList<int> startChapters, IReadOnlyList<double> starts, double duration)
     {
         var chapters = startChapters.Distinct().Order().ToList();
         if (chapters.Count == 0 || chapters[0] != 1 || chapters[^1] > starts.Count) return null;

@@ -106,7 +106,11 @@ public static class DependencyInjection
         services.AddHostedService<RipJobWorker>();
         // Contact sheets (ffmpeg) for identify rips: made after a rip finishes, served by id on
         // /api/media, pruned once their release is promoted or deleted.
-        services.AddSingleton<IFrameExtractor, FfmpegFrameExtractor>();
+        services.AddSingleton<FfmpegFrameExtractor>();
+        services.AddSingleton<IFrameExtractor>(sp => sp.GetRequiredService<FfmpegFrameExtractor>());
+        // Episode splitting: titles holding several episodes are split at chapter marks after the rip.
+        services.AddSingleton<IEpisodeSplitTools>(sp => sp.GetRequiredService<FfmpegFrameExtractor>());
+        services.AddSingleton<EpisodeSplitService>();
         services.AddSingleton<ISpeechTranscriber, WhisperSpeechTranscriber>();
         services.AddSingleton<ContactSheetService>();
         services.AddHostedService<EvidenceJanitor>();
