@@ -230,6 +230,77 @@ Riparr does **not** bundle or manage an LLM. The user runs their own OpenAI-comp
 - [ ] Whisper stays in-process (phase 5, CPU). Optional GPU later via `Whisper.net.Runtime.Cuda12`
       (Pascal-compatible), which needs the NVIDIA runtime flags on the Riparr container itself.
 
+### Phase 8: Several episodes in one title (split by chapter)
+
+Some TV DVDs only carry episodes joined together: one title holds 2–4 episodes back to back, with no
+per-episode title to rip. Today the user rips it and splits it by hand in MKVToolNix. Goal: Riparr
+notices, proposes where each episode starts, and splits the ripped file losslessly, so each episode is
+named, promoted and stored on its own.
+
+**What TheDiscDB can hold.** One item per title (one name/type/season/episode); an item's `Chapters`
+are only chapter *names*, not episode ranges (checked in `TheDiscDb/web`: `DiscFileItem`,
+`SummaryFileParser`). So the split is Riparr-local: the contribution still describes the whole title
+(named after its episodes, typed Episode with the first one's number), and the parts live only in the
+library.
+
+**Key fact.** Episode boundaries on a DVD sit on chapter marks (each episode is its own program/cell
+run), and chapter marks sit on keyframes. So the question is never "where in the video", only "which
+of these 6–30 chapter marks", and the split is a stream copy (seconds, lossless, no re-encode).
+
+Evidence, cheapest first. Each layer works alone; later ones only refine the earlier answer.
+
+1. **Is this title several episodes?** (scan-time, no rip needed) A title of a Series release (or an
+   episodic-looking one) whose length is ~k× the episode length: TMDB season runtimes when known,
+   else the median of the release's other episode-length titles, else k from 2..6 where every part is
+   18–70 min (the boundary signals decide). Never a title the playlist graph already calls a play-all
+   (its episodes exist separately, so it's redundant, not something to split).
+2. **DVD episode menu** (scan-time, exact): the menu reader already decodes buttons that jump to
+   (title, chapter). A menu whose buttons start this title at k distinct chapters, including chapter 1,
+   with k ≪ the chapter count, is an episode menu: those chapters *are* the episode starts. (A scene
+   selection menu jumps to every chapter; it's told apart by covering consecutive chapters.)
+3. **Chapter times** (post-rip, ffprobe): exact start of every chapter in the ripped MKV.
+4. **Boundary signals** (post-rip, local ffmpeg, a ±20 s window per chapter mark, no AI): black frames
+   (`blackdetect`) and silence (`silencedetect`) at the mark, the length of the black/silent run, and
+   subtitle silence. Act breaks fade to black too, so these signals rank, they don't decide.
+5. **Duration fit:** parts should match the episode runtimes (TMDB per-episode when known, else equal
+   parts). Usually decisive on its own once 3 and 4 exist: act breaks fall 8–12 min apart, episodes 22
+   or 42–44 min.
+6. **AI boundary check** (optional, vision): for the top candidate marks only, one 2×3 sheet (3 frames
+   before the mark, 3 after) and a narrow question: "left: does an episode end here (end credits,
+   closing logo, 'to be continued')? right: does one begin (recap, cold open, title sequence)?" Small
+   enough for a local 4B vision model.
+
+Choosing: score every set of k−1 chapter marks (dynamic programming over chapters): duration fit +
+boundary signals + AI answers, with the menu answer taken as given when present. The result is a
+proposal with a confidence and a plain reason ("menu: Episodes 1–2 start at chapters 1 and 7"; "fade to
+black + 3 s silence at chapter 7, parts 43:58 / 44:12 match TMDB 44 / 44 min").
+
+- [ ] **8a Core (pure):** `EpisodeSplitPlanner` (candidates, menu episode starts, DP over chapter
+      marks, confidence/reason) + model: `ReleaseTitle.ChapterStarts`, `ReleaseTitle.SplitProposal`
+      (suggested boundary chapters, part lengths, source, confidence, reason), `ReleaseTitle.Parts`
+      (`TitlePart`: first chapter, start/end seconds, name/type/season/episode, output path). Tests:
+      synthetic chapter layouts (act breaks vs episode breaks), menu cases, k unknown.
+- [ ] **8b Infrastructure:** ffprobe chapters, black/silence probes around marks, ffmpeg split
+      (`-ss`/`-to` input seek on chapter times, `-map 0 -c copy`, chapters kept and rebased per part),
+      run after the identify rip's contact sheets. Part files sit next to the staged title
+      (`…_t01.part1.mkv`); undo deletes them. Test against a real two-episode DVD rip.
+- [ ] **8c Release flow:** promotion moves parts (each named like any episode) instead of the whole
+      file, and cleans the whole file up; a split title's contribution name/type/season/episode derive
+      from its parts; media endpoints and play links address parts; evidence janitor unchanged.
+- [ ] **8d UI:** on the naming grid, a split-proposal strip under the title ("Looks like 2 episodes —
+      split at chapter 7 (43:58)", before/after frames, Split / Not episodes / pick another chapter),
+      then one sub-row per part with its own name/season/episode and play link. Existing AI naming and
+      TMDB episode matching fill parts like titles.
+- [ ] **8e AI boundary check:** prompt `split-boundary.v1.md`, behind the AI switch; feature flag
+      Features → Episode splitting (default on, since 1–5 are local).
+- [ ] **8f Read-error warning** (found on *Smallville S3 D1*, 2026-10-13): MakeMKV dropped 2 of 4
+      episode titles as "fake" after uncorrectable read errors (MSG 2003), so the disc looked like 2
+      titles holding 4 episodes. The DVD title table lists every title, so compare it with what MakeMKV
+      returned and warn on the drive card / review: "The disc lists 4 episode-length titles but only 2
+      could be read: clean the disc and scan again." Read errors also explain a slow scan (550 s here).
+- [ ] Later: remember a confirmed split by content hash + title, so a re-rip (or a DiscDB-matched rip
+      of the same disc) splits without asking. Blu-ray: same approach by playlist marks, untested.
+
 ---
 
 ## Defaults chosen (change any of these)
