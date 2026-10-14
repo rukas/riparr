@@ -495,7 +495,7 @@
                                  && disc.Titles.Any(t => t.RipStatus == RipJobStatus.Completed && !t.IsSplit && t.ChapterStarts is null && t.OutputPath is not null))
                         {
                             <button class="btn btn-sm btn-outline-secondary text-nowrap" @onclick="() => FindJoinedEpisodesAsync(release)"
-                                    title="Check the long titles for several episodes joined together, and propose where to split them">
+                                    title="@(Ai.Enabled ? "Check the long titles for several episodes joined together and propose where to split them. Pictures of the likeliest chapter marks go to the AI provider." : "Check the long titles for several episodes joined together, and propose where to split them")">
                                 Find joined episodes
                             </button>
                         }
@@ -1295,7 +1295,8 @@
     private async Task FindJoinedEpisodesAsync(Release release)
     {
         _error = null;
-        var found = await Splits.DetectAsync(release.Id);
+        // Pressed by the user, so the AI may look at the likeliest marks (when AI is on).
+        var found = await Splits.DetectAsync(release.Id, askAi: true);
         await RefreshSplitsAsync(release);
         if (found == 0) _promoteMessage = "No titles look like several episodes joined together.";
     }
