@@ -129,10 +129,12 @@ public static class PromotionPlanner
 
                 // Excluded, or included-for-contribution-only (not promoted to the library): the staged
                 // file is a leftover to clean up, not a move. Skip the naming/season checks below — those
-                // gate the library move, which this title doesn't get.
-                if (!title.Included || !title.PromoteToLibrary)
+                // gate the library move, which this title doesn't get. A split title's library choice is
+                // made per episode (its own box is hidden), so only leaving it out of the contribution counts.
+                if (!title.Included || (!title.PromoteToLibrary && !title.IsSplit))
                 {
-                    if (fileExists(source)) cleanupFiles.Add(source);
+                    foreach (var file in title.RippedFiles.Where(f => IsStaged(f, identifyRoot)))
+                        if (fileExists(file)) cleanupFiles.Add(file);
                     continue;
                 }
 
