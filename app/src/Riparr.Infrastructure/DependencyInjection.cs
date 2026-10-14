@@ -110,6 +110,7 @@ public static class DependencyInjection
         services.AddSingleton<IFrameExtractor>(sp => sp.GetRequiredService<FfmpegFrameExtractor>());
         // Episode splitting: titles holding several episodes are split at chapter marks after the rip.
         services.AddSingleton<IEpisodeSplitTools>(sp => sp.GetRequiredService<FfmpegFrameExtractor>());
+        services.AddSingleton<ISplitBoundaryJudge, OpenAiSplitBoundaryJudge>();
         services.AddSingleton<EpisodeSplitService>();
         services.AddSingleton<ISpeechTranscriber, WhisperSpeechTranscriber>();
         services.AddSingleton<ContactSheetService>();

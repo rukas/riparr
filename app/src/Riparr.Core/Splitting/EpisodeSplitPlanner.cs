@@ -221,8 +221,10 @@ public static class EpisodeSplitPlanner
             var silence = Relative(s.SilenceSeconds, medianSilence, 2);
             var black = s.BlackSeconds >= CreditsBlackSeconds ? -1 : Relative(s.BlackSeconds, medianBlack, 1.5);
             var local = Math.Clamp(0.4 * credits + 0.35 * silence + 0.25 * black, 0, 1);
+            // An episode change is an ending AND a beginning: a title sequence after a cold open, or
+            // credits starting a chapter early, show only one, so the weaker answer counts for half.
             scores[c] = s.AiEnding is double end && s.AiBeginning is double begin
-                ? 0.3 * local + 0.7 * (end + begin) / 2
+                ? 0.3 * local + 0.7 * (0.5 * (end + begin) / 2 + 0.5 * Math.Min(end, begin))
                 : local;
         }
         return scores;

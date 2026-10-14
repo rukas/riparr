@@ -163,8 +163,9 @@ public sealed partial class RipJobWorker(
                 try
                 {
                     if (sheetsWanted) await contactSheets!.GenerateAsync(releaseId);
-                    // Before naming: a split title's episodes are named part by part.
-                    if (splitsWanted) await episodeSplits!.DetectAsync(releaseId);
+                    // Before naming: a split title's episodes are named part by part. The AI only looks at
+                    // the marks when the user opted into automatic suggestions (frames leave the machine).
+                    if (splitsWanted) await episodeSplits!.DetectAsync(releaseId, askAi: options.CurrentValue.Ai.AutoSuggest);
                     // Opt-in only (AI enabled + automatic suggestions): name this disc's titles straight away.
                     if (sheetsWanted && aiIdentify is not null) await aiIdentify.AutoSuggestAsync(releaseId, job.DiscNumber);
                 }

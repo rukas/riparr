@@ -360,6 +360,17 @@
                 suggestions can tell episodes apart. Only runs with AI suggestions on.</Hint>
         </SettingToggle>
 
+        <SettingToggle Label="Episode splitting" Value="@_opts.Features.EpisodeSplitting"
+                       Locked="@Locked("Features:EpisodeSplitting")" EnvVar="@Env("Features:EpisodeSplitting")"
+                       OnCommit='v => SaveBool("Features:EpisodeSplitting", v)'>
+            <Hint>Some TV DVDs only hold episodes joined into one long title. After an identify rip, checks long titles of
+                TV discs for that and proposes the chapters where episodes start (from the disc's episode menu, fades
+                and silence at each chapter, and episode lengths); you confirm, and the file is split losslessly into
+                one file per episode. With AI on, the AI also looks at the frames around the likeliest chapters: after a
+                rip only if automatic suggestions are on, otherwise when you press <strong>Find joined episodes</strong>.
+                Needs ffmpeg.</Hint>
+        </SettingToggle>
+
         <SettingToggle Label="One-pass ripping" Value="@_opts.Features.OnePassRipping"
                        Locked="@Locked("Features:OnePassRipping")" EnvVar="@Env("Features:OnePassRipping")"
                        OnCommit='v => SaveBool("Features:OnePassRipping", v)'>
@@ -372,7 +383,8 @@
                        Locked="@Locked("Ai:Enabled")" EnvVar="@Env("Ai:Enabled")"
                        OnCommit='v => SaveBool("Ai:Enabled", v)'>
             <Hint>Same switch as on the AI tab, where the provider and key are set. Sends contact sheets and metadata to the
-                AI provider only when you press <strong>Suggest names</strong>.</Hint>
+                AI provider only when you press <strong>Suggest names</strong> (or <strong>Find joined episodes</strong>),
+                or after a rip when automatic suggestions are on.</Hint>
         </SettingToggle>
     }
 
