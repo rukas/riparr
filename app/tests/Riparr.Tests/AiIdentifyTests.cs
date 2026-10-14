@@ -75,7 +75,7 @@ public class AiIdentifyTests
         var result = await Identifier(chat).IdentifyAsync(Evidence(Title(0, "1:50:00"), Title(1, "0:02:10")));
 
         Assert.True(result.Ok, result.Error);
-        Assert.Equal(["d1t00"], result.Observations.Select(o => o.Key));
+        Assert.Equal(["d1t00"], result.Observations!.Select(o => o.Key));
         Assert.Equal(3, result.Requests);
     }
 
