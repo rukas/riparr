@@ -28,6 +28,8 @@
 @inject PromotionService Promoter
 @inject ContactSheetService Sheets
 @inject AiIdentifyService Ai
+@inject EpisodeSplitService Splits
+@using Riparr.Core.Splitting
 @inject UiState Ui
 @inject IOptionsMonitor<RiparrOptions> Opts
 @inject IJSRuntime JS
@@ -489,6 +491,14 @@
                     }
                     @if (DiscBadge(disc) is { } b) { <span class="badge bg-@b.Color">@b.Text</span> }
                     <div class="ms-auto d-flex align-items-center gap-2">
+                        @if (Splits.ProgressFor(release.Id) is null && Splits.Enabled && isSeries && release.PromotedAt is null
+                                 && disc.Titles.Any(t => t.RipStatus == RipJobStatus.Completed && !t.IsSplit && t.ChapterStarts is null && t.OutputPath is not null))
+                        {
+                            <button class="btn btn-sm btn-outline-secondary text-nowrap" @onclick="() => FindJoinedEpisodesAsync(release)"
+                                    title="Check the long titles for several episodes joined together, and propose where to split them">
+                                Find joined episodes
+                            </button>
+                        }
                         @if (Sheets.ProgressFor(release.Id) is { } sheetsProgress)
                         {
                             <span class="text-muted small text-nowrap">
@@ -525,6 +535,13 @@
                         </button>
                     </div>
                 </div>
+                @* Its own line: the disc header's inputs would otherwise be squeezed by the text. *@
+                @if (Splits.ProgressFor(release.Id) is { } splitProgress)
+                {
+                    <div class="text-muted small mb-1">
+                        <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> @splitProgress…
+                    </div>
+                }
                 @if (_moveDisc == disc.ContentHash && _moveTargets is { } targets)
                 {
                     <div class="d-flex gap-2 align-items-center mb-2 flex-wrap" style="max-width: 48rem;">
@@ -611,6 +628,16 @@
                                     @if (title.OutputPath is { } path)
                                     {
                                         <span class="d-block text-truncate" style="max-width:10.5rem;" title="@path">@System.IO.Path.GetFileName(path)</span>
+                                        @if (title.IsSplit && release.PromotedAt is null)
+                                        {
+                                            <button type="button" class="btn btn-link btn-sm p-0 small" @onclick="() => UnsplitAsync(release, disc, title)"
+                                                    title="Delete the episode files and keep this title whole">Undo split</button>
+                                        }
+                                        else if (CanOfferSplit(release, title, isSeries) && !SplitStripVisible(disc, title))
+                                        {
+                                            <button type="button" class="btn btn-link btn-sm p-0 small" @onclick="() => OpenSplitEditor(disc, title)"
+                                                    title="This title holds several episodes: split it at the chapters where they start">Split by chapter…</button>
+                                        }
                                         @* Sheets are only kept until the release is promoted (then the cleanup removes them). *@
                                         @if (title.HasContactSheet && release.PromotedAt is null && Opts.CurrentValue.Features.ContactSheets)
                                         {
@@ -635,8 +662,9 @@
                                 <td class="text-nowrap">@title.DisplaySize</td>
                                 <td>
                                     <input class="form-control form-control-sm" @bind="title.DiscDbName"
-                                           title="@NameHint(title)"
-                                           disabled="@(!title.Included)" />
+                                           title="@(title.IsSplit ? "Named after its episodes below: TheDiscDB keeps the whole title as one item" : NameHint(title))"
+                                           placeholder="@(title.IsSplit ? "Name the episodes below" : "")"
+                                           disabled="@(!title.Included || title.IsSplit)" />
                                     @if (title.Proposal is { } proposal)
                                     {
                                         @* One line: confidence chip + the suggested name (truncated); click to use it.
@@ -658,7 +686,7 @@
                                 <td>
                                     @* Options mirror the itemType vocabulary the DiscDB catalogue actually uses;
                                        Episode is only offered on TV releases. *@
-                                    <select class="form-select form-select-sm" style="min-width:8.5rem;" @bind="title.Type" disabled="@(!title.Included)">
+                                    <select class="form-select form-select-sm" style="min-width:8.5rem;" @bind="title.Type" disabled="@(!title.Included || title.IsSplit)">
                                         @if (title.Type is not ("MainMovie" or "Episode" or "Extra" or "Trailer" or "DeletedScene" or "Featurette" or "Interview" or "Short" or "Scene" or "Music" or "Other"))
                                         {
                                             <option value="@title.Type">@title.Type</option>
@@ -684,12 +712,12 @@
                                     <td>
                                         <input class="form-control form-control-sm" type="number" value="@title.Season"
                                                @onchange="e => title.Season = ParseNullableInt(e.Value?.ToString())" placeholder="—"
-                                               disabled="@(!title.Included)" />
+                                               disabled="@(!title.Included || title.IsSplit)" />
                                     </td>
                                     <td>
                                         <input class="form-control form-control-sm" type="number" value="@title.Episode"
                                                @onchange="e => title.Episode = ParseNullableInt(e.Value?.ToString())" placeholder="—"
-                                               disabled="@(!title.Included)" />
+                                               disabled="@(!title.Included || title.IsSplit)" />
                                     </td>
                                 }
                                 @if (release.IsBoxset && !isSeries)
@@ -714,13 +742,79 @@
                                            title="@(title.Included ? "In the contribution — uncheck to exclude this title" : "Excluded — check to include it in the contribution")" />
                                 </td>
                                 <td class="text-center">
-                                    @* An excluded title never reaches the library, so it shows unticked whatever its flag says. *@
-                                    <input class="form-check-input" type="checkbox" checked="@(title.Included && title.PromoteToLibrary)"
-                                           @onchange="e => title.PromoteToLibrary = e.Value is true"
-                                           disabled="@(!title.Included)"
-                                           title="@(title.Included ? "Copy this title into the media library on promote" : "Excluded titles aren't promoted")" />
+                                    @* An excluded title never reaches the library, so it shows unticked whatever its flag says.
+                                       A split title's episodes each have their own box below. *@
+                                    @if (!title.IsSplit)
+                                    {
+                                        <input class="form-check-input" type="checkbox" checked="@(title.Included && title.PromoteToLibrary)"
+                                               @onchange="e => title.PromoteToLibrary = e.Value is true"
+                                               disabled="@(!title.Included)"
+                                               title="@(title.Included ? "Copy this title into the media library on promote" : "Excluded titles aren't promoted")" />
+                                    }
                                 </td>
                             </tr>
+                            @if (SplitStripVisible(disc, title) && release.PromotedAt is null)
+                            {
+                                <tr @key="SplitKey(title)" class="split-row">
+                                    <td></td>
+                                    <td colspan="@(GridColumns(release, isSeries) - 1)">@SplitStrip(release, disc, title)</td>
+                                </tr>
+                            }
+                            @foreach (var part in title.Parts.OrderBy(p => p.Number))
+                            {
+                                <tr @key="PartKey(title, part)" class="split-part @(string.IsNullOrWhiteSpace(part.Name) && title.Included ? "needs-name" : "")">
+                                    <td class="text-muted small text-nowrap">@title.Index.@part.Number</td>
+                                    <td class="text-muted small">
+                                        <span class="d-block text-truncate" style="max-width:10.5rem;" title="@part.OutputPath">↳ @System.IO.Path.GetFileName(part.OutputPath)</span>
+                                        <span class="d-block">chapters @part.FirstChapter–@part.LastChapter</span>
+                                    </td>
+                                    <td class="text-center text-nowrap">
+                                        @if (part.OutputPath is { } partPath)
+                                        {
+                                            <MediaLinks ReleaseId="release.Id" DiscNumber="disc.DiscNumber" TitleIndex="title.Index" Part="part.Number" OutputPath="@partPath" />
+                                        }
+                                    </td>
+                                    <td class="text-nowrap">@part.Duration</td>
+                                    <td></td>
+                                    <td>
+                                        <input class="form-control form-control-sm" @bind="part.Name" @bind:after="() => TitleSplit.SyncTitle(title)"
+                                               placeholder="Episode name…" disabled="@(!title.Included)" />
+                                    </td>
+                                    <td>
+                                        <select class="form-select form-select-sm" style="min-width:8.5rem;" @bind="part.Type" @bind:after="() => TitleSplit.SyncTitle(title)"
+                                                disabled="@(!title.Included)">
+                                            <option value="Episode">Episode</option>
+                                            <option value="Extra">Extra</option>
+                                            <option value="Featurette">Featurette</option>
+                                            <option value="Other">Other</option>
+                                        </select>
+                                    </td>
+                                    @if (isSeries)
+                                    {
+                                        <td>
+                                            <input class="form-control form-control-sm" type="number" value="@part.Season"
+                                                   @onchange="e => SetPartNumber(title, part, season: e.Value?.ToString())"
+                                                   placeholder="—" disabled="@(!title.Included)" />
+                                        </td>
+                                        <td>
+                                            <input class="form-control form-control-sm" type="number" value="@part.Episode"
+                                                   @onchange="e => SetPartNumber(title, part, episode: e.Value?.ToString())"
+                                                   placeholder="—" disabled="@(!title.Included)" />
+                                        </td>
+                                    }
+                                    @if (release.IsBoxset && !isSeries)
+                                    {
+                                        <td></td>
+                                    }
+                                    <td class="text-center text-muted small" title="TheDiscDB keeps the whole title as one item: its Contribute box covers the episodes">—</td>
+                                    <td class="text-center">
+                                        <input class="form-check-input" type="checkbox" checked="@(title.Included && part.PromoteToLibrary)"
+                                               @onchange="e => part.PromoteToLibrary = e.Value is true"
+                                               disabled="@(!title.Included)"
+                                               title="Copy this episode into the media library on promote" />
+                                    </td>
+                                </tr>
+                            }
                         }
                     </tbody>
                 </table>
@@ -955,6 +1049,17 @@
                     fp.Applied = ep.Applied;
                 // Box set: which movie (in fresh.Movies) this title belongs to.
                 freshTitle.MovieId = editedTitle.MovieId;
+                // A split title's episodes, matched by part number; the title's own name follows them.
+                foreach (var editedPart in editedTitle.Parts)
+                {
+                    if (freshTitle.Parts.FirstOrDefault(p => p.Number == editedPart.Number) is not { } freshPart) continue;
+                    freshPart.Name = string.IsNullOrWhiteSpace(editedPart.Name) ? null : editedPart.Name.Trim();
+                    freshPart.Type = editedPart.Type;
+                    freshPart.Season = editedPart.Season;
+                    freshPart.Episode = editedPart.Episode;
+                    freshPart.PromoteToLibrary = editedPart.PromoteToLibrary;
+                }
+                TitleSplit.SyncTitle(freshTitle);
             }
         }
     }
@@ -1018,7 +1123,213 @@
         Promoter.Changed += OnPromoterChanged;
         Sheets.Changed += OnSheetsChanged;
         Ai.Changed += OnAiChanged;
+        Splits.Changed += OnSplitsChanged;
         _wasPromoting = Promoting;
+    }
+
+    // ---- Episode splitting ----
+
+    // The title whose "split at chapters" editor is open (disc content hash + title index), and its text.
+    private (string Disc, int Title)? _splitEditor;
+    private string _splitChapters = "";
+    private string? _splitError;
+    private bool _splitting;
+
+    private static string SplitKey(ReleaseTitle title) => $"split-{title.Index}";
+    private static string PartKey(ReleaseTitle title, TitlePart part) => $"part-{title.Index}-{part.Number}";
+
+    // Columns of the naming grid, for the full-width proposal row.
+    private static int GridColumns(Release release, bool isSeries) =>
+        9 + (isSeries ? 2 : 0) + (release.IsBoxset && !isSeries ? 1 : 0);
+
+    // A ripped title of a TV-shaped release with chapters to split at, not split yet.
+    private bool CanOfferSplit(Release release, ReleaseTitle title, bool isSeries) =>
+        Splits.Enabled && release.PromotedAt is null && !title.IsSplit
+        && title.RipStatus == RipJobStatus.Completed && title.OutputPath is not null && title.Chapters >= 2
+        && (isSeries || title.SplitProposal is not null);
+
+    private bool EditorOpen(ReleaseDisc disc, ReleaseTitle title) => _splitEditor == (disc.ContentHash, title.Index);
+
+    private bool SplitStripVisible(ReleaseDisc disc, ReleaseTitle title) =>
+        Splits.Enabled && !title.IsSplit
+        && (EditorOpen(disc, title) || title.SplitProposal is { Dismissed: false });
+
+    private void OpenSplitEditor(ReleaseDisc disc, ReleaseTitle title)
+    {
+        _splitEditor = (disc.ContentHash, title.Index);
+        _splitChapters = string.Join(", ", title.SplitProposal?.StartChapters ?? [1]);
+        _splitError = null;
+    }
+
+    private void SetPartNumber(ReleaseTitle title, TitlePart part, string? season = null, string? episode = null)
+    {
+        if (season is not null) part.Season = ParseNullableInt(season);
+        if (episode is not null) part.Episode = ParseNullableInt(episode);
+        TitleSplit.SyncTitle(title);
+    }
+
+    private static string Clock(double seconds) => EpisodeSplitPlanner.Clock(seconds);
+
+    private RenderFragment SplitStrip(Release release, ReleaseDisc disc, ReleaseTitle title) => __builder =>
+    {
+        var proposal = title.SplitProposal;
+        var starts = title.ChapterStarts is { } raw
+            ? EpisodeSplitPlanner.CleanStarts(raw, Core.Util.DurationParser.ToSeconds(title.Duration) ?? double.MaxValue)
+            : null;
+                        <div class="split-strip">
+                            @if (proposal is not null && !proposal.Dismissed && !EditorOpen(disc, title))
+                            {
+                                var marks = proposal.StartChapters.Skip(1).ToList();
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <span class="badge @ConfidenceCss(proposal.Confidence)" title="@proposal.Reason">
+                                        @(proposal.Source == "menu" ? "Disc menu" : proposal.Source == "ai" ? "AI" : "Split") @proposal.Confidence.ToString("P0")
+                                    </span>
+                                    <span>
+                                        Looks like <strong>@proposal.StartChapters.Count episodes</strong>
+                                        (@string.Join(" / ", proposal.PartSeconds.Select(Clock))):
+                                        @(marks.Count == 1 ? "the second starts at" : "they start at")
+                                        @string.Join(", ", marks.Select(c => starts is not null && c <= starts.Count ? $"chapter {c} ({Clock(starts[c - 1])})" : $"chapter {c}")).
+                                    </span>
+                                </div>
+                                <div class="text-muted small mt-1">@proposal.Reason</div>
+                                <div class="d-flex flex-wrap gap-2 mt-2">
+                                    @foreach (var chapter in marks)
+                                    {
+                                        var markUrl = $"api/media/{release.Id}/{disc.DiscNumber}/{title.Index}/mark/{chapter}.jpg";
+                                        <a href="@markUrl" target="_blank" title="Chapter @chapter: what ends before it (top) and what starts after it (bottom)">
+                                            <img class="split-mark-thumb" src="@markUrl" alt="Frames around chapter @chapter" loading="lazy" />
+                                        </a>
+                                    }
+                                </div>
+                                <div class="d-flex flex-wrap gap-2 mt-2">
+                                    <button class="btn btn-sm btn-primary" disabled="@_splitting"
+                                            @onclick="() => SplitAsync(release, disc, title, proposal.StartChapters)">
+                                        Split into @proposal.StartChapters.Count episodes
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => OpenSplitEditor(disc, title)">Different chapters…</button>
+                                    <button class="btn btn-sm btn-link" @onclick="() => DismissSplitAsync(release, disc, title)">Not episodes</button>
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <label class="small text-nowrap" for="@($"split-{disc.ContentHash}-{title.Index}")">Episodes start at chapters</label>
+                                    <input id="@($"split-{disc.ContentHash}-{title.Index}")" class="form-control form-control-sm" style="max-width: 12rem;"
+                                           @bind="_splitChapters" placeholder="1, 7" />
+                                    <button class="btn btn-sm btn-primary" disabled="@_splitting"
+                                            @onclick="() => SplitAsync(release, disc, title, ParseChapters(_splitChapters))">Split</button>
+                                    <button class="btn btn-sm btn-link" @onclick="() => { _splitEditor = null; _splitError = null; }">Cancel</button>
+                                </div>
+                                @if (starts is { Count: > 1 })
+                                {
+                                    <div class="text-muted small mt-1">
+                                        @string.Join(" · ", starts.Select((s, i) => $"{i + 1}: {Clock(s)}"))
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="text-muted small mt-1">@title.Chapters chapters. Chapter 1 is always the start of the first episode.</div>
+                                }
+                            }
+                            @if (_splitError is { } splitError && (EditorOpen(disc, title) || proposal is not null))
+                            {
+                                <div class="text-danger small mt-1">@splitError</div>
+                            }
+                        </div>
+    };
+
+    private static List<int> ParseChapters(string text) =>
+        text.Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(t => int.TryParse(t, out var n) ? n : 0)
+            .Where(n => n > 0)
+            .Append(1)
+            .Distinct()
+            .Order()
+            .ToList();
+
+    private async Task SplitAsync(Release release, ReleaseDisc disc, ReleaseTitle title, IReadOnlyList<int> startChapters)
+    {
+        _splitError = null;
+        if (startChapters.Count < 2)
+        {
+            _splitError = "Give at least one chapter after 1 where an episode starts.";
+            return;
+        }
+        _splitting = true;
+        try
+        {
+            // Unsaved names on the grid go to the store first: the parts take the title's season and episode.
+            await ReleaseStore.UpdateAsync(release.Id, fresh => MergeUserEdits(fresh, release));
+            var (ok, error) = await Splits.SplitAsync(release.Id, disc.DiscNumber, title.Index, startChapters);
+            if (!ok)
+            {
+                _splitError = error;
+                return;
+            }
+            _splitEditor = null;
+            await RefreshSplitsAsync(release);
+        }
+        finally
+        {
+            _splitting = false;
+        }
+    }
+
+    private async Task UnsplitAsync(Release release, ReleaseDisc disc, ReleaseTitle title)
+    {
+        if (!await Splits.UnsplitAsync(release.Id, disc.DiscNumber, title.Index))
+        {
+            _error = "Couldn't undo the split.";
+            return;
+        }
+        title.Parts = [];
+        title.DiscDbName = null;
+    }
+
+    private async Task DismissSplitAsync(Release release, ReleaseDisc disc, ReleaseTitle title)
+    {
+        await Splits.DismissAsync(release.Id, disc.DiscNumber, title.Index);
+        if (title.SplitProposal is { } p) p.Dismissed = true;
+    }
+
+    private async Task FindJoinedEpisodesAsync(Release release)
+    {
+        _error = null;
+        var found = await Splits.DetectAsync(release.Id);
+        await RefreshSplitsAsync(release);
+        if (found == 0) _promoteMessage = "No titles look like several episodes joined together.";
+    }
+
+    // Copy what the split service wrote (proposals, chapters, parts, and a split title's derived name) onto
+    // the copy being edited, without discarding other unsaved edits.
+    private async Task RefreshSplitsAsync(Release release)
+    {
+        if (await ReleaseStore.GetAsync(release.Id) is not { } fresh) return;
+        foreach (var disc in release.Discs)
+        foreach (var title in disc.Titles)
+        {
+            if (fresh.FindDisc(disc.ContentHash)?.Titles.FirstOrDefault(t => t.Index == title.Index) is not { } f) continue;
+            title.ChapterStarts = f.ChapterStarts;
+            title.SplitProposal = f.SplitProposal;
+            if (title.Parts.Count != f.Parts.Count)
+            {
+                title.Parts = f.Parts;
+                title.DiscDbName = f.DiscDbName;
+                title.Type = f.Type;
+                title.Season = f.Season;
+                title.Episode = f.Episode;
+            }
+        }
+    }
+
+    private void OnSplitsChanged(Guid changedId)
+    {
+        if (changedId != Release.Id) return;
+        InvokeAsync(async () =>
+        {
+            if (Splits.ProgressFor(changedId) is null) await RefreshSplitsAsync(Release);
+            StateHasChanged();
+        });
     }
 
     // ---- AI suggestions ----
@@ -1305,6 +1616,7 @@
         Promoter.Changed -= OnPromoterChanged;
         Sheets.Changed -= OnSheetsChanged;
         Ai.Changed -= OnAiChanged;
+        Splits.Changed -= OnSplitsChanged;
         _debounceCts?.Cancel();
         _debounceCts?.Dispose();
     }
