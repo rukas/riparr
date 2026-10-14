@@ -42,26 +42,26 @@ public sealed partial class ReleaseDiscMover(
 
         // Ripped files: into the target's staging folder, "Disc NN" like any other disc of an unmatched set.
         string? destination = null;
-        var moved = new Dictionary<int, string>();
-        var ripped = disc.Titles.Where(t => t.OutputPath is { Length: > 0 } p && File.Exists(p)).ToList();
+        // Every file of the disc: each title's ripped file, and the episode files of a split title.
+        var moved = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var ripped = disc.Titles.SelectMany(t => t.RippedFiles).Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (ripped.Count > 0)
         {
             destination = OutputPathBuilder.EnsureMediaDirectory(SetFolder(to), $"Disc {number:00}");
             try
             {
-                foreach (var title in ripped)
+                foreach (var file in ripped)
                 {
-                    var target = OutputPathBuilder.NonColliding(Path.Combine(destination, Path.GetFileName(title.OutputPath!)));
-                    File.Move(title.OutputPath!, target);
-                    moved[title.Index] = target;
+                    var target = OutputPathBuilder.NonColliding(Path.Combine(destination, Path.GetFileName(file)));
+                    File.Move(file, target);
+                    moved[file] = target;
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // Put back what moved, so the disc's record still matches where its files are.
-                foreach (var (index, path) in moved)
+                foreach (var (original, path) in moved)
                 {
-                    var original = ripped.First(t => t.Index == index).OutputPath!;
                     try { File.Move(path, original); } catch (Exception undo) when (undo is IOException or UnauthorizedAccessException) { }
                 }
                 logger.LogWarning(ex, "Couldn't move disc {Disc} of {From} to {To}", oldNumber, from.DisplayName, to.DisplayName);
@@ -91,7 +91,11 @@ public sealed partial class ReleaseDiscMover(
             disc.DiscNumber = number;
             if (destination is not null) disc.OutputDirectory = destination;
             foreach (var title in disc.Titles)
-                if (moved.TryGetValue(title.Index, out var path)) title.OutputPath = path;
+            {
+                if (title.OutputPath is { } output && moved.TryGetValue(output, out var path)) title.OutputPath = path;
+                foreach (var part in title.Parts)
+                    if (part.OutputPath is { } partOutput && moved.TryGetValue(partOutput, out var partPath)) part.OutputPath = partPath;
+            }
             r.Discs.Add(disc);
             r.RecomputeStatus();
         }, ct);
