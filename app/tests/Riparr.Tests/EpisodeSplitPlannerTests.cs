@@ -42,7 +42,7 @@ public class EpisodeSplitPlannerTests
         Assert.Equal(2703.834, plan.Parts[1].Start, 3);
         Assert.Equal(Duration, plan.Parts[1].End, 3);
         Assert.True(plan.Confidence >= 0.7, $"confidence {plan.Confidence}");
-        Assert.Contains("chapter 7", plan.Reason);
+        Assert.StartsWith("Chapter 7 (45:04): after a 42 s closing chapter", plan.Reason);
         Assert.Contains("closing chapter", plan.Reason);
     }
 
@@ -52,7 +52,7 @@ public class EpisodeSplitPlannerTests
         var plan = EpisodeSplitPlanner.Plan(new SplitInput(Duration, Starts, EpisodeSeconds: 44 * 60, Signals: Measured));
 
         Assert.Equal([1, 7], plan!.StartChapters);
-        Assert.Contains("against episodes of about 44:00", plan.Reason);
+        Assert.Contains("Episodes of this show run about 44:00.", plan.Reason);
     }
 
     [Fact]
