@@ -83,6 +83,28 @@ public class EpisodeSplitPromotionTests
     }
 
     [Fact]
+    public void An_excluded_split_title_cleans_up_its_episode_files_too()
+    {
+        var title = SplitTitle(("Metamorphosis", 2), ("Hothead", 3));
+        title.Included = false;
+
+        var plan = Build(Series(title));
+
+        Assert.Empty(plan.Moves);
+        Assert.Equal([Whole, TitleSplit.PartPath(Whole, 1), TitleSplit.PartPath(Whole, 2)], plan.CleanupFiles);
+    }
+
+    [Fact]
+    public void A_split_titles_own_library_box_does_not_hold_its_episodes_back()
+    {
+        // Unticked before the split; once split, the box is hidden and each episode has its own.
+        var title = SplitTitle(("Metamorphosis", 2), ("Hothead", 3));
+        title.PromoteToLibrary = false;
+
+        Assert.Equal(2, Build(Series(title)).Moves.Count);
+    }
+
+    [Fact]
     public void The_title_is_contributed_as_one_item_named_after_its_episodes()
     {
         var title = SplitTitle(("Metamorphosis", 2), ("Hothead", 3));
