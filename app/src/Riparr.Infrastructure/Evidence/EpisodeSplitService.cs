@@ -243,6 +243,9 @@ public sealed class EpisodeSplitService(
             made.Clear();
             logger.LogInformation("Split title {Title} of {Release} into {Count} episodes at chapters {Chapters}",
                 titleIndex, release!.DisplayName, titleParts.Count, string.Join(", ", startChapters));
+            // Each episode gets its own contact sheet (and dialogue sample) for naming, in the background.
+            if (options.CurrentValue.Features.ContactSheets)
+                _ = Task.Run(() => sheets.GenerateAsync(releaseId), CancellationToken.None);
             return (true, null);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

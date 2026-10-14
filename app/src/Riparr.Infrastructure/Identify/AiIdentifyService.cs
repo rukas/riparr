@@ -156,6 +156,23 @@ public sealed partial class AiIdentifyService(
             foreach (var t in disc.Titles.Where(t => t.RipStatus == RipJobStatus.Completed).OrderBy(t => t.Index))
             {
                 local.TryGetValue(t.Index, out var lt);
+                // A split title is looked at episode by episode: each has its own file, sheet and dialogue.
+                if (t.IsSplit)
+                {
+                    foreach (var part in t.Parts.OrderBy(p => p.Number))
+                    {
+                        var (partSheet, partSubs, partDialogue) = await ReadEvidenceAsync(
+                            release.Id, disc.DiscNumber, t.Index, part.Number,
+                            features.ContactSheets && part.HasContactSheet, features.DialogueSamples && part.SubtitlesSampled, ct);
+                        titles.Add(new TitleEvidence(
+                            disc.DiscNumber, t.Index, part.Duration, (int)(part.EndSeconds - part.StartSeconds), "",
+                            part.LastChapter - part.FirstChapter + 1,
+                            string.IsNullOrEmpty(t.SourceFile) ? null : t.SourceFile, null, null, null,
+                            lt is null ? [] : TrackSelector.DistinctLanguages(lt.Tracks, TrackType.Audio).ToList(),
+                            partSheet, partSubs, partDialogue, part.Number));
+                    }
+                    continue;
+                }
                 var sheetPath = sheets.SheetPath(release.Id, disc.DiscNumber, t.Index);
                 byte[]? sheet = null;
                 if (features.ContactSheets && t.HasContactSheet && File.Exists(sheetPath))
@@ -196,6 +213,31 @@ public sealed partial class AiIdentifyService(
         return new ReleaseEvidence(
             release.MediaTitle ?? release.DisplayName, release.Year, release.MediaType, discNames, titles,
             hints.Distinct().ToList(), await TmdbCandidatesAsync(release, ct), await EpisodesAsync(release, ct));
+    }
+
+    // A title's (or split-off episode's) stored contact sheet, subtitle strip and dialogue, when there are any.
+    private async Task<(byte[]? Sheet, byte[]? Subtitles, string? Dialogue)> ReadEvidenceAsync(
+        Guid releaseId, int discNumber, int titleIndex, int? part, bool hasSheet, bool sampled, CancellationToken ct)
+    {
+        byte[]? sheet = null, subtitles = null;
+        string? dialogue = null;
+        try
+        {
+            var sheetPath = sheets.SheetPath(releaseId, discNumber, titleIndex, part);
+            if (hasSheet && File.Exists(sheetPath)) sheet = await File.ReadAllBytesAsync(sheetPath, ct);
+            if (sampled)
+            {
+                var subsPath = sheets.SubtitleSheetPath(releaseId, discNumber, titleIndex, part);
+                var textPath = sheets.DialoguePath(releaseId, discNumber, titleIndex, part);
+                if (File.Exists(subsPath)) subtitles = await File.ReadAllBytesAsync(subsPath, ct);
+                if (File.Exists(textPath)) dialogue = await File.ReadAllTextAsync(textPath, ct);
+            }
+        }
+        catch (IOException ex)
+        {
+            logger.LogDebug(ex, "Couldn't read evidence for title {Title} part {Part}", titleIndex, part);
+        }
+        return (sheet, subtitles, dialogue);
     }
 
     /// <summary>A TV release's TMDB episode list for the season its discs hold (<see cref="ReleaseSeason.Guess"/>).</summary>
