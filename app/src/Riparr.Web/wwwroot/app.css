@@ -276,6 +276,30 @@ h1:focus {
   white-space: nowrap;
 }
 
+/* Naming grid: a title that looks like several episodes, and the episodes it was split into. */
+.naming-grid tr.split-row > td {
+  border-top: 0;
+  padding-top: 0;
+}
+.split-strip {
+  border-left: 3px solid var(--rip-accent, var(--bs-primary));
+  padding: .5rem .75rem;
+  background: var(--bs-tertiary-bg);
+  border-radius: 0 .25rem .25rem 0;
+  max-width: 52rem;
+}
+.split-mark-thumb {
+  width: 15rem;
+  max-width: 100%;
+  border-radius: .25rem;
+  border: 1px solid var(--bs-border-color);
+  display: block;
+}
+.naming-grid tr.split-part > td {
+  border-top: 0;
+  background: var(--bs-tertiary-bg);
+}
+
 /* Naming grid: a title still needing a name gets a quiet accent, not a whole-row wash. */
 .naming-grid tr.needs-name > td:first-child {
   box-shadow: inset 3px 0 0 var(--bs-warning);

@@ -325,9 +325,10 @@ public static class EpisodeSplitPlanner
         return clean;
     }
 
+    // What backs each chosen mark, e.g. "Chapter 7 (45:04): after a 42 s closing chapter, 4.5 s of black,
+    // 4.1 s of silence." The part lengths are shown next to it, so they aren't repeated here.
     private static string Reason(IReadOnlyList<SplitPart> parts, Candidate best, List<BoundarySignal?> signals, bool lengthKnown)
     {
-        var lengths = string.Join(" / ", parts.Select(p => Clock(p.Seconds)));
         var marks = parts.Skip(1).Zip(signals).Select(x =>
         {
             var (part, s) = x;
@@ -335,16 +336,15 @@ public static class EpisodeSplitPlanner
             var previous = parts.First(p => p.LastChapter == part.FirstChapter - 1);
             var creditsLength = part.Start - previous.LastChapterStart;
             if (creditsLength is > 0 and <= CreditsChapterSeconds) notes.Add($"after a {creditsLength:0} s closing chapter");
-            if (s is null) return $"chapter {part.FirstChapter} ({Clock(part.Start)}{(notes.Count > 0 ? ": " + string.Join(", ", notes) : "")})";
-            if (s.AiEnding is double e && s.AiBeginning is double b)
+            if (s?.AiEnding is double e && s.AiBeginning is double b)
                 notes.Add(e >= 0.5 && b >= 0.5 ? "AI saw an ending and a new start"
                     : e >= 0.5 ? "AI saw an ending" : b >= 0.5 ? "AI saw a new start" : "AI saw no episode change");
-            if (s.BlackSeconds > 0.2) notes.Add($"{s.BlackSeconds:0.#} s of black");
-            if (s.SilenceSeconds > 0.2) notes.Add($"{s.SilenceSeconds:0.#} s of silence");
-            return $"chapter {part.FirstChapter} ({Clock(part.Start)}{(notes.Count > 0 ? ": " + string.Join(", ", notes) : "")})";
+            if (s is { BlackSeconds: > 0.2 }) notes.Add($"{s.BlackSeconds:0.#} s of black");
+            if (s is { SilenceSeconds: > 0.2 }) notes.Add($"{s.SilenceSeconds:0.#} s of silence");
+            return $"Chapter {part.FirstChapter} ({Clock(part.Start)}){(notes.Count > 0 ? ": " + string.Join(", ", notes) : "")}.";
         });
-        var expected = lengthKnown ? $", against episodes of about {Clock(best.Expected)}" : "";
-        return $"{parts.Count} episodes of {lengths}{expected}; split at {string.Join("; ", marks)}.";
+        var expected = lengthKnown ? $" Episodes of this show run about {Clock(best.Expected)}." : "";
+        return string.Join(" ", marks) + expected;
     }
 
     private static string Join(IEnumerable<int> chapters) => string.Join(", ", chapters);
