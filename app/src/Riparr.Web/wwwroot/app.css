@@ -530,3 +530,20 @@ h1:focus {
 .mkv-tracks-head { font-weight: 500; color: var(--bs-secondary-color); }
 /* A type dropdown keeps room for its arrow only while you're on it, so "Deleted Scene" fits. */
 .naming-grid select.quiet:not(:hover):not(:focus) { padding-right: .5rem; }
+/* Disc name / slug with a suggestion chip under the box. */
+.disc-toolbar { align-items: flex-start; }
+.disc-toolbar .disc-field.disc-name { width: 18rem; }
+.disc-toolbar .disc-field.disc-slug { width: 9rem; }
+.disc-toolbar .disc-field .ai-hint { margin-top: .2rem; }
+/* "Check release details" findings. */
+.check-panel {
+  border: 1px solid var(--bs-border-color);
+  border-radius: .5rem;
+  background: var(--bs-tertiary-bg);
+  padding: .5rem .75rem;
+  max-width: 60rem;
+}
+.check-findings { list-style: none; padding: 0; margin: .35rem 0; font-size: .85rem; }
+.check-findings li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem; padding: .2rem 0; }
+.check-findings .check-field { font-weight: 600; }
+.check-findings .check-suggestion code { font-size: .8rem; }
