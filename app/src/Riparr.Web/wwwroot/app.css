@@ -439,3 +439,49 @@ h1:focus {
   font-size: .8rem;
   font-weight: 600;
 }
+/* Naming grid: play and copy-link stacked beside the name; TheDiscDB / Library as toggle pills. */
+.naming-grid .name-cell { display: flex; align-items: flex-start; gap: .5rem; }
+.naming-grid .name-fields { flex: 1; min-width: 0; }
+.naming-grid .media-stack { width: 1.25rem; flex: none; padding-top: .2rem; }
+.media-links.stacked { display: flex; flex-direction: column; align-items: center; gap: .3rem; }
+.media-links.stacked > * { margin-left: 0 !important; }
+.include-pills { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.include-pill {
+  border: 1px solid var(--bs-border-color);
+  background: transparent;
+  color: var(--bs-secondary-color);
+  border-radius: 999px;
+  padding: .1rem .6rem;
+  font-size: .75rem;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.include-pill:hover:not(:disabled) { border-color: var(--rip-accent); color: var(--bs-body-color); }
+.include-pill.on {
+  background: var(--rip-accent-subtle);
+  border-color: transparent;
+  color: var(--rip-accent);
+  font-weight: 500;
+}
+.include-pill:disabled { opacity: .45; cursor: default; }
+.include-note { font-size: .7rem; color: var(--bs-secondary-color); }
+.left-out-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  border: 1px solid var(--bs-border-color);
+  background: var(--bs-body-bg);
+  color: var(--bs-secondary-color);
+  border-radius: 999px;
+  padding: .15rem .65rem;
+  font-size: .75rem;
+  font-weight: 500;
+}
+.left-out-toggle:hover { color: var(--bs-body-color); border-color: var(--rip-accent); }
+.left-out-toggle .chevron { font-size: .65rem; }
+.left-out-toggle .count {
+  background: var(--bs-tertiary-bg);
+  border-radius: 999px;
+  padding: 0 .45rem;
+  color: var(--bs-body-color);
+}
