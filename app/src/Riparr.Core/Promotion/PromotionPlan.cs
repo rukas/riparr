@@ -9,13 +9,15 @@ namespace Riparr.Core.Promotion;
 /// <paramref name="RelativePath"/>.</param>
 /// <param name="SourceMissing">The source file is gone from disk — the executor skips it and reports;
 /// not a blocker.</param>
+/// <param name="PartNumber">For a title split into episodes, which part's file this is; null for a whole title.</param>
 public sealed record PromotionMove(
     int DiscNumber,
     int TitleIndex,
     string SourcePath,
     string RelativePath,
     string DestinationPath,
-    bool SourceMissing);
+    bool SourceMissing,
+    int? PartNumber = null);
 
 /// <summary>
 /// The full move plan for promoting a release's identify rips into the media library, computed by

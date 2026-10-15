@@ -43,6 +43,31 @@ public sealed class ContactSheetService(
     public string DialoguePath(Guid releaseId, int discNumber, int titleIndex) =>
         Path.ChangeExtension(SheetPath(releaseId, discNumber, titleIndex), ".subs.txt");
 
+    /// <summary>The sheet of one episode of a split title (<c>title00.part2.jpg</c>), or the title's own
+    /// when <paramref name="part"/> is null; the subtitle strip and dialogue follow the same pattern.</summary>
+    public string SheetPath(Guid releaseId, int discNumber, int titleIndex, int? part) =>
+        part is int p ? Path.ChangeExtension(SheetPath(releaseId, discNumber, titleIndex), $".part{p}.jpg") : SheetPath(releaseId, discNumber, titleIndex);
+
+    public string SubtitleSheetPath(Guid releaseId, int discNumber, int titleIndex, int? part) =>
+        Path.ChangeExtension(SheetPath(releaseId, discNumber, titleIndex, part), ".subs.jpg");
+
+    public string DialoguePath(Guid releaseId, int discNumber, int titleIndex, int? part) =>
+        Path.ChangeExtension(SheetPath(releaseId, discNumber, titleIndex, part), ".subs.txt");
+
+    // One file to make a sheet / sample dialogue for: a ripped title, or one episode of a split title.
+    private sealed record Item(int Disc, int Title, int? Part, string Path, int Seconds, bool HasSheet, bool Sampled);
+
+    private static IEnumerable<Item> Items(Release release) =>
+        release.Discs.SelectMany(d => d.Titles
+            .Where(t => t.RipStatus == RipJobStatus.Completed)
+            .SelectMany(t => t.IsSplit
+                ? t.Parts.Where(p => p.OutputPath is { Length: > 0 })
+                    .Select(p => new Item(d.DiscNumber, t.Index, p.Number, p.OutputPath!,
+                        (int)(p.EndSeconds - p.StartSeconds), p.HasContactSheet, p.SubtitlesSampled))
+                : t.OutputPath is { Length: > 0 } path
+                    ? [new Item(d.DiscNumber, t.Index, null, path, Seconds(t.Duration), t.HasContactSheet, t.SubtitlesSampled)]
+                    : []));
+
     /// <summary>Titles shorter than this aren't worth a subtitle sample (it's for telling episodes apart).</summary>
     private const int MinSubtitleSeconds = 180;
 
@@ -77,43 +102,39 @@ public sealed class ContactSheetService(
             var release = await releases.GetAsync(releaseId, ct);
             if (release is null) return 0;
 
-            var made = new List<(int Disc, int Title)>();
-            var sampled = new List<(int Disc, int Title)>();
+            var made = new List<Item>();
+            var sampled = new List<Item>();
             // Dialogue is only gathered for AI suggestions, so it needs both switches.
             var episodic = options.CurrentValue.Features.DialogueSamples && options.CurrentValue.Ai.Enabled && IsEpisodic(release);
             var preferred = Core.Tracks.TrackSelector.ParseLanguages(options.CurrentValue.Tracks.PreferredAudioLanguages);
-            var work = release.Discs
-                .SelectMany(d => d.Titles.Where(t => t.RipStatus == RipJobStatus.Completed
-                                                     && t.OutputPath is { Length: > 0 } p && File.Exists(p))
-                    .Select(t => (Disc: d, Title: t)))
-                .ToList();
-            var sheetsToMake = work.Count(w => !w.Title.HasContactSheet);
-            var toSample = episodic ? work.Count(w => !w.Title.SubtitlesSampled && Seconds(w.Title.Duration) >= MinSubtitleSeconds) : 0;
-            foreach (var (disc, title) in work)
+            var work = Items(release).Where(i => File.Exists(i.Path)).ToList();
+            var sheetsToMake = work.Count(w => !w.HasSheet);
+            var toSample = episodic ? work.Count(w => !w.Sampled && w.Seconds >= MinSubtitleSeconds) : 0;
+            foreach (var item in work)
             {
                 ct.ThrowIfCancellationRequested();
-                if (!title.HasContactSheet)
+                if (!item.HasSheet)
                 {
                     Report(releaseId, $"Making contact sheets ({made.Count + 1} of {sheetsToMake})");
-                    var sheet = SheetPath(releaseId, disc.DiscNumber, title.Index);
-                    if (File.Exists(sheet) || await frames.CreateContactSheetAsync(title.OutputPath!, sheet, ct))
-                        made.Add((disc.DiscNumber, title.Index));
+                    var sheet = SheetPath(releaseId, item.Disc, item.Title, item.Part);
+                    if (File.Exists(sheet) || await frames.CreateContactSheetAsync(item.Path, sheet, ct))
+                        made.Add(item);
                 }
-                if (episodic && !title.SubtitlesSampled && Seconds(title.Duration) >= MinSubtitleSeconds)
+                if (episodic && !item.Sampled && item.Seconds >= MinSubtitleSeconds)
                 {
                     Report(releaseId, $"Sampling dialogue ({sampled.Count + 1} of {toSample})");
                     var sample = await frames.SampleSubtitlesAsync(
-                        title.OutputPath!, SubtitleSheetPath(releaseId, disc.DiscNumber, title.Index), preferred, ct);
+                        item.Path, SubtitleSheetPath(releaseId, item.Disc, item.Title, item.Part), preferred, ct);
                     var text = sample?.Text;
                     // No subtitles at all: fall back to local speech-to-text when a model is configured.
                     if (sample is null && speech is { Enabled: true })
                     {
                         Report(releaseId, $"Transcribing dialogue ({sampled.Count + 1} of {toSample})");
-                        text = await speech.TranscribeAsync(title.OutputPath!, Seconds(title.Duration), ct);
+                        text = await speech.TranscribeAsync(item.Path, item.Seconds, ct);
                     }
                     if (text is { Length: > 0 })
-                        await File.WriteAllTextAsync(DialoguePath(releaseId, disc.DiscNumber, title.Index), text, ct);
-                    sampled.Add((disc.DiscNumber, title.Index));
+                        await File.WriteAllTextAsync(DialoguePath(releaseId, item.Disc, item.Title, item.Part), text, ct);
+                    sampled.Add(item);
                 }
             }
 
@@ -121,12 +142,21 @@ public sealed class ContactSheetService(
             {
                 await releases.UpdateAsync(releaseId, r =>
                 {
-                    ReleaseTitle? Find(int discNo, int index) =>
-                        r.Discs.FirstOrDefault(d => d.DiscNumber == discNo)?.Titles.FirstOrDefault(x => x.Index == index);
-                    foreach (var (discNo, index) in made)
-                        if (Find(discNo, index) is { } t) t.HasContactSheet = true;
-                    foreach (var (discNo, index) in sampled)
-                        if (Find(discNo, index) is { } t) t.SubtitlesSampled = true;
+                    void Mark(Item item, bool sheet)
+                    {
+                        var t = r.Discs.FirstOrDefault(d => d.DiscNumber == item.Disc)?.Titles.FirstOrDefault(x => x.Index == item.Title);
+                        if (t is null) return;
+                        if (item.Part is int number)
+                        {
+                            if (t.Parts.FirstOrDefault(p => p.Number == number) is not { } part) return;
+                            if (sheet) part.HasContactSheet = true;
+                            else part.SubtitlesSampled = true;
+                        }
+                        else if (sheet) t.HasContactSheet = true;
+                        else t.SubtitlesSampled = true;
+                    }
+                    foreach (var item in made) Mark(item, sheet: true);
+                    foreach (var item in sampled) Mark(item, sheet: false);
                 }, ct);
             }
             logger.LogInformation("Made {Count} contact sheet(s) for release {Release}", made.Count, release.DisplayName);
@@ -174,6 +204,11 @@ public sealed class ContactSheetService(
                     {
                         t.HasContactSheet = false;
                         t.SubtitlesSampled = false;
+                        foreach (var part in t.Parts)
+                        {
+                            part.HasContactSheet = false;
+                            part.SubtitlesSampled = false;
+                        }
                     }
                 }, ct);
         }
@@ -186,9 +221,7 @@ public sealed class ContactSheetService(
     public static bool IsEpisodic(Release release) =>
         string.Equals(release.MediaType, "Series", StringComparison.OrdinalIgnoreCase)
         || !string.Equals(release.MediaType, "Movie", StringComparison.OrdinalIgnoreCase)
-        && Core.Identify.ReleaseEvidence.LooksEpisodic(release.Discs
-            .SelectMany(d => d.Titles.Where(t => t.RipStatus == RipJobStatus.Completed))
-            .Select(t => (int?)Seconds(t.Duration)));
+        && Core.Identify.ReleaseEvidence.LooksEpisodic(Items(release).Select(i => (int?)i.Seconds));
 
     private static int Seconds(string duration) => Core.Util.DurationParser.ToSeconds(duration) ?? 0;
 }

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Riparr.Core.Evidence;
 using Riparr.Core.Models;
 
@@ -359,6 +360,83 @@ public sealed class ReleaseTitle
 
     /// <summary>Which audio/subtitle tracks the completed rip kept (human-readable), if known.</summary>
     public string? TrackSummary { get; set; }
+
+    /// <summary>Start of each chapter of the ripped file in seconds (chapter 1 first), read after the rip
+    /// for episode splitting; null until read. Rides in the discs JSON.</summary>
+    public List<double>? ChapterStarts { get; set; }
+
+    /// <summary>Riparr's proposal that this title holds several episodes, and where they start. Null when
+    /// it was never checked or doesn't look like several episodes. Rides in the discs JSON.</summary>
+    public SplitProposal? SplitProposal { get; set; }
+
+    /// <summary>The episodes this title was split into (one file each), in order; empty when not split.
+    /// A split title is promoted part by part and contributed to TheDiscDB as one whole title.</summary>
+    public List<TitlePart> Parts { get; set; } = [];
+
+    /// <summary>True when the title has been split into episode files.</summary>
+    [JsonIgnore]
+    public bool IsSplit => Parts.Count > 0;
+
+    /// <summary>Every file this title has on disk: its ripped file, then its episode files when split.</summary>
+    [JsonIgnore]
+    public IEnumerable<string> RippedFiles =>
+        new[] { OutputPath }.Concat(Parts.Select(p => p.OutputPath)).OfType<string>().Where(p => p.Length > 0);
+}
+
+/// <summary>A proposed episode split of one title, as persisted on <see cref="ReleaseTitle.SplitProposal"/>.</summary>
+public sealed class SplitProposal
+{
+    /// <summary>The chapters each episode starts at, 1 first.</summary>
+    public List<int> StartChapters { get; set; } = [];
+
+    /// <summary>Each proposed episode's length in seconds, in order (for display).</summary>
+    public List<double> PartSeconds { get; set; } = [];
+
+    /// <summary>"menu", "signals" or "ai".</summary>
+    public string Source { get; set; } = "";
+
+    public double Confidence { get; set; }
+    public string Reason { get; set; } = "";
+
+    /// <summary>The user said this title isn't several episodes; the proposal stays hidden.</summary>
+    public bool Dismissed { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+/// <summary>One episode cut out of a split title: its chapter range, its own file and its own name.</summary>
+public sealed class TitlePart
+{
+    /// <summary>1-based position within the title.</summary>
+    public int Number { get; set; }
+
+    public int FirstChapter { get; set; }
+    public int LastChapter { get; set; }
+    public double StartSeconds { get; set; }
+    public double EndSeconds { get; set; }
+
+    public string? Name { get; set; }
+    public string Type { get; set; } = "Episode";
+    public int? Season { get; set; }
+    public int? Episode { get; set; }
+
+    /// <summary>Whether this episode is copied into the library on promote.</summary>
+    public bool PromoteToLibrary { get; set; } = true;
+
+    /// <summary>The part's own file, next to the title's ripped file.</summary>
+    public string? OutputPath { get; set; }
+
+    /// <summary>A contact sheet was made for this episode's file (see <see cref="ReleaseTitle.HasContactSheet"/>).</summary>
+    public bool HasContactSheet { get; set; }
+
+    /// <summary>Its dialogue was sampled (see <see cref="ReleaseTitle.SubtitlesSampled"/>).</summary>
+    public bool SubtitlesSampled { get; set; }
+
+    /// <summary>The latest AI naming proposal for this episode.</summary>
+    public AiProposal? Proposal { get; set; }
+
+    [JsonIgnore]
+    public string Duration => Splitting.EpisodeSplitPlanner.Clock(EndSeconds - StartSeconds);
 }
 
 /// <summary>An AI naming proposal for one title, as persisted on <see cref="ReleaseTitle.Proposal"/>.</summary>

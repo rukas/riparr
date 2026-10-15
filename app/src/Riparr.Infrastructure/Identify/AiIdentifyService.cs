@@ -156,6 +156,23 @@ public sealed partial class AiIdentifyService(
             foreach (var t in disc.Titles.Where(t => t.RipStatus == RipJobStatus.Completed).OrderBy(t => t.Index))
             {
                 local.TryGetValue(t.Index, out var lt);
+                // A split title is looked at episode by episode: each has its own file, sheet and dialogue.
+                if (t.IsSplit)
+                {
+                    foreach (var part in t.Parts.OrderBy(p => p.Number))
+                    {
+                        var (partSheet, partSubs, partDialogue) = await ReadEvidenceAsync(
+                            release.Id, disc.DiscNumber, t.Index, part.Number,
+                            features.ContactSheets && part.HasContactSheet, features.DialogueSamples && part.SubtitlesSampled, ct);
+                        titles.Add(new TitleEvidence(
+                            disc.DiscNumber, t.Index, part.Duration, (int)(part.EndSeconds - part.StartSeconds), "",
+                            part.LastChapter - part.FirstChapter + 1,
+                            string.IsNullOrEmpty(t.SourceFile) ? null : t.SourceFile, null, null, null,
+                            lt is null ? [] : TrackSelector.DistinctLanguages(lt.Tracks, TrackType.Audio).ToList(),
+                            partSheet, partSubs, partDialogue, part.Number));
+                    }
+                    continue;
+                }
                 var sheetPath = sheets.SheetPath(release.Id, disc.DiscNumber, t.Index);
                 byte[]? sheet = null;
                 if (features.ContactSheets && t.HasContactSheet && File.Exists(sheetPath))
@@ -198,19 +215,39 @@ public sealed partial class AiIdentifyService(
             hints.Distinct().ToList(), await TmdbCandidatesAsync(release, ct), await EpisodesAsync(release, ct));
     }
 
-    /// <summary>A TV release's TMDB episode list for the season its discs hold: the season already set on
-    /// its titles, else one named in a disc name ("Season 2", "S02"), else season 1.</summary>
+    // A title's (or split-off episode's) stored contact sheet, subtitle strip and dialogue, when there are any.
+    private async Task<(byte[]? Sheet, byte[]? Subtitles, string? Dialogue)> ReadEvidenceAsync(
+        Guid releaseId, int discNumber, int titleIndex, int? part, bool hasSheet, bool sampled, CancellationToken ct)
+    {
+        byte[]? sheet = null, subtitles = null;
+        string? dialogue = null;
+        try
+        {
+            var sheetPath = sheets.SheetPath(releaseId, discNumber, titleIndex, part);
+            if (hasSheet && File.Exists(sheetPath)) sheet = await File.ReadAllBytesAsync(sheetPath, ct);
+            if (sampled)
+            {
+                var subsPath = sheets.SubtitleSheetPath(releaseId, discNumber, titleIndex, part);
+                var textPath = sheets.DialoguePath(releaseId, discNumber, titleIndex, part);
+                if (File.Exists(subsPath)) subtitles = await File.ReadAllBytesAsync(subsPath, ct);
+                if (File.Exists(textPath)) dialogue = await File.ReadAllTextAsync(textPath, ct);
+            }
+        }
+        catch (IOException ex)
+        {
+            logger.LogDebug(ex, "Couldn't read evidence for title {Title} part {Part}", titleIndex, part);
+        }
+        return (sheet, subtitles, dialogue);
+    }
+
+    /// <summary>A TV release's TMDB episode list for the season its discs hold (<see cref="ReleaseSeason.Guess"/>).</summary>
     private async Task<IReadOnlyList<string>?> EpisodesAsync(Release release, CancellationToken ct)
     {
         if (!tmdb.IsConfigured || release.TmdbId is not { Length: > 0 } tvId
             || !string.Equals(release.MediaType, "Series", StringComparison.OrdinalIgnoreCase))
             return null;
 
-        var season = release.Discs.SelectMany(d => d.Titles).Select(t => t.Season).OfType<int>()
-            .GroupBy(s => s).OrderByDescending(g => g.Count()).Select(g => (int?)g.Key).FirstOrDefault()
-            ?? release.Discs.Select(d => SeasonInName().Match(d.DiscName)).Where(m => m.Success)
-                .Select(m => (int?)int.Parse(m.Groups[1].Value)).FirstOrDefault()
-            ?? 1;
+        var season = ReleaseSeason.Guess(release);
         try
         {
             var found = await tmdb.GetSeasonAsync(tvId, season, ct);
@@ -224,9 +261,6 @@ public sealed partial class AiIdentifyService(
             return null;
         }
     }
-
-    [System.Text.RegularExpressions.GeneratedRegex(@"(?:season\s*|\bs)0*(\d{1,2})\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
-    private static partial System.Text.RegularExpressions.Regex SeasonInName();
 
     private async Task<IReadOnlyList<string>> TmdbCandidatesAsync(Release release, CancellationToken ct)
     {

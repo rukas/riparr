@@ -23,10 +23,36 @@ public static class MediaEndpoints
         media.MapGet("/{releaseId:guid}/{disc:int}/{title:int}",
             async (Guid releaseId, int disc, int title, IReleaseStore store, CancellationToken ct) =>
             {
-                var path = await ResolveOutputPathAsync(store, releaseId, disc, title, ct);
+                var path = await ResolveOutputPathAsync(store, releaseId, disc, title, null, ct);
                 return path is null
                     ? Results.NotFound()
                     : Results.File(path, "video/x-matroska", enableRangeProcessing: true);
+            });
+
+        // One episode of a title split into episodes.
+        media.MapGet("/{releaseId:guid}/{disc:int}/{title:int}/part/{part:int}",
+            async (Guid releaseId, int disc, int title, int part, IReleaseStore store, CancellationToken ct) =>
+            {
+                var path = await ResolveOutputPathAsync(store, releaseId, disc, title, part, ct);
+                return path is null
+                    ? Results.NotFound()
+                    : Results.File(path, "video/x-matroska", enableRangeProcessing: true);
+            });
+
+        // The contact sheet of one episode of a split title.
+        media.MapGet("/{releaseId:guid}/{disc:int}/{title:int}/part/{part:int}/sheet.jpg",
+            (Guid releaseId, int disc, int title, int part, ContactSheetService sheets) =>
+            {
+                var path = sheets.SheetPath(releaseId, disc, title, part);
+                return File.Exists(path) ? Results.File(path, "image/jpeg") : Results.NotFound();
+            });
+
+        // The frames either side of a chapter mark proposed as an episode change.
+        media.MapGet("/{releaseId:guid}/{disc:int}/{title:int}/mark/{chapter:int}.jpg",
+            (Guid releaseId, int disc, int title, int chapter, EpisodeSplitService splits) =>
+            {
+                var path = splits.MarkSheetPath(releaseId, disc, title, chapter);
+                return File.Exists(path) ? Results.File(path, "image/jpeg") : Results.NotFound();
             });
 
         // A title's contact sheet (identify rips), from the evidence store.
@@ -41,30 +67,37 @@ public static class MediaEndpoints
         // from the URL above. Built from the request's scheme/host so it matches whatever address
         // the browser used (localhost or LAN IP).
         media.MapGet("/{releaseId:guid}/{disc:int}/{title:int}/playlist.m3u",
-            async (Guid releaseId, int disc, int title, HttpRequest request, IReleaseStore store, CancellationToken ct) =>
-            {
-                var path = await ResolveOutputPathAsync(store, releaseId, disc, title, ct);
-                if (path is null) return Results.NotFound();
+            (Guid releaseId, int disc, int title, HttpRequest request, IReleaseStore store, CancellationToken ct) =>
+                PlaylistAsync(releaseId, disc, title, null, request, store, ct));
+        media.MapGet("/{releaseId:guid}/{disc:int}/{title:int}/part/{part:int}/playlist.m3u",
+            (Guid releaseId, int disc, int title, int part, HttpRequest request, IReleaseStore store, CancellationToken ct) =>
+                PlaylistAsync(releaseId, disc, title, part, request, store, ct));
+    }
 
-                var fileName = Path.GetFileName(path);
-                var streamUrl = $"{request.Scheme}://{request.Host}/api/media/{releaseId}/{disc}/{title}";
-                var display = fileName.Replace("\r", string.Empty).Replace("\n", string.Empty);
-                var m3u = $"#EXTM3U\n#EXTINF:-1,{display}\n{streamUrl}\n";
-                return Results.File(
-                    Encoding.UTF8.GetBytes(m3u),
-                    "audio/x-mpegurl",
-                    fileDownloadName: Path.ChangeExtension(fileName, ".m3u"));
-            });
+    private static async Task<IResult> PlaylistAsync(
+        Guid releaseId, int disc, int title, int? part, HttpRequest request, IReleaseStore store, CancellationToken ct)
+    {
+        var path = await ResolveOutputPathAsync(store, releaseId, disc, title, part, ct);
+        if (path is null) return Results.NotFound();
+
+        var fileName = Path.GetFileName(path);
+        var streamUrl = $"{request.Scheme}://{request.Host}/api/media/{releaseId}/{disc}/{title}{(part is int p ? $"/part/{p}" : "")}";
+        var display = fileName.Replace("\r", string.Empty).Replace("\n", string.Empty);
+        var m3u = $"#EXTM3U\n#EXTINF:-1,{display}\n{streamUrl}\n";
+        return Results.File(
+            Encoding.UTF8.GetBytes(m3u),
+            "audio/x-mpegurl",
+            fileDownloadName: Path.ChangeExtension(fileName, ".m3u"));
     }
 
     private static async Task<string?> ResolveOutputPathAsync(
-        IReleaseStore store, Guid releaseId, int discNumber, int titleIndex, CancellationToken ct)
+        IReleaseStore store, Guid releaseId, int discNumber, int titleIndex, int? part, CancellationToken ct)
     {
         var release = await store.GetAsync(releaseId, ct);
         var title = release?.Discs.FirstOrDefault(d => d.DiscNumber == discNumber)
             ?.Titles.FirstOrDefault(t => t.Index == titleIndex);
-        return title is { RipStatus: RipJobStatus.Completed, OutputPath: { Length: > 0 } path } && File.Exists(path)
-            ? path
-            : null;
+        if (title is not { RipStatus: RipJobStatus.Completed }) return null;
+        var path = part is int number ? title.Parts.FirstOrDefault(p => p.Number == number)?.OutputPath : title.OutputPath;
+        return path is { Length: > 0 } && File.Exists(path) ? path : null;
     }
 }
