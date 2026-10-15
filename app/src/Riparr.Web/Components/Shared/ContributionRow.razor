@@ -651,7 +651,7 @@
                                 Name <button type="button" class="help-q" aria-label="How to name titles" title="How to name titles"
                                              @onclick="() => _helpNaming = !_helpNaming">ⓘ</button>
                             </th>
-                            <th style="width:10rem;">
+                            <th style="width:11.5rem;">
                                 Type <button type="button" class="help-q" aria-label="What each type means" title="What each type means"
                                              @onclick="() => _helpTypes = !_helpTypes">ⓘ</button>
                             </th>
@@ -667,9 +667,9 @@
                                 </th>
                             }
                             <th style="width:5.5rem;">Length</th>
-                            <th style="width:8rem;"
-                                title="Keep: in the TheDiscDB contribution (untick to leave it out entirely). Library: also copy it into your media library on promote.">
-                                Keep
+                            <th style="width:13rem;"
+                                title="TheDiscDB: part of the contribution (switch it off to leave the title out entirely). Library: also copied into your media library on promote.">
+                                Include in
                             </th>
                         </tr>
                     </thead>
@@ -686,14 +686,12 @@
                         {
                             <tr class="group-row left-out" @key="GroupKey(null)">
                                 <td colspan="@columns">
-                                    <button type="button" class="btn btn-sm btn-link p-0" @onclick="() => ToggleLeftOut(disc)">
-                                        <span aria-hidden="true">@(showLeftOut ? "▾" : "▸")</span>
-                                        @leftOut.Count left out
+                                    <button type="button" class="left-out-toggle" aria-expanded="@showLeftOut" @onclick="() => ToggleLeftOut(disc)"
+                                            title="@(showLeftOut ? "Hide the titles left out of TheDiscDB" : "Show the titles left out of TheDiscDB (play-alls, menus, warning screens…)")">
+                                        <span class="chevron" aria-hidden="true">@(showLeftOut ? "▾" : "▸")</span>
+                                        Left out
+                                        <span class="count">@leftOut.Count</span>
                                     </button>
-                                    @if (!showLeftOut)
-                                    {
-                                        <span class="text-muted fw-normal">: @LeftOutSummary(leftOut)</span>
-                                    }
                                 </td>
                             </tr>
                             @if (showLeftOut)
@@ -1094,21 +1092,6 @@
         return groups;
     }
 
-    // "play-all, warning screens (3), 0:21": what the collapsed left-out row holds, briefly.
-    private static string LeftOutSummary(List<ReleaseTitle> titles)
-    {
-        static string Describe(ReleaseTitle t) =>
-            !string.IsNullOrWhiteSpace(t.DiscDbName) ? t.DiscDbName!
-            : t.Proposal is { Name.Length: > 0 } p ? p.Name
-            : t.RipStatus != RipJobStatus.Completed ? $"{t.Duration} (not ripped)"
-            : t.Duration;
-        var parts = titles.Select(Describe)
-            .GroupBy(d => d)
-            .Select(g => g.Count() > 1 ? $"{g.Key} ({g.Count()})" : g.Key)
-            .ToList();
-        return parts.Count <= 4 ? string.Join(", ", parts) : string.Join(", ", parts.Take(4)) + $", and {parts.Count - 4} more";
-    }
-
     // One title's rows: the title itself, its split proposal strip, and its split-off episodes.
     private RenderFragment TitleRows(Release release, ReleaseDisc disc, ReleaseTitle title, bool isSeries) => __builder =>
     {
@@ -1142,6 +1125,14 @@
                                     }
                                 </td>
                                 <td>
+                                    <div class="name-cell">
+                                    <div class="media-stack">
+                                        @if (title.OutputPath is { } playPath)
+                                        {
+                                            <MediaLinks ReleaseId="release.Id" DiscNumber="disc.DiscNumber" TitleIndex="title.Index" OutputPath="@playPath" Stacked="true" />
+                                        }
+                                    </div>
+                                    <div class="name-fields">
                                     <input class="form-control form-control-sm quiet" @bind="title.DiscDbName"
                                            title="@(title.IsSplit ? "Named after its episodes below: TheDiscDB keeps the whole title as one item" : NameHint(title))"
                                            placeholder="@(title.IsSplit ? "Name the episodes below" : "Name…")"
@@ -1163,6 +1154,8 @@
                                             }
                                         </button>
                                     }
+                                    </div>
+                                    </div>
                                 </td>
                                 <td>
                                     @* Options mirror the itemType vocabulary the DiscDB catalogue actually uses;
@@ -1228,25 +1221,29 @@
                                     <span>@title.Duration</span>
                                     <span class="d-block text-muted small">@title.DisplaySize</span>
                                 </td>
-                                <td class="keep-cell">
-                                    <div class="d-flex align-items-center gap-2">
-                                        <input class="form-check-input mt-0" type="checkbox" checked="@title.Included"
-                                               @onchange="e => SetIncluded(title, (bool)(e.Value ?? false))"
-                                               aria-label="Keep title @title.Index"
-                                               title="@(title.Included ? "In the contribution — untick to leave this title out" : "Left out — tick to put it back in the contribution")" />
-                                        @if (title.OutputPath is { } playPath)
+                                <td>
+                                    <div class="include-pills">
+                                        <button type="button" class="include-pill @(title.Included ? "on" : "")" aria-pressed="@title.Included"
+                                                @onclick="() => SetIncluded(title, !title.Included)"
+                                                title="@(title.Included ? "Part of the TheDiscDB contribution: click to leave this title out" : "Left out of TheDiscDB: click to put it back")">
+                                            @(title.Included ? "✓ " : "")TheDiscDB
+                                        </button>
+                                        @* A split title's episodes each have their own Library pill below. *@
+                                        @if (title.IsSplit)
                                         {
-                                            <MediaLinks ReleaseId="release.Id" DiscNumber="disc.DiscNumber" TitleIndex="title.Index" OutputPath="@playPath" />
+                                            <span class="include-note" title="Each episode below has its own Library pill">Library per episode</span>
+                                        }
+                                        else
+                                        {
+                                            var inLibrary = title.Included && title.PromoteToLibrary;
+                                            <button type="button" class="include-pill @(inLibrary ? "on" : "")" aria-pressed="@inLibrary"
+                                                    disabled="@(!title.Included)"
+                                                    @onclick="() => title.PromoteToLibrary = !title.PromoteToLibrary"
+                                                    title="@(!title.Included ? "Left out of TheDiscDB, so not in the library either" : inLibrary ? "Copied into your media library on promote: click to only contribute it" : "Only contributed: click to also copy it into your media library")">
+                                                @(inLibrary ? "✓ " : "")Library
+                                            </button>
                                         }
                                     </div>
-                                    @* A split title's episodes each have their own library box below. *@
-                                    @if (title.Included && !title.IsSplit)
-                                    {
-                                        <label class="library-toggle" title="Copy this title into your media library on promote (untick to only contribute it)">
-                                            <input type="checkbox" checked="@title.PromoteToLibrary" @onchange="e => title.PromoteToLibrary = e.Value is true" />
-                                            Library
-                                        </label>
-                                    }
                                 </td>
                             </tr>
                             @if (SplitStripVisible(disc, title) && release.PromotedAt is null)
@@ -1270,6 +1267,14 @@
                                         <span class="title-file" title="@part.OutputPath">↳ #@title.Index.@part.Number · chapters @part.FirstChapter–@part.LastChapter</span>
                                     </td>
                                     <td>
+                                        <div class="name-cell">
+                                        <div class="media-stack">
+                                            @if (part.OutputPath is { } partPath)
+                                            {
+                                                <MediaLinks ReleaseId="release.Id" DiscNumber="disc.DiscNumber" TitleIndex="title.Index" Part="part.Number" OutputPath="@partPath" Stacked="true" />
+                                            }
+                                        </div>
+                                        <div class="name-fields">
                                         <input class="form-control form-control-sm quiet" @bind="part.Name" @bind:after="() => TitleSplit.SyncTitle(title)"
                                                placeholder="Episode name…" disabled="@(!title.Included)" />
                                         @if (part.Proposal is { } partProposal)
@@ -1285,6 +1290,8 @@
                                                 }
                                             </button>
                                         }
+                                        </div>
+                                        </div>
                                     </td>
                                     <td>
                                         <select class="form-select form-select-sm quiet" @bind="part.Type" @bind:after="() => TitleSplit.SyncTitle(title)"
@@ -1313,21 +1320,17 @@
                                         <td></td>
                                     }
                                     <td class="text-nowrap">@part.Duration</td>
-                                    <td class="keep-cell">
-                                        <div class="d-flex align-items-center gap-2">
-                                            <span class="text-muted small" title="TheDiscDB keeps the whole title as one item: its Keep box covers the episodes">—</span>
-                                            @if (part.OutputPath is { } partPath)
-                                            {
-                                                <MediaLinks ReleaseId="release.Id" DiscNumber="disc.DiscNumber" TitleIndex="title.Index" Part="part.Number" OutputPath="@partPath" />
-                                            }
+                                    <td>
+                                        <div class="include-pills">
+                                            <span class="include-note" title="TheDiscDB keeps the whole title as one item: the title's TheDiscDB pill covers its episodes">with title</span>
+                                            @{ var partInLibrary = title.Included && part.PromoteToLibrary; }
+                                            <button type="button" class="include-pill @(partInLibrary ? "on" : "")" aria-pressed="@partInLibrary"
+                                                    disabled="@(!title.Included)"
+                                                    @onclick="() => part.PromoteToLibrary = !part.PromoteToLibrary"
+                                                    title="@(partInLibrary ? "Copied into your media library on promote: click to leave this episode out of it" : "Not copied into your library: click to include it")">
+                                                @(partInLibrary ? "✓ " : "")Library
+                                            </button>
                                         </div>
-                                        @if (title.Included)
-                                        {
-                                            <label class="library-toggle" title="Copy this episode into your media library on promote">
-                                                <input type="checkbox" checked="@part.PromoteToLibrary" @onchange="e => part.PromoteToLibrary = e.Value is true" />
-                                                Library
-                                            </label>
-                                        }
                                     </td>
                                 </tr>
                             }
