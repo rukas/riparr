@@ -17,6 +17,13 @@ TheDiscDB's rules:
   existed (DVD 1997, Blu-ray 2006, 4K UHD 2016).
 - upc: 12 digits (UPC-A) or 13 (EAN-13). If upc_check_digit_valid is false it is mistyped: an error.
 - asin: optional; when present, 10 characters, discs usually starting "B0".
+- release_title: the edition's name, not the movie's or show's: its formats plus any edition name or year
+  that tells it apart. Movies: "Blu-ray", "4K UHD + Blu-ray", "2013 Blu-ray + DVD", "Criterion Collection
+  Blu-ray". TV: "Season 3", "Season 20 Blu-ray", "The Complete Series", "2018 Complete Collection Blu-ray".
+  Never the disc label or the show's title ("SMALLVILLE SEASON 3 DISC 2 (Label)" is a placeholder, not a
+  title). release_title_submitted is what will be sent if it is left as is; when release_title_typed is
+  empty and the submitted value is empty or just the show's or movie's title, suggest one. The slug usually
+  follows it.
 - release_slug: lowercase words joined by dashes, starting with the release date's year, then the edition
   if any, then the format: "2016-blu-ray", "2019-criterion-blu-ray", "2020-4k". A TV season set is
   "year-season-N-format" ("2004-season-3-dvd"), a complete series "year-the-complete-series-format".
