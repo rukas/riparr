@@ -197,6 +197,10 @@ public static class ReleaseScanMerger
                 Error = old?.Error,
                 OutputPath = old?.OutputPath,
                 TrackSummary = old?.TrackSummary,
+                // A ripped title's split (and what was learned to propose it) is about its file, not the scan.
+                ChapterStarts = oldRipped ? old!.ChapterStarts : null,
+                SplitProposal = oldRipped ? old!.SplitProposal : null,
+                Parts = oldRipped ? old!.Parts : [],
             };
         }).ToList();
     }

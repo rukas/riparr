@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
 using Riparr.Core.Evidence;
+using Riparr.Core.Splitting;
 
 namespace Riparr.Infrastructure.Evidence;
 
@@ -15,9 +16,12 @@ namespace Riparr.Infrastructure.Evidence;
 /// configured ffmpeg, else PATH.
 /// </summary>
 public sealed class FfmpegFrameExtractor(IOptionsMonitor<RiparrOptions> options, ILogger<FfmpegFrameExtractor> logger)
-    : IFrameExtractor
+    : IFrameExtractor, IEpisodeSplitTools
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(2);
+
+    // A cut copies a whole episode (gigabytes, possibly across the network).
+    private static readonly TimeSpan CutTimeout = TimeSpan.FromMinutes(30);
 
     private string Ffmpeg => options.CurrentValue.Tools.FfmpegPath is { Length: > 0 } p ? p : "ffmpeg";
 
@@ -95,6 +99,60 @@ public sealed class FfmpegFrameExtractor(IOptionsMonitor<RiparrOptions> options,
         return new SubtitleSample(track.Language, true, null);
     }
 
+    public async Task<IReadOnlyList<double>?> ReadChapterStartsAsync(string videoPath, CancellationToken ct = default)
+    {
+        var result = await RunAsync(Ffprobe, SplitCommands.ChaptersArgs(videoPath), ct);
+        return result is { ExitCode: 0 } ? SplitCommands.ParseChapters(result.Stdout) : null;
+    }
+
+    public async Task<BoundarySignal?> MeasureMarkAsync(string videoPath, int chapter, double at, CancellationToken ct = default)
+    {
+        var result = await RunAsync(Ffmpeg, SplitCommands.MeasureArgs(videoPath, at), ct);
+        if (result is not { ExitCode: 0 }) return null;
+        var (black, silence) = SplitCommands.ParseMeasure(result.Stderr, at - SplitCommands.WindowStart(at));
+        return new BoundarySignal(chapter, black, silence);
+    }
+
+    public async Task<bool> CreateBoundarySheetAsync(string videoPath, double at, double duration, string outputPath, CancellationToken ct = default)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
+        var temp = outputPath + ".tmp.jpg";
+        var sheet = await RunAsync(Ffmpeg, SplitCommands.BoundarySheetArgs(videoPath, at, duration, temp), ct);
+        if (sheet is not { ExitCode: 0 } || !File.Exists(temp))
+        {
+            logger.LogDebug("ffmpeg couldn't picture the mark at {At}s of {File}: {Error}", at, videoPath, sheet?.Stderr.Trim());
+            TryDelete(temp);
+            return false;
+        }
+        File.Move(temp, outputPath, overwrite: true);
+        return true;
+    }
+
+    public async Task<bool> CutAsync(string videoPath, double start, double? end, double duration, IReadOnlyList<double> chapterStarts,
+        string outputPath, CancellationToken ct = default)
+    {
+        var metadata = outputPath + ".chapters.txt";
+        var temp = Path.Combine(Path.GetDirectoryName(outputPath)!, Path.GetFileNameWithoutExtension(outputPath) + ".tmp.mkv");
+        try
+        {
+            await File.WriteAllTextAsync(metadata,
+                SplitCommands.ChapterMetadata(chapterStarts, start, end ?? duration), ct);
+            var cut = await RunAsync(Ffmpeg, SplitCommands.CutArgs(videoPath, start, end, metadata, temp), ct, CutTimeout);
+            if (cut is not { ExitCode: 0 } || !File.Exists(temp))
+            {
+                logger.LogWarning("ffmpeg couldn't cut {Start}-{End}s of {File}: {Error}", start, end, videoPath, cut?.Stderr.Trim());
+                TryDelete(temp);
+                return false;
+            }
+            File.Move(temp, outputPath, overwrite: true);
+            return true;
+        }
+        finally
+        {
+            TryDelete(metadata);
+        }
+    }
+
     private async Task<(double Duration, int Width, int Height)?> ProbeAsync(string videoPath, CancellationToken ct)
     {
         var result = await RunAsync(Ffprobe,
@@ -120,8 +178,9 @@ public sealed class FfmpegFrameExtractor(IOptionsMonitor<RiparrOptions> options,
 
     private sealed record ProcessResult(int ExitCode, string Stdout, string Stderr);
 
-    private async Task<ProcessResult?> RunAsync(string exe, IReadOnlyList<string> args, CancellationToken ct)
+    private async Task<ProcessResult?> RunAsync(string exe, IReadOnlyList<string> args, CancellationToken ct, TimeSpan? limit = null)
     {
+        var timeLimit = limit ?? Timeout;
         var psi = new ProcessStartInfo(exe)
         {
             RedirectStandardOutput = true,
@@ -146,7 +205,7 @@ public sealed class FfmpegFrameExtractor(IOptionsMonitor<RiparrOptions> options,
         using (process)
         using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
-            timeout.CancelAfter(Timeout);
+            timeout.CancelAfter(timeLimit);
             var stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);
             var stderr = process.StandardError.ReadToEndAsync(timeout.Token);
             try
@@ -158,7 +217,7 @@ public sealed class FfmpegFrameExtractor(IOptionsMonitor<RiparrOptions> options,
             {
                 try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
                 if (ct.IsCancellationRequested) throw;
-                logger.LogWarning("{Exe} timed out after {Timeout}", exe, Timeout);
+                logger.LogWarning("{Exe} timed out after {Timeout}", exe, timeLimit);
                 return null;
             }
         }

@@ -9,7 +9,7 @@
        it, the click is a full-page navigation that resets the scroll position before the download kicks in. *@
     <a class="text-decoration-none ms-1" data-enhance-nav="false" download
        title="Play in VLC — downloads a playlist that opens in your media player"
-       href="@($"api/media/{ReleaseId}/{DiscNumber}/{TitleIndex}/playlist.m3u")">▶</a>
+       href="@($"{Base}/playlist.m3u")">▶</a>
     <button type="button" class="btn btn-link btn-sm p-0 ms-1 text-decoration-none align-baseline"
             title="Copy stream URL — paste into VLC's Open Network Stream"
             @onclick="CopyAsync">@(_copied ? "✓" : "⧉")</button>
@@ -25,6 +25,11 @@
     [Parameter, EditorRequired] public int DiscNumber { get; set; }
     [Parameter, EditorRequired] public int TitleIndex { get; set; }
     [Parameter] public string? OutputPath { get; set; }
+
+    /// <summary>One episode of a split title, by its part number; null for the whole title.</summary>
+    [Parameter] public int? Part { get; set; }
+
+    private string Base => $"api/media/{ReleaseId}/{DiscNumber}/{TitleIndex}{(Part is int p ? $"/part/{p}" : "")}";
 
     private string? _checkedPath;
     private bool _exists;
@@ -44,7 +49,7 @@
     private async Task CopyAsync()
     {
         // BaseUri is the address the browser used, so LAN clients copy the server host, not localhost.
-        var url = $"{Nav.BaseUri}api/media/{ReleaseId}/{DiscNumber}/{TitleIndex}";
+        var url = $"{Nav.BaseUri}{Base}";
         try
         {
             await JS.InvokeVoidAsync("navigator.clipboard.writeText", url);
