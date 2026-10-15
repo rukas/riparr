@@ -23,6 +23,9 @@ public enum DriveDiscState
 
     /// <summary>The drive has a queued or running rip job.</summary>
     Ripping,
+
+    /// <summary>The drive isn't answering: Windows is stuck waiting on it, usually on a disc it can't read.</summary>
+    NotResponding,
 }
 
 /// <summary>

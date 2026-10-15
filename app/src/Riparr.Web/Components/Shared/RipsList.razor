@@ -62,13 +62,17 @@ else
             {
                 var anyInflight = card.Jobs.Any(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running);
                 var anyFailed = card.Jobs.Any(j => j.Status == RipJobStatus.Failed);
-                var running = card.Jobs.FirstOrDefault(j => j.Status == RipJobStatus.Running);
+                var running = card.Jobs.Where(j => j.Status == RipJobStatus.Running).ToList();
                 var expanded = _expandedActive.Contains(card.Key);
+                // The release's other discs (ripped earlier, or still to rip): a set ripped a disc or two at a
+                // time would otherwise lose its finished discs from view until the last rip ends.
+                var jobDiscs = card.Jobs.Select(j => j.DiscNumber).OfType<int>().ToHashSet();
+                var otherDiscs = card.Release?.Discs.Where(d => !jobDiscs.Contains(d.DiscNumber)).OrderBy(d => d.DiscNumber).ToList() ?? [];
                 <MediaRow Title="@card.Title" CoverUrl="@card.CoverUrl" DetailsOpen="expanded" @key="card.Key">
                     <Info>
-                        @if (running is not null)
+                        @if (running.Count > 0)
                         {
-                            <span>Ripping@(running.DiscNumber is { } dn ? $" disc {dn}" : "") — @JobOverall(running)%</span>
+                            <span>@RunningLabel(running)</span>
                         }
                         else if (anyInflight)
                         {
@@ -77,6 +81,11 @@ else
                         else
                         {
                             <span>Rip failed</span>
+                        }
+                        @if (card.Release is { } setRelease && setRelease.DiscCount > 1)
+                        {
+                            <span aria-hidden="true">·</span>
+                            <span>@setRelease.RippedDiscCount of @setRelease.DiscCount discs ripped</span>
                         }
                     </Info>
                     <Badges>
@@ -104,8 +113,29 @@ else
                         @foreach (var j in card.Jobs)
                         {
                             var grouped = card.Jobs.Count > 1 || j.DiscCount > 1;
-                            var discCount = Math.Max(j.DiscCount, card.Jobs.Count);
+                            var discCount = Math.Max(Math.Max(j.DiscCount, card.Jobs.Count), card.Release?.DiscCount ?? 0);
                             @JobBlock((j, grouped, discCount))
+                        }
+                        @if (otherDiscs.Count > 0)
+                        {
+                            <div class="mt-2 pt-2 border-top">
+                                <div class="small text-muted mb-1">Other discs of this release</div>
+                                <ul class="list-unstyled mb-0 small">
+                                    @foreach (var d in otherDiscs)
+                                    {
+                                        var ripped = d.Titles.Count(t => t.RipStatus == RipJobStatus.Completed);
+                                        <li class="d-flex align-items-center gap-2 flex-wrap mb-1">
+                                            <strong>Disc @d.DiscNumber</strong>
+                                            <span>@d.DiscName</span>
+                                            <span class="badge bg-@DiscStateColor(d.RipState)">@DiscStateLabel(d.RipState)</span>
+                                            @if (ripped > 0)
+                                            {
+                                                <span class="text-muted">@ripped title@(ripped == 1 ? "" : "s") ripped</span>
+                                            }
+                                        </li>
+                                    }
+                                </ul>
+                            </div>
                         }
                     </Details>
                 </MediaRow>
@@ -282,6 +312,35 @@ else
         JobStore.Add(retry);
         await Queue.EnqueueAsync(retry);
     }
+
+    // "Ripping disc 3 — 14%", or for discs ripping side by side "Ripping discs 3 (14%) and 4 (52%)".
+    private static string RunningLabel(List<RipJob> running)
+    {
+        if (running.Count == 1)
+            return $"Ripping{(running[0].DiscNumber is { } dn ? $" disc {dn}" : "")} — {JobOverall(running[0])}%";
+        var parts = running.OrderBy(j => j.DiscNumber ?? 0)
+            .Select(j => $"{(j.DiscNumber is { } n ? n.ToString() : "?")} ({JobOverall(j)}%)")
+            .ToList();
+        return $"Ripping discs {string.Join(", ", parts.Take(parts.Count - 1))} and {parts[^1]}";
+    }
+
+    private static string DiscStateLabel(RipDiscState state) => state switch
+    {
+        RipDiscState.Ripped => "Ripped",
+        RipDiscState.Partial => "Partly ripped",
+        RipDiscState.Failed => "Failed",
+        RipDiscState.Ripping => "Ripping",
+        _ => "Not ripped yet",
+    };
+
+    private static string DiscStateColor(RipDiscState state) => state switch
+    {
+        RipDiscState.Ripped => "success",
+        RipDiscState.Partial => "warning text-dark",
+        RipDiscState.Failed => "danger",
+        RipDiscState.Ripping => "info",
+        _ => "secondary",
+    };
 
     private static int CompletedCount(RipJob job) => job.Titles.Count(t => t.Status == RipJobStatus.Completed);
 

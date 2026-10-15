@@ -38,6 +38,43 @@ public class ReleaseScanMergerTests
             Identified: identified, DiscFormat: discFormat);
     }
 
+    // Smallville Season 3: disc 1 ripped into a release carrying the box's UPC; disc 2 scanned with the same
+    // UPC typed on its drive card.
+    private static Release SetWithDisc1(string upc = "085393972127")
+    {
+        var release = new Release { Upc = upc };
+        ReleaseScanMerger.Merge(release, Scan("DISC1", upc: upc, titles: Title(0)));
+        return release;
+    }
+
+    [Fact]
+    public void A_disc_with_the_same_UPC_joins_the_release_being_built()
+    {
+        Assert.True(ReleaseScanMerger.JoinsBySameUpc(SetWithDisc1(), Scan("DISC2", upc: "085393972127", titles: Title(0))));
+        Assert.True(ReleaseScanMerger.JoinsBySameUpc(SetWithDisc1(), Scan("DISC2", upc: " 085393972127 ", titles: Title(0))));
+    }
+
+    [Fact]
+    public void Same_UPC_joins_only_a_release_still_being_built()
+    {
+        var disc2 = Scan("DISC2", upc: "085393972127", titles: Title(0));
+
+        // Promoted already, or one TheDiscDB knows (that has its own discs): not joined automatically.
+        var promoted = SetWithDisc1();
+        promoted.PromotedAt = DateTimeOffset.UtcNow;
+        var identified = SetWithDisc1();
+        identified.Identified = true;
+        Assert.False(ReleaseScanMerger.JoinsBySameUpc(promoted, disc2));
+        Assert.False(ReleaseScanMerger.JoinsBySameUpc(identified, disc2));
+
+        // A disc TheDiscDB identified goes by its own match; a different or missing UPC never joins; a disc the
+        // release already has is a re-scan, not another disc.
+        Assert.False(ReleaseScanMerger.JoinsBySameUpc(SetWithDisc1(), Scan("DISC2", identified: true, upc: "085393972127", titles: Title(0))));
+        Assert.False(ReleaseScanMerger.JoinsBySameUpc(SetWithDisc1(), Scan("DISC2", upc: "012345678905", titles: Title(0))));
+        Assert.False(ReleaseScanMerger.JoinsBySameUpc(SetWithDisc1(), Scan("DISC2", titles: Title(0))));
+        Assert.False(ReleaseScanMerger.JoinsBySameUpc(SetWithDisc1(), Scan("DISC1", upc: "085393972127", titles: Title(0))));
+    }
+
     [Fact]
     public void UnidentifiedReScanPreservesUserNamingFields()
     {
