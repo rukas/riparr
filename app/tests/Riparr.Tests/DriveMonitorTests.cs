@@ -18,8 +18,11 @@ public class DriveMonitorTests
     {
         public bool HasMedia { get; set; }
 
+        /// <summary>False: the drive is stuck (Windows didn't get an answer from it in time).</summary>
+        public bool Responding { get; set; } = true;
+
         public async Task<IReadOnlyList<OpticalDrive>> ListDrivesAsync(CancellationToken ct = default) =>
-            [.. (await inner.ListDrivesAsync(ct)).Select(d => d with { HasMedia = HasMedia })];
+            [.. (await inner.ListDrivesAsync(ct)).Select(d => d with { HasMedia = HasMedia, Responding = Responding })];
 
         public Task<DiscStructure?> ReadDiscStructureAsync(int driveIndex, CancellationToken ct = default) =>
             HasMedia ? inner.ReadDiscStructureAsync(driveIndex, ct) : Task.FromResult<DiscStructure?>(null);
@@ -85,6 +88,45 @@ public class DriveMonitorTests
         }
         var last = monitor.GetStatuses().FirstOrDefault(s => s.Index == 0);
         throw new TimeoutException($"Drive 0 never reached {state}; last state: {last?.State} ({last?.Error})");
+    }
+
+    [Fact]
+    public async Task A_stuck_drive_reads_as_not_responding_and_starts_over_once_it_answers()
+    {
+        var h = Build();
+        h.Tray.HasMedia = true;
+        await h.Monitor.PollOnceAsync();
+        await WaitForStateAsync(h.Monitor, DriveDiscState.Scanned);
+
+        // The disc it can't read gets Windows stuck on the drive.
+        h.Tray.Responding = false;
+        await h.Monitor.PollOnceAsync();
+        Assert.Equal(DriveDiscState.NotResponding, h.Monitor.GetStatuses()[0].State);
+
+        // Nothing is started on it meanwhile.
+        h.Monitor.RequestScan(0);
+        Assert.Equal(DriveDiscState.NotResponding, h.Monitor.GetStatuses()[0].State);
+
+        // Ejected: it answers again, empty.
+        h.Tray.Responding = true;
+        h.Tray.HasMedia = false;
+        await h.Monitor.PollOnceAsync();
+        Assert.Equal(DriveDiscState.NoDisc, h.Monitor.GetStatuses()[0].State);
+    }
+
+    [Fact]
+    public async Task A_drive_stuck_from_the_start_is_not_scanned_until_it_answers()
+    {
+        var h = Build();
+        h.Tray.HasMedia = true;
+        h.Tray.Responding = false;
+
+        await h.Monitor.PollOnceAsync();
+        Assert.Equal(DriveDiscState.NotResponding, h.Monitor.GetStatuses()[0].State);
+
+        h.Tray.Responding = true;
+        await h.Monitor.PollOnceAsync();
+        Assert.NotNull(await WaitForStateAsync(h.Monitor, DriveDiscState.Scanned));
     }
 
     [Fact]

@@ -106,6 +106,31 @@ public sealed class DriveMonitor(
                     changed = true;
                 }
 
+                if (!drive.Responding)
+                {
+                    // Riparr's own reads (a scan, a rip) can keep a drive busy for minutes: leave those be.
+                    // Otherwise say it's stuck, and start nothing on it until it answers again.
+                    if (slot.State is not (DriveDiscState.Reading or DriveDiscState.Scanning or DriveDiscState.Ripping or DriveDiscState.NotResponding)
+                        && !busy.Contains(drive.Index))
+                    {
+                        slot.Cts?.Cancel();
+                        slot.State = DriveDiscState.NotResponding;
+                        changed = true;
+                    }
+                    continue;
+                }
+
+                if (slot.State == DriveDiscState.NotResponding)
+                {
+                    // Answering again (disc ejected or finally read): start over as if it were just inserted.
+                    slot.State = DriveDiscState.NoDisc;
+                    slot.MatchLabel = null;
+                    slot.Scan = null;
+                    slot.UnmatchedScan = null;
+                    slot.Error = null;
+                    changed = true;
+                }
+
                 if (busy.Contains(drive.Index))
                 {
                     // A rip owns the drive: park the slot (keeping the scan it came from) and make
@@ -165,7 +190,7 @@ public sealed class DriveMonitor(
         lock (_lock)
         {
             if (!_slots.TryGetValue(driveIndex, out var slot)) return;
-            if (!slot.Drive.HasMedia || BusyDriveIndices().Contains(driveIndex)) return;
+            if (!slot.Drive.HasMedia || !slot.Drive.Responding || BusyDriveIndices().Contains(driveIndex)) return;
             if (slot.State is DriveDiscState.Reading or DriveDiscState.Scanning) return;
             BeginPipelineLocked(slot, upc, forceScan: true);
         }
