@@ -568,3 +568,8 @@ h1:focus {
 .wand-icon { width: 1em; height: 1em; vertical-align: -.125em; flex: none; }
 .btn .wand-icon { margin-right: .3rem; }
 .save-state { font-size: .8rem; }
+
+/* Why a title is left out (play-all, duplicate…), under its name like the AI hint. */
+.title-note { display: flex; align-items: center; gap: .35rem; max-width: 100%; margin-top: .25rem; font-size: .78rem; color: var(--bs-secondary-color); }
+.title-note .badge { font-weight: 600; flex: none; }
+.title-note-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
