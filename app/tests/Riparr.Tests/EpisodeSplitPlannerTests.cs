@@ -1,0 +1,259 @@
+using Riparr.Core.Evidence;
+using Riparr.Core.Splitting;
+
+namespace Riparr.Tests;
+
+public class EpisodeSplitPlannerTests
+{
+    // Smallville S01E02 + S01E03 (DVD rips) joined into one title, with their own chapter marks: what a
+    // "two episodes in one title" disc looks like. Episode 2 ends at 45:03.8 (chapter 7); chapter 6 is its
+    // 42-second end-credits chapter, and chapter 12 is episode 3's.
+    private const double Duration = 5353.647;
+
+    private static readonly double[] Starts =
+        [0.067, 483.483, 1228.227, 1828.160, 2240.572, 2661.659, 2703.834, 3043.773, 3820.883, 4522.250, 4887.615, 5312.873];
+
+    // Measured with ffmpeg blackdetect (pix_th 0.10) and silencedetect (-45 dB) around each mark: every
+    // act break fades for ~2 s with ~1.2 s of silence; the episode change is quieter and longer, and the
+    // credits roll over black (chapters 6 and 12).
+    private static readonly Dictionary<int, BoundarySignal> Measured = new()
+    {
+        [2] = new(2, 3.904, 1.246),
+        [3] = new(3, 2.235, 1.247),
+        [4] = new(4, 2.503, 1.110),
+        [5] = new(5, 1.768, 1.456),
+        [6] = new(6, 20.621, 2.050),
+        [7] = new(7, 4.538, 4.115),
+        [8] = new(8, 1.535, 1.248),
+        [9] = new(9, 2.036, 1.724),
+        [10] = new(10, 2.436, 1.711),
+        [11] = new(11, 2.202, 1.248),
+        [12] = new(12, 11.945, 1.752),
+    };
+
+    [Fact]
+    public void Real_two_episode_title_splits_after_the_credits_chapter_with_no_episode_length()
+    {
+        var plan = EpisodeSplitPlanner.Plan(new SplitInput(Duration, Starts, Signals: Measured));
+
+        Assert.NotNull(plan);
+        Assert.Equal([1, 7], plan!.StartChapters);
+        Assert.Equal("signals", plan.Source);
+        Assert.Equal(2703.834, plan.Parts[1].Start, 3);
+        Assert.Equal(Duration, plan.Parts[1].End, 3);
+        Assert.True(plan.Confidence >= 0.7, $"confidence {plan.Confidence}");
+        Assert.StartsWith("Chapter 7 (45:04): after a 42 s closing chapter", plan.Reason);
+        Assert.Contains("closing chapter", plan.Reason);
+    }
+
+    [Fact]
+    public void Real_two_episode_title_splits_the_same_with_TMDB_runtimes()
+    {
+        var plan = EpisodeSplitPlanner.Plan(new SplitInput(Duration, Starts, EpisodeSeconds: 44 * 60, Signals: Measured));
+
+        Assert.Equal([1, 7], plan!.StartChapters);
+        Assert.Contains("Episodes of this show run about 44:00.", plan.Reason);
+    }
+
+    [Fact]
+    public void Chapter_layout_alone_finds_the_boundary_when_the_episode_length_is_known()
+    {
+        // No fades measured: the short closing chapter before chapter 7, matching the title's last chapter,
+        // beats chapter 6 even though chapter 6 splits the length more evenly.
+        var plan = EpisodeSplitPlanner.Plan(new SplitInput(Duration, Starts, EpisodeSeconds: 44 * 60));
+
+        Assert.Equal([1, 7], plan!.StartChapters);
+    }
+
+    [Fact]
+    public void Lengths_alone_with_no_episode_length_are_not_a_proposal()
+    {
+        Assert.Null(EpisodeSplitPlanner.Plan(new SplitInput(Duration, Starts)));
+    }
+
+    [Fact]
+    public void A_menu_answer_wins_when_its_parts_are_episode_length()
+    {
+        var plan = EpisodeSplitPlanner.Plan(new SplitInput(Duration, Starts, MenuStarts: [1, 7], Signals: Measured));
+
+        Assert.Equal("menu", plan!.Source);
+        Assert.Equal([1, 7], plan.StartChapters);
+        Assert.Equal(0.95, plan.Confidence);
+    }
+
+    [Fact]
+    public void A_menu_answer_with_impossible_lengths_is_ignored()
+    {
+        // Chapters 1 and 2 would make a 8-minute "episode": not an episode menu after all.
+        var plan = EpisodeSplitPlanner.Plan(new SplitInput(Duration, Starts, MenuStarts: [1, 2], Signals: Measured));
+
+        Assert.Equal("signals", plan!.Source);
+        Assert.Equal([1, 7], plan.StartChapters);
+    }
+
+    [Fact]
+    public void A_single_episode_is_never_split()
+    {
+        double[] starts = [0, 483.483, 1228.227, 1828.160, 2240.572, 2661.659];
+        Assert.Null(EpisodeSplitPlanner.Plan(new SplitInput(2703.767, starts, EpisodeSeconds: 44 * 60)));
+        Assert.Null(EpisodeSplitPlanner.Plan(new SplitInput(2703.767, starts)));
+    }
+
+    [Fact]
+    public void A_movie_with_even_act_break_fades_and_no_episode_length_is_not_split()
+    {
+        // 95 minutes, a chapter every ~8 minutes, every mark the same short fade: nothing stands out.
+        var starts = Enumerable.Range(0, 12).Select(i => i * 475.0).ToArray();
+        var signals = Enumerable.Range(2, 11).ToDictionary(c => c, c => new BoundarySignal(c, 1.0, 0.8));
+
+        Assert.Null(EpisodeSplitPlanner.Plan(new SplitInput(5700, starts, Signals: signals)));
+    }
+
+    [Fact]
+    public void Four_episodes_follow_the_strongest_marks()
+    {
+        // Four 22-minute episodes, three chapters each, the episode changes quieter than the act breaks.
+        var starts = new List<double>();
+        var signals = new Dictionary<int, BoundarySignal>();
+        for (var e = 0; e < 4; e++)
+            foreach (var offset in new[] { 0.0, 420, 900 })
+                starts.Add(e * 1320 + offset);
+        for (var c = 2; c <= starts.Count; c++)
+            signals[c] = (c - 1) % 3 == 0 ? new BoundarySignal(c, 3, 4) : new BoundarySignal(c, 1.5, 1.0);
+
+        var plan = EpisodeSplitPlanner.Plan(new SplitInput(4 * 1320, starts, Signals: signals));
+
+        Assert.Equal([1, 4, 7, 10], plan!.StartChapters);
+        Assert.All(plan.Parts, p => Assert.Equal(1320, p.Seconds, 1));
+    }
+
+    [Fact]
+    public void AI_answers_outweigh_the_fades()
+    {
+        // The fades favour chapter 9, but the AI saw an ending and a new start only at chapter 7.
+        var signals = Measured.ToDictionary(kv => kv.Key, kv => kv.Value with { AiEnding = 0.05, AiBeginning = 0.05 });
+        signals[9] = new BoundarySignal(9, 5, 5, 0.1, 0.1);
+        signals[7] = signals[7] with { AiEnding = 0.95, AiBeginning = 0.9 };
+
+        var plan = EpisodeSplitPlanner.Plan(new SplitInput(Duration, Starts, EpisodeSeconds: 44 * 60, Signals: signals));
+
+        Assert.Equal([1, 7], plan!.StartChapters);
+        Assert.Equal("ai", plan.Source);
+        Assert.Contains("AI saw an ending and a new start", plan.Reason);
+    }
+
+    [Fact]
+    public void Real_three_episode_Blu_ray_title_with_no_episode_length_splits_after_each_closing_chapter()
+    {
+        // The Office S1E01-E03 (Blu-ray remuxes) joined: each episode has a 55 s cold-open chapter and a 32 s
+        // closing chapter. The mark where the credits start (4, 9, 14) is quieter for longer than the real
+        // boundary, so the chapter layout has to decide; the count (3, not 2) isn't given.
+        double[] starts = [0, 54.721, 590.965, 1372.746, 1405.153, 1459.874, 1883.339, 2131.587, 2704.534, 2736.232, 2790.953, 3050.963, 3568.939, 4050.92];
+        var signals = new Dictionary<int, BoundarySignal>
+        {
+            [2] = new(2, 0.96, 0), [3] = new(3, 1.00, 1.90), [4] = new(4, 4.96, 7.98), [5] = new(5, 3.63, 2.12),
+            [6] = new(6, 0.33, 0), [7] = new(7, 1.13, 1.55), [8] = new(8, 1.09, 1.29), [9] = new(9, 3.17, 8.34),
+            [10] = new(10, 3.63, 2.11), [11] = new(11, 0.13, 0), [12] = new(12, 1.17, 1.06), [13] = new(13, 0, 1.15),
+            [14] = new(14, 3.05, 8.00),
+        };
+
+        var plan = EpisodeSplitPlanner.Plan(new SplitInput(4082.9, starts, Signals: signals));
+
+        Assert.Equal([1, 5, 10], plan!.StartChapters);
+        Assert.True(plan.Confidence >= 0.7, $"confidence {plan.Confidence}");
+    }
+
+    [Fact]
+    public void A_mark_the_AI_sees_only_one_side_of_does_not_win()
+    {
+        // Gemini on the real title: chapter 8 is the title sequence after episode 3's cold open (a beginning,
+        // no ending), chapter 6 the start of episode 2's credits (an ending, no beginning).
+        var signals = Measured.ToDictionary(kv => kv.Key, kv => kv.Value with { AiEnding = 0.0, AiBeginning = 0.0 });
+        signals[6] = signals[6] with { AiEnding = 0.8, AiBeginning = 0.05 };
+        signals[7] = signals[7] with { AiEnding = 1.0, AiBeginning = 0.95 };
+        signals[8] = signals[8] with { AiEnding = 0.05, AiBeginning = 0.95 };
+        signals[12] = signals[12] with { AiEnding = 0.9, AiBeginning = 0.0 };
+
+        var scores = EpisodeSplitPlanner.MarkScores(EpisodeSplitPlanner.CleanStarts(Starts, Duration), Duration, signals);
+        var plan = EpisodeSplitPlanner.Plan(new SplitInput(Duration, Starts, Signals: signals));
+
+        Assert.True(scores[7] > 0.8, $"chapter 7 {scores[7]}");
+        Assert.True(scores[8] < 0.4 && scores[6] < 0.4, $"chapter 6 {scores[6]}, chapter 8 {scores[8]}");
+        Assert.Equal([1, 7], plan!.StartChapters);
+    }
+
+    [Theory]
+    [InlineData(5353, 2640, 2)]
+    [InlineData(2640, 2640, null)]
+    [InlineData(4 * 1320, 1320, 4)]
+    [InlineData(3 * 2640 + 1320, 2640, null)] // 3.5 episodes: not a whole number
+    public void Likely_episode_count(double title, double episode, int? expected) =>
+        Assert.Equal(expected, EpisodeSplitPlanner.LikelyEpisodeCount(title, episode));
+
+    [Fact]
+    public void Typical_episode_length_is_the_median_of_episode_sized_titles()
+    {
+        Assert.Equal(2600, EpisodeSplitPlanner.TypicalEpisodeSeconds([2580, 2600, 2640, 120, 5400 * 2]));
+        Assert.Null(EpisodeSplitPlanner.TypicalEpisodeSeconds([2580, 120]));
+    }
+
+    [Fact]
+    public void Chapter_cleanup_drops_end_marks_and_near_duplicates()
+    {
+        // MakeMKV leaves zero-length chapters at a title's very end.
+        var clean = EpisodeSplitPlanner.CleanStarts([0.066, 483.48, 483.9, 2703.734, 2703.767], 2703.767);
+        Assert.Equal([0.066, 483.48], clean);
+    }
+
+    // ---- DVD menus ----
+
+    private static DvdButton Jump(int number, int title, int? chapter) =>
+        new(1, number, 0, 0, 10, 10, new DvdAction(DvdActionKind.PlayTitle, title, chapter));
+
+    [Fact]
+    public void An_episode_menu_gives_the_episode_starts()
+    {
+        var hints = new DvdHints([], [
+            new DvdMenu("VTSM 1", 3, null, [Jump(1, 1, null), Jump(2, 1, 7), Jump(3, 1, 13), Jump(4, 1, 19)]),
+        ]);
+
+        Assert.Equal([1, 7, 13, 19], EpisodeSplitPlanner.MenuEpisodeStarts(hints, 1, 24));
+    }
+
+    [Fact]
+    public void Scene_selection_pages_are_not_episode_menus()
+    {
+        var hints = new DvdHints([], [
+            new DvdMenu("VTSM 1", 4, "chapter", [Jump(1, 1, 1), Jump(2, 1, 2), Jump(3, 1, 3), Jump(4, 1, 4)]),
+            new DvdMenu("VTSM 1", 5, null, [Jump(1, 1, 5), Jump(2, 1, 6), Jump(3, 1, 7), Jump(4, 1, 8)]),
+        ]);
+
+        Assert.Null(EpisodeSplitPlanner.MenuEpisodeStarts(hints, 1, 24));
+    }
+
+    [Fact]
+    public void Menus_for_other_titles_are_ignored()
+    {
+        var hints = new DvdHints([], [new DvdMenu("VTSM 1", 3, null, [Jump(1, 2, null), Jump(2, 2, 7)])]);
+
+        Assert.Null(EpisodeSplitPlanner.MenuEpisodeStarts(hints, 1, 24));
+        Assert.Equal([1, 7], EpisodeSplitPlanner.MenuEpisodeStarts(hints, 2, 12));
+    }
+}
+
+public class SplitBoundaryJudgeTests
+{
+    [Fact]
+    public void Answers_are_read_from_fenced_json_and_clamped()
+    {
+        var answer = Riparr.Infrastructure.Identify.OpenAiSplitBoundaryJudge.Parse(
+            "```json\n{\"ending\": 1.4, \"beginning\": 0.9, \"reason\": \" Credits, then a new scene. \"}\n```");
+
+        Assert.Equal(new Riparr.Core.Abstractions.BoundaryAnswer(1, 0.9, "Credits, then a new scene."), answer);
+        Assert.Null(Riparr.Infrastructure.Identify.OpenAiSplitBoundaryJudge.Parse("not json"));
+    }
+
+    [Fact]
+    public void The_prompt_is_embedded() =>
+        Assert.Contains("act breaks", Riparr.Infrastructure.Identify.OpenAiSplitBoundaryJudge.Prompt);
+}

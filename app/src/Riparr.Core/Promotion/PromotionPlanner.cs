@@ -93,6 +93,23 @@ public static class PromotionPlanner
             }
         }
 
+        void AddMove(int discNumber, int titleIndex, string source, string relative, int? part)
+        {
+            if (seen.TryGetValue(relative, out var count))
+            {
+                seen[relative] = count + 1;
+                relative = relative[..^".mkv".Length] + $" ({count + 1}).mkv";
+            }
+            else
+            {
+                seen[relative] = 1;
+            }
+
+            var destination = Path.Combine(destinationDir, relative.Replace('/', Path.DirectorySeparatorChar));
+            moves.Add(new PromotionMove(
+                discNumber, titleIndex, source, relative, destination, SourceMissing: !fileExists(source), part));
+        }
+
         // Multi-aspect DVD: a movie the release has in both widescreen and fullscreen (a flipper's two
         // sides, typically both named with the bare title) is tagged by aspect so the versions don't collide.
         var aspectTags = MultiAspect.EditionTags(release, isBoxset ? t => ResolveMovie(t)?.Id : null);
@@ -112,10 +129,54 @@ public static class PromotionPlanner
 
                 // Excluded, or included-for-contribution-only (not promoted to the library): the staged
                 // file is a leftover to clean up, not a move. Skip the naming/season checks below — those
-                // gate the library move, which this title doesn't get.
-                if (!title.Included || !title.PromoteToLibrary)
+                // gate the library move, which this title doesn't get. A split title's library choice is
+                // made per episode (its own box is hidden), so only leaving it out of the contribution counts.
+                if (!title.Included || (!title.PromoteToLibrary && !title.IsSplit))
+                {
+                    foreach (var file in title.RippedFiles.Where(f => IsStaged(f, identifyRoot)))
+                        if (fileExists(file)) cleanupFiles.Add(file);
+                    continue;
+                }
+
+                // Split into episodes: each part is promoted as an episode of its own, and the whole file
+                // (only the source of the parts) is cleaned up.
+                if (title.IsSplit)
                 {
                     if (fileExists(source)) cleanupFiles.Add(source);
+                    foreach (var part in title.Parts.OrderBy(p => p.Number))
+                    {
+                        if (part.OutputPath is not { } partSource || !IsStaged(partSource, identifyRoot)) continue;
+                        if (!part.PromoteToLibrary)
+                        {
+                            if (fileExists(partSource)) cleanupFiles.Add(partSource);
+                            continue;
+                        }
+                        if (string.IsNullOrWhiteSpace(part.Name))
+                        {
+                            unnamedCount++;
+                            continue;
+                        }
+                        if (release.IsSeries && part.Type == "Episode" && (part.Season is null || part.Episode is null))
+                        {
+                            missingSeasonEpisodeCount++;
+                            continue;
+                        }
+                        var partTitle = new DiscDbTitle
+                        {
+                            Index = title.Index,
+                            HasItem = true,
+                            Item = new DiscDbItem
+                            {
+                                Title = part.Name!.Trim(),
+                                Type = MapItemType(part.Type),
+                                Season = part.Season,
+                                Episode = part.Episode,
+                            },
+                        };
+                        AddMove(disc.DiscNumber, title.Index, partSource,
+                            MediaNamer.GetTitleRelativePath(result, partTitle, title.Index, "", naming, null) + ".mkv",
+                            part.Number);
+                    }
                     continue;
                 }
 
@@ -167,19 +228,7 @@ public static class PromotionPlanner
                     var titleFolder = attributed is not null ? MediaNamer.GetMovieFolderName(attributed, naming) : folder;
                     relative = $"{titleFolder}/{relative}";
                 }
-                if (seen.TryGetValue(relative, out var count))
-                {
-                    seen[relative] = count + 1;
-                    relative = relative[..^".mkv".Length] + $" ({count + 1}).mkv";
-                }
-                else
-                {
-                    seen[relative] = 1;
-                }
-
-                var destination = Path.Combine(destinationDir, relative.Replace('/', Path.DirectorySeparatorChar));
-                moves.Add(new PromotionMove(
-                    disc.DiscNumber, title.Index, source, relative, destination, SourceMissing: !fileExists(source)));
+                AddMove(disc.DiscNumber, title.Index, source, relative, null);
             }
         }
 

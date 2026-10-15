@@ -230,6 +230,86 @@ Riparr does **not** bundle or manage an LLM. The user runs their own OpenAI-comp
 - [ ] Whisper stays in-process (phase 5, CPU). Optional GPU later via `Whisper.net.Runtime.Cuda12`
       (Pascal-compatible), which needs the NVIDIA runtime flags on the Riparr container itself.
 
+### Phase 8: Several episodes in one title (split by chapter)
+
+Some TV DVDs only carry episodes joined together: one title holds 2–4 episodes back to back, with no
+per-episode title to rip. Today the user rips it and splits it by hand in MKVToolNix. Goal: Riparr
+notices, proposes where each episode starts, and splits the ripped file losslessly, so each episode is
+named, promoted and stored on its own.
+
+**What TheDiscDB can hold.** One item per title (one name/type/season/episode); an item's `Chapters`
+are only chapter *names*, not episode ranges (checked in `TheDiscDb/web`: `DiscFileItem`,
+`SummaryFileParser`). So the split is Riparr-local: the contribution still describes the whole title
+(named after its episodes, typed Episode with the first one's number), and the parts live only in the
+library.
+
+**Key fact.** Episode boundaries on a DVD sit on chapter marks (each episode is its own program/cell
+run), and chapter marks sit on keyframes. So the question is never "where in the video", only "which
+of these 6–30 chapter marks", and the split is a stream copy (seconds, lossless, no re-encode).
+
+Evidence, cheapest first. Each layer works alone; later ones only refine the earlier answer.
+
+1. **Is this title several episodes?** (scan-time, no rip needed) A title of a Series release (or an
+   episodic-looking one) whose length is ~k× the episode length: TMDB season runtimes when known,
+   else the median of the release's other episode-length titles, else k from 2..6 where every part is
+   18–70 min (the boundary signals decide). Never a title the playlist graph already calls a play-all
+   (its episodes exist separately, so it's redundant, not something to split).
+2. **DVD episode menu** (scan-time, exact): the menu reader already decodes buttons that jump to
+   (title, chapter). A menu whose buttons start this title at k distinct chapters, including chapter 1,
+   with k ≪ the chapter count, is an episode menu: those chapters *are* the episode starts. (A scene
+   selection menu jumps to every chapter; it's told apart by covering consecutive chapters.)
+3. **Chapter times** (post-rip, ffprobe): exact start of every chapter in the ripped MKV.
+4. **Boundary signals** (post-rip, local ffmpeg, a ±20 s window per chapter mark, no AI): black frames
+   (`blackdetect`) and silence (`silencedetect`) at the mark, the length of the black/silent run, and
+   subtitle silence. Act breaks fade to black too, so these signals rank, they don't decide.
+5. **Duration fit:** parts should match the episode runtimes (TMDB per-episode when known, else equal
+   parts). Usually decisive on its own once 3 and 4 exist: act breaks fall 8–12 min apart, episodes 22
+   or 42–44 min.
+6. **AI boundary check** (optional, vision): for the top candidate marks only, one 2×3 sheet (3 frames
+   before the mark, 3 after) and a narrow question: "left: does an episode end here (end credits,
+   closing logo, 'to be continued')? right: does one begin (recap, cold open, title sequence)?" Small
+   enough for a local 4B vision model.
+
+Choosing: score every set of k−1 chapter marks (dynamic programming over chapters): duration fit +
+boundary signals + AI answers, with the menu answer taken as given when present. The result is a
+proposal with a confidence and a plain reason ("menu: Episodes 1–2 start at chapters 1 and 7"; "fade to
+black + 3 s silence at chapter 7, parts 43:58 / 44:12 match TMDB 44 / 44 min").
+
+- [x] **8a Core (pure)** — done 2026-10-14: `Splitting/EpisodeSplitPlanner` (candidate check, typical
+      episode length, DVD episode-menu starts, DP over chapter marks, confidence + reason) and the model:
+      `ReleaseTitle.ChapterStarts` / `SplitProposal` / `Parts` (`TitlePart`). Marks are scored against the
+      title's own marks, not absolute thresholds (see the findings below).
+- [x] **8b Infrastructure** — done: `IEpisodeSplitTools` on `FfmpegFrameExtractor` (ffprobe chapters,
+      `blackdetect` + `silencedetect` in a ±8 s window per mark, 3×2 mark picture, stream-copy cut with
+      its own chapters from an ffmetadata file), `EpisodeSplitService` (detect after the identify rip's
+      contact sheets, split, undo, dismiss). Part files: `…_t00.part1.mkv` next to the title.
+- [x] **8c Release flow** — done: promotion moves parts (named as episodes) and cleans up the whole file;
+      re-scans keep the split; deleting or moving a disc takes the part files; `/api/media/…/part/{n}` and
+      `/mark/{chapter}.jpg`; `TitleSplit.SyncTitle` names the contribution title "A / B".
+- [x] **8d UI** — done: proposal strip (count, lengths, chapters, reason, mark pictures; Split / Different
+      chapters… / Not episodes), per-episode sub-rows, Undo split, "Split by chapter…" on long titles,
+      "Find joined episodes" for rips made before this existed.
+- [x] **8e AI boundary check** — done: `OpenAiSplitBoundaryJudge` + `split-boundary.v1.md`, the
+      chosen marks plus runners-up only. Frames go to the provider only on "Find joined episodes" or after a
+      rip with automatic suggestions on. Settings → Features → Episode splitting (default on).
+- [x] **8f Read-error warning** — done: `UnreadTitles` compares the IFO title table with MakeMKV's
+      titles (ignoring play-alls) and the Review screen + naming grid say what's missing and how many read
+      errors there were. On the real Smallville S3 D1 scan: "title 4, 41:37; title 5, 43:58 … 5 read errors".
+- [ ] Next: AI names for parts (contact sheet + dialogue per part, keyed `d1t00p1`, TMDB episode match).
+- [ ] Later: remember a confirmed split by content hash + title, so a re-rip (or a DiscDB-matched rip
+      of the same disc) splits without asking. Blu-ray: same approach by playlist marks, untested.
+
+**Findings (real title: Smallville S01E02 + S01E03 DVD remuxes joined with their chapters, 89 min, 12
+chapters).** Every act break fades to black (~2 s) and dips the sound (~1.2 s), so absolute thresholds
+can't tell them from the episode change (4.5 s black, 4.1 s silence); relative to the title's own marks
+it stands out. Lengths alone pick the wrong mark: the credits get their own 42 s chapter (6), which
+splits the length more evenly than the real boundary (7). The layout cue (a mark right after a chapter
+as short as the title's last one) and "black ≥ 8 s at the mark = credits rolling" fix it. 11 marks
+measure in 4 s; the cut takes ~6 s per episode locally and matches the original episode files to within
+a frame. Gemini (gemini-flash, low reasoning) scored the change ending 1.0 / beginning 0.95 and every act
+break ≤ 0.05; it scores one-sided marks (credits starting, a title sequence after a cold open) high on
+one side only, so the weaker side counts for half.
+
 ---
 
 ## Defaults chosen (change any of these)

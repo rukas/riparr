@@ -54,6 +54,11 @@ public sealed class FeaturesOptions
     /// <summary>Rip all of a disc's titles in one MakeMKV run (deleting the unselected ones after) when
     /// that's estimated to be faster than one run per title, each of which rescans the disc.</summary>
     public bool OnePassRipping { get; set; } = true;
+
+    /// <summary>Episode splitting: spot titles that hold several TV episodes back to back and split their
+    /// ripped files at the chapter marks where episodes start (needs ffmpeg). The AI look at each mark
+    /// also needs AI enabled.</summary>
+    public bool EpisodeSplitting { get; set; } = true;
 }
 
 /// <summary>
