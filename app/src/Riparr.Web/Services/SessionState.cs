@@ -585,6 +585,9 @@ public sealed class SessionState
     {
         foreach (var rt in disc.Titles)
         {
+            // A title already ripped and left unticked here just isn't ripped again: it stays in the release
+            // (re-ripping the two titles a disc missed mustn't drop the rest from the contribution).
+            if (rt.RipStatus == RipJobStatus.Completed && !Keep.GetValueOrDefault(rt.Index)) continue;
             rt.Included = Keep.GetValueOrDefault(rt.Index);
             var name = NameOverride.GetValueOrDefault(rt.Index);
             if (!string.IsNullOrWhiteSpace(name)) rt.OutputFileName = name;
