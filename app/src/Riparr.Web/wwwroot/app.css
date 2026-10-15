@@ -304,3 +304,138 @@ h1:focus {
 .naming-grid tr.needs-name > td:first-child {
   box-shadow: inset 3px 0 0 var(--bs-warning);
 }
+
+/* ---- Release editor: toolbar, release details, disc tabs, grouped titles, action bar ---- */
+.editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  margin-bottom: .75rem;
+}
+.release-details {
+  border: 1px solid var(--bs-border-color);
+  border-radius: .5rem;
+  background: var(--bs-tertiary-bg);
+  padding: .75rem 1rem;
+  margin-bottom: 1rem;
+  max-width: 60rem;
+}
+.release-details .details-section {
+  font-size: .75rem;
+  font-weight: 600;
+  color: var(--bs-secondary-color);
+  margin: .75rem 0 .35rem;
+}
+.release-details .details-section:first-of-type { margin-top: .25rem; }
+.help-panel {
+  border: 1px solid var(--bs-border-color);
+  border-radius: .5rem;
+  background: var(--bs-tertiary-bg);
+  padding: .5rem .75rem;
+  font-size: .8rem;
+  color: var(--bs-secondary-color);
+  max-width: 60rem;
+}
+.help-panel ul { padding-left: 1.1rem; }
+.help-q {
+  border: 0;
+  background: none;
+  padding: 0 .15rem;
+  color: var(--bs-link-color);
+  font-size: .85rem;
+  line-height: 1;
+}
+.disc-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+  border-bottom: 1px solid var(--bs-border-color);
+  margin-bottom: .5rem;
+}
+.disc-tab {
+  border: 0;
+  background: none;
+  padding: .45rem .75rem;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  color: var(--bs-secondary-color);
+  font-size: .875rem;
+}
+.disc-tab:hover { color: var(--bs-body-color); }
+.disc-tab.active {
+  color: var(--bs-body-color);
+  border-bottom-color: var(--rip-accent);
+  font-weight: 500;
+}
+.disc-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  margin-bottom: .5rem;
+}
+.disc-toolbar .disc-name { max-width: 18rem; }
+.disc-toolbar .disc-format { max-width: 7.5rem; }
+.disc-toolbar .disc-slug { max-width: 7rem; }
+.disc-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + .25rem);
+  z-index: 20;
+  min-width: 14rem;
+}
+/* Titles table: plain until you point at a field, so the grid reads as a list rather than a form. */
+.naming-grid .quiet:not(:hover):not(:focus):not(:disabled) {
+  border-color: transparent;
+  background-color: transparent;
+}
+.naming-grid .quiet:disabled { border-color: transparent; background-color: transparent; }
+.naming-grid select.quiet:not(:hover):not(:focus) { background-image: none; }
+.naming-grid tr.group-row > td {
+  background: var(--bs-tertiary-bg);
+  font-size: .75rem;
+  font-weight: 600;
+  color: var(--bs-secondary-color);
+  padding-top: .35rem;
+  padding-bottom: .35rem;
+}
+.naming-grid tr.group-row.left-out > td { font-weight: 400; }
+.naming-grid tr.left-out-row > td { color: var(--bs-secondary-color); }
+.naming-grid .title-cell { width: 7.5rem; }
+.naming-grid .title-file {
+  display: block;
+  font-size: .7rem;
+  color: var(--bs-secondary-color);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 7rem;
+  margin-top: .15rem;
+}
+.naming-grid .season-ep { display: flex; gap: .25rem; }
+.naming-grid .season-ep input { width: 3.5rem; }
+.naming-grid .library-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  margin-top: .25rem;
+  font-size: .7rem;
+  color: var(--bs-secondary-color);
+  cursor: pointer;
+}
+.editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  border-top: 1px solid var(--bs-border-color);
+  margin-top: 1rem;
+  padding-top: .75rem;
+}
+.naming-grid > thead > tr > th {
+  --bs-table-bg: transparent;
+  color: var(--bs-secondary-color);
+  font-size: .8rem;
+  font-weight: 600;
+}
