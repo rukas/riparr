@@ -543,7 +543,28 @@ h1:focus {
   padding: .5rem .75rem;
   max-width: 60rem;
 }
-.check-findings { list-style: none; padding: 0; margin: .35rem 0; font-size: .85rem; }
-.check-findings li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem; padding: .2rem 0; }
-.check-findings .check-field { font-weight: 600; }
-.check-findings .check-suggestion code { font-size: .8rem; }
+.check-head { display: flex; align-items: center; gap: .5rem; }
+.check-head .wand-icon { color: var(--bs-primary); }
+.check-count { font-size: .75rem; font-weight: 600; padding: .05rem .5rem; border-radius: 1rem; }
+.check-count.error { background: rgba(var(--bs-danger-rgb), .15); color: var(--bs-danger-text-emphasis); }
+.check-count.warning { background: rgba(var(--bs-warning-rgb), .18); color: var(--bs-warning-text-emphasis); }
+.check-summary { font-size: .85rem; color: var(--bs-secondary-color); margin: .25rem 0 .5rem; }
+.check-group-label { font-size: .7rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bs-secondary-color); margin: .6rem 0 .25rem; }
+.check-list { display: flex; flex-direction: column; gap: .4rem; }
+.check-item { display: grid; grid-template-columns: .6rem 7.5rem 1fr auto; gap: .6rem; align-items: start; font-size: .85rem; }
+.check-sev { width: .55rem; height: .55rem; border-radius: 50%; margin-top: .4rem; }
+.check-sev.error { background: var(--bs-danger); }
+.check-sev.warning { background: var(--bs-warning); }
+.check-field { font-weight: 600; padding-top: .1rem; }
+.check-change { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin: .1rem 0; }
+.check-change code { font-size: .8rem; padding: .05rem .35rem; border-radius: .25rem; background: var(--bs-body-bg); border: 1px solid var(--bs-border-color); color: var(--bs-body-color); }
+.check-change code.was { text-decoration: line-through; color: var(--bs-secondary-color); }
+.check-change .arrow { color: var(--bs-secondary-color); }
+.check-use { min-width: 3.5rem; text-align: right; }
+.check-disc { border: 1px solid var(--bs-border-color); border-radius: .4rem; background: var(--bs-body-bg); padding: .4rem .6rem; display: flex; flex-direction: column; gap: .35rem; }
+.check-disc-head { display: flex; align-items: center; gap: .5rem; }
+.check-disc-name { font-weight: 600; }
+.check-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-top: .6rem; }
+.wand-icon { width: 1em; height: 1em; vertical-align: -.125em; flex: none; }
+.btn .wand-icon { margin-right: .3rem; }
+.save-state { font-size: .8rem; }

@@ -161,6 +161,10 @@
                         {
                             <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
                         }
+                        else
+                        {
+                            <WandIcon />
+                        }
                         Check release details
                     </button>
                 }
@@ -178,12 +182,12 @@
                     {
                         <button class="btn btn-sm btn-outline-primary" type="button" @onclick="() => PreviewSuggestAsync(release)"
                                 title="Ask the AI to propose names and types for every disc, from the contact sheets and the discs' own labels">
-                            @(discs.Count > 1 ? "Suggest names for all discs" : "Suggest names")
+                            <WandIcon /> @(discs.Count > 1 ? "Suggest names for all discs" : "Suggest names")
                         </button>
                         @if (UnusedProposals(release) is > 0 and var unused)
                         {
                             <button class="btn btn-sm btn-link" type="button" @onclick="() => UseAllProposals(release)"
-                                    title="Fill every blank name with the AI's suggestion (you still review and Save)">
+                                    title="Fill every blank name with the AI's suggestion (you can still change them)">
                                 Use @unused suggestion@(unused == 1 ? "" : "s")
                             </button>
                         }
@@ -196,56 +200,104 @@
             </div>
             @if (_check is { } check)
             {
+                var releaseFindings = check.Findings.Where(f => f.Disc is null).ToList();
+                var discFindings = check.Findings.Where(f => f.Disc is not null)
+                    .GroupBy(f => f.Disc!.Value).OrderBy(g => g.Key).ToList();
+                var fixCount = check.Findings.Count(f => f.Severity == "error");
+                var reviewCount = check.Findings.Count - fixCount;
                 <div class="check-panel mb-2">
-                    <div class="d-flex align-items-baseline gap-2">
-                        <strong class="small">Release check</strong>
-                        @if (check.Ok)
+                    <div class="check-head">
+                        <WandIcon />
+                        <strong>Release check</strong>
+                        @if (check.Ok && check.Findings.Count > 0)
                         {
-                            <span class="small text-muted">@check.Summary</span>
+                            @if (fixCount > 0)
+                            {
+                                <span class="check-count error">@fixCount to fix</span>
+                            }
+                            @if (reviewCount > 0)
+                            {
+                                <span class="check-count warning">@reviewCount to review</span>
+                            }
                         }
                         <button class="btn btn-sm btn-link p-0 ms-auto" type="button" @onclick="() => _check = null">Close</button>
                     </div>
                     @if (!check.Ok)
                     {
-                        <div class="small text-danger">@check.Error</div>
+                        <div class="small text-danger mt-1">@check.Error</div>
                     }
                     else if (check.Findings.Count == 0)
                     {
-                        <div class="small text-success">Nothing to fix: the release details follow TheDiscDB's rules.</div>
+                        <div class="small text-success mt-1">✓ Nothing to fix: the release details follow TheDiscDB's rules.</div>
                     }
                     else
                     {
-                        <ul class="check-findings">
-                            @foreach (var f in check.Findings)
-                            {
-                                var applied = FindingApplied(release, f);
-                                <li>
-                                    <span class="badge @(f.Severity == "error" ? "bg-danger" : "bg-warning text-dark")">@(f.Severity == "error" ? "Fix" : "Check")</span>
-                                    <span class="check-field">@FindingLabel(f)</span>
-                                    <span>@f.Problem</span>
-                                    @if (f.Suggestion is { } suggestion && CanApply(f))
-                                    {
-                                        <span class="check-suggestion">
-                                            → <code>@suggestion</code>
-                                            @if (applied)
-                                            {
-                                                <span class="text-success small ms-1">✓ used</span>
-                                            }
-                                            else
-                                            {
-                                                <button class="btn btn-sm btn-link p-0 align-baseline ms-1" type="button" @onclick="() => ApplyFinding(release, f)">Use</button>
-                                            }
-                                        </span>
-                                    }
-                                </li>
-                            }
-                        </ul>
-                        @if (check.Findings.Any(f => f.Suggestion is not null && CanApply(f) && !FindingApplied(release, f)))
+                        @if (!string.IsNullOrWhiteSpace(check.Summary))
                         {
-                            <button class="btn btn-sm btn-link p-0" type="button" @onclick="() => ApplyAllFindings(release)">Use all suggestions</button>
-                            <span class="small text-muted ms-1">then Save.</span>
+                            <div class="check-summary">@check.Summary</div>
                         }
-                        <div class="small text-muted mt-1">Checked by @check.Model. Suggestions only change the form; nothing is saved until you press Save.</div>
+                        @if (releaseFindings.Count > 0)
+                        {
+                            <div class="check-group-label">Release</div>
+                            <div class="check-list">
+                                @foreach (var f in releaseFindings)
+                                {
+                                    <div class="check-item">
+                                        <span class="check-sev @f.Severity" title="@(f.Severity == "error" ? "TheDiscDB would reject or misfile this" : "Against convention or doubtful")"></span>
+                                        <span class="check-field">@FindingLabel(release, f)</span>
+                                        <div class="check-body">
+                                            <div>@f.Problem</div>
+                                            @CheckChange(release, f)
+                                        </div>
+                                        @CheckUse(release, f)
+                                    </div>
+                                }
+                            </div>
+                        }
+                        @if (discFindings.Count > 0)
+                        {
+                            <div class="check-group-label">Discs</div>
+                            <div class="check-list">
+                                @foreach (var group in discFindings)
+                                {
+                                    var groupDisc = release.Discs.FirstOrDefault(d => d.DiscNumber == group.Key);
+                                    var pending = group.Where(f => f.Suggestion is not null && CanApply(f) && !FindingApplied(release, f)).ToList();
+                                    <div class="check-disc">
+                                        <div class="check-disc-head">
+                                            <span class="check-disc-name">@DiscLabel(groupDisc, group.Key)</span>
+                                            @if (groupDisc?.DiscInfo?.Name is { Length: > 0 } volume)
+                                            {
+                                                <span class="text-muted small">@volume</span>
+                                            }
+                                            @if (pending.Count > 1)
+                                            {
+                                                <button class="btn btn-sm btn-outline-primary ms-auto" type="button"
+                                                        @onclick="() => { foreach (var x in pending) ApplyFinding(release, x); }">Use all @pending.Count</button>
+                                            }
+                                        </div>
+                                        @foreach (var f in group)
+                                        {
+                                            <div class="check-item">
+                                                <span class="check-sev @f.Severity"></span>
+                                                <span class="check-field">@FieldName(f.Field)</span>
+                                                <div class="check-body">
+                                                    @CheckChange(release, f)
+                                                    <div class="text-muted">@f.Problem</div>
+                                                </div>
+                                                @CheckUse(release, f)
+                                            </div>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        }
+                        <div class="check-foot">
+                            @if (check.Findings.Any(f => f.Suggestion is not null && CanApply(f) && !FindingApplied(release, f)))
+                            {
+                                <button class="btn btn-sm btn-primary" type="button" @onclick="() => ApplyAllFindings(release)">Use all suggestions</button>
+                            }
+                            <span class="small text-muted">Checked by @check.Model. Suggestions you use save automatically.</span>
+                        </div>
                     }
                 </div>
             }
@@ -439,6 +491,15 @@
 
                     <div class="details-section">This release</div>
                     <div class="row g-2">
+                        <div class="col-md-6">
+                            <label class="form-label form-label-sm text-muted mb-1"
+                                   title="TheDiscDB's name for this edition: its formats and any edition name, e.g. 4K UHD + Blu-ray, 2013 Blu-ray + DVD, Season 20 Blu-ray, The Complete Series. The release slug usually follows it.">
+                                Release title
+                            </label>
+                            <input class="form-control form-control-sm" value="@ReleaseTitleInput(release)"
+                                   @onchange="e => SetReleaseTitle(release, e.Value?.ToString())"
+                                   placeholder="@(isSeries ? "e.g. Season 3 DVD, The Complete Series" : "e.g. 4K UHD + Blu-ray, 2013 Blu-ray + DVD")" />
+                        </div>
                         <div class="col-6 col-md-3">
                             <label class="form-label form-label-sm text-muted mb-1"
                                    title="This disc set's release date (not the film's or show's year). TheDiscDB requires it.">
@@ -610,7 +671,7 @@
                         {
                             <button class="btn btn-sm btn-outline-primary text-nowrap" type="button" @onclick="() => PreviewSuggestAsync(release, disc.DiscNumber)"
                                     title="Suggest names for this disc's titles only (other discs' suggestions are kept)">
-                                Suggest names
+                                <WandIcon /> Suggest names
                             </button>
                         }
                         <div class="position-relative">
@@ -700,7 +761,6 @@
                                     <span class="text-muted mx-1">·</span>
                                     <button class="btn btn-sm btn-link p-0 align-baseline" type="button" @onclick="() => UseDiscSuggestions(release)">Use for all @discs.Count discs</button>
                                 }
-                                <span class="text-muted ms-1">then Save.</span>
                             </div>
                         }
                     </div>
@@ -889,7 +949,7 @@
                 }
             }
 
-            @* The action bar: Save (every edit on every disc), Promote, and the release-wide submit. *@
+            @* The action bar: the save state (edits save as you go), Promote, and the release-wide submit. *@
             {
                 var plan = BuildPlan(release);
                 var busy = Promoting;
@@ -897,7 +957,21 @@
                 var unsubmitted = readyDiscs.Count(d => !d.ContributeSubmitted);
                 var autoSubmit = !release.ContributionSkipped && Session.CanSubmitAutomatically && readyDiscs.Count > 0;
                 <div class="editor-actions">
-                    <button class="btn btn-sm btn-outline-primary" type="button" @onclick="() => SaveReleaseAsync(release)">Save</button>
+                    <span class="save-state @(_saveError is not null ? "text-danger" : "text-muted")" role="status">
+                        @if (_saveError is { } saveError)
+                        {
+                            <span>Couldn't save: @saveError</span>
+                            <button class="btn btn-sm btn-link p-0 align-baseline" type="button" @onclick="() => SaveChangesAsync(release)">Retry</button>
+                        }
+                        else if (_saving)
+                        {
+                            <span>Saving…</span>
+                        }
+                        else
+                        {
+                            <span>✓ Changes save as you go</span>
+                        }
+                    </span>
                     @if (release.PromotedAt is null)
                     {
                         <button class="btn btn-sm btn-outline-primary" type="button" disabled="@(!plan.CanPromote || busy)"
@@ -1033,90 +1107,158 @@
 
     private Task NotifyChangedAsync() => OnChanged.InvokeAsync();
 
+    // Save as you go: every second, the fields that changed since the last save are written onto the freshest
+    // stored copy — only those, so a value a background job wrote meanwhile (an AI name, a rip result) isn't
+    // put back by this page's older copy. Actions that work from the store (promote, submit, split, move) save
+    // first, then let the host page reload.
+    private System.Threading.Timer? _autoSave;
+    private Release? _tracked;
+    private Dictionary<string, string?> _saved = [];
+    private bool _saving;
+    private string? _saveError;
+    private bool _disposed;
+
     private async Task SaveReleaseAsync(Release release)
     {
         _error = null;
-        try
+        await SaveChangesAsync(release);
+        if (_saveError is not null)
         {
-            // Copy only the user-editable fields onto the freshest stored copy, so worker-written rip
-            // fields (RipStatus/OutputPath) on discs aren't clobbered by this page's stale in-memory copy.
-            await ReleaseStore.UpdateAsync(release.Id, fresh => MergeUserEdits(fresh, release));
-            await NotifyChangedAsync();
+            _error = $"Save failed: {_saveError}";
+            return;
         }
-        catch (Exception ex) { _error = $"Save failed: {ex.Message}"; }
+        await NotifyChangedAsync();
     }
 
-    // Apply the grid's editable fields (release title/year/upc/asin/slug; per-disc name/format/slug; per-title
-    // DiscDbName/Type/Season/Episode/Included/PromoteToLibrary, matched by disc content hash + title index) onto the
-    // persisted aggregate. Slugs persist only what the user typed (normalized); blank means "derive the
-    // convention default at contribution time".
-    private static void MergeUserEdits(Release fresh, Release edited)
+    /// <summary>Write the fields edited since the last save; returns whether anything was written.</summary>
+    private async Task<bool> SaveChangesAsync(Release release)
     {
-        fresh.MediaTitle = edited.MediaTitle;
-        fresh.Year = edited.Year;
-        fresh.Upc = edited.Upc;
-        // A blank field left over from a suppressed synthetic ASIN keeps the sentinel (edited.Asin is the
-        // untouched in-memory value); a typed value replaces it, a cleared field nulls it.
-        fresh.Asin = edited.Asin;
-        // Box cover: whatever the editor shows — a hand-pasted URL, an upload, or a cleared field.
-        fresh.CoverUrl = string.IsNullOrWhiteSpace(edited.CoverUrl) ? null : edited.CoverUrl.Trim();
-        fresh.MediaType = edited.MediaType;
-        fresh.IsBoxset = edited.IsBoxset;
-        // The box set's movie list (names/years/TMDB ids the panel edits). Workers never touch it, so the
-        // in-memory copy is authoritative; titles reference these entries by the MovieId copied below.
-        fresh.Movies = edited.Movies;
-        // This disc's release date (yyyy-MM-dd from the date picker); blank clears it.
-        fresh.ReleaseDate = string.IsNullOrWhiteSpace(edited.ReleaseDate) ? null : edited.ReleaseDate.Trim();
-        // TMDB id: blank clears it; an id or themoviedb.org URL is normalized to the bare id (a URL also
-        // sets movie/series). Unparseable junk is ignored so we never store a bad externalId.
-        if (string.IsNullOrWhiteSpace(edited.TmdbId))
-            fresh.TmdbId = null;
-        else if (TmdbReference.TryParse(edited.TmdbId, out var tmdbId, out var tmdbKind))
+        if (!ReferenceEquals(release, _tracked)) Track(release);
+        var current = EditEntries(release).ToList();
+        var changed = current.Where(e => !_saved.TryGetValue(e.Key, out var was) || was != e.Value).ToList();
+        if (changed.Count == 0) return false;
+        _saving = true;
+        try
         {
-            fresh.TmdbId = tmdbId;
-            if (tmdbKind is not null) fresh.MediaType = tmdbKind;
-        }
-        fresh.ReleaseSlug = string.IsNullOrWhiteSpace(edited.ReleaseSlug)
-            ? null
-            : ContributionPlanBuilder.Slugify(edited.ReleaseSlug);
-        foreach (var editedDisc in edited.Discs)
-        {
-            var freshDisc = fresh.FindDisc(editedDisc.ContentHash);
-            if (freshDisc is null) continue;
-            freshDisc.DiscName = editedDisc.DiscName;
-            freshDisc.Format = editedDisc.Format;
-            freshDisc.Slug = ContributionPlanBuilder.Slugify(editedDisc.Slug);
-            foreach (var editedTitle in editedDisc.Titles)
+            await ReleaseStore.UpdateAsync(release.Id, fresh =>
             {
-                var freshTitle = freshDisc.Titles.FirstOrDefault(t => t.Index == editedTitle.Index);
-                if (freshTitle is null) continue;
-                freshTitle.DiscDbName = editedTitle.DiscDbName;
-                freshTitle.Type = editedTitle.Type;
-                freshTitle.Season = editedTitle.Season;
-                freshTitle.Episode = editedTitle.Episode;
-                freshTitle.Included = editedTitle.Included;
-                freshTitle.PromoteToLibrary = editedTitle.PromoteToLibrary;
-                // The same suggestion run (not a newer one that landed since): keep whether it was used.
-                if (editedTitle.Proposal is { } ep && freshTitle.Proposal is { } fp && fp.CreatedAt == ep.CreatedAt)
-                    fp.Applied = ep.Applied;
-                // Box set: which movie (in fresh.Movies) this title belongs to.
-                freshTitle.MovieId = editedTitle.MovieId;
-                // A split title's episodes, matched by part number; the title's own name follows them.
-                foreach (var editedPart in editedTitle.Parts)
+                foreach (var entry in changed) entry.Apply(fresh);
+                foreach (var title in fresh.Discs.SelectMany(d => d.Titles)) TitleSplit.SyncTitle(title);
+            });
+            foreach (var entry in changed) _saved[entry.Key] = entry.Value;
+            _saveError = null;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _saveError = ex.Message;
+            return false;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // Start tracking a release object (the host page hands a fresh one after each reload): what it holds now
+    // counts as saved.
+    private void Track(Release release)
+    {
+        _tracked = release;
+        _saved = EditEntries(release).ToDictionary(e => e.Key, e => e.Value);
+    }
+
+    private async Task AutoSaveTickAsync()
+    {
+        if (_disposed || !_open || _saving || Release is not { } release || release.Identified || release.AllImported) return;
+        if (await SaveChangesAsync(release)) StateHasChanged();
+    }
+
+    /// <summary>One editable value: a stable key, its value as text (for spotting changes), and how to copy it onto
+    /// the stored release.</summary>
+    private sealed record EditEntry(string Key, string? Value, Action<Release> Apply);
+
+    // Every field the editor lets the user change, and how each is written: the release's details, each disc's
+    // name/format/slug (matched by content hash), each title's naming and inclusion (by index), and each split
+    // episode's (by part number). Slugs store only what was typed, normalized; blank means "use the default".
+    private static IEnumerable<EditEntry> EditEntries(Release e)
+    {
+        yield return new("title", e.MediaTitle, f => f.MediaTitle = e.MediaTitle);
+        yield return new("year", e.Year?.ToString(), f => f.Year = e.Year);
+        yield return new("upc", e.Upc, f => f.Upc = e.Upc);
+        // A blank field left over from a suppressed synthetic ASIN keeps the sentinel (e.Asin is the untouched
+        // in-memory value); a typed value replaces it, a cleared field nulls it.
+        yield return new("asin", e.Asin, f => f.Asin = e.Asin);
+        yield return new("cover", e.CoverUrl, f => f.CoverUrl = string.IsNullOrWhiteSpace(e.CoverUrl) ? null : e.CoverUrl.Trim());
+        yield return new("type", e.MediaType, f => f.MediaType = e.MediaType);
+        yield return new("boxset", e.IsBoxset.ToString(), f => f.IsBoxset = e.IsBoxset);
+        // The box set's movie list: workers never touch it, so the edited copy is authoritative.
+        yield return new("movies", System.Text.Json.JsonSerializer.Serialize(e.Movies), f => f.Movies = e.Movies);
+        yield return new("release-date", e.ReleaseDate, f => f.ReleaseDate = string.IsNullOrWhiteSpace(e.ReleaseDate) ? null : e.ReleaseDate.Trim());
+        yield return new("release-title", e.ReleaseTitle, f => f.ReleaseTitle = e.ReleaseTitle);
+        // TMDB id: blank clears it; an id or themoviedb.org URL is stored as the bare id (a URL also sets movie or
+        // series). Unparseable text is ignored, so a bad externalId is never stored.
+        yield return new("tmdb", e.TmdbId, f =>
+        {
+            if (string.IsNullOrWhiteSpace(e.TmdbId)) f.TmdbId = null;
+            else if (TmdbReference.TryParse(e.TmdbId, out var id, out var kind))
+            {
+                f.TmdbId = id;
+                if (kind is not null) f.MediaType = kind;
+            }
+        });
+        yield return new("release-slug", e.ReleaseSlug,
+            f => f.ReleaseSlug = string.IsNullOrWhiteSpace(e.ReleaseSlug) ? null : ContributionPlanBuilder.Slugify(e.ReleaseSlug));
+
+        foreach (var disc in e.Discs)
+        {
+            var hash = disc.ContentHash;
+            ReleaseDisc? D(Release f) => f.FindDisc(hash);
+            yield return new($"{hash}/name", disc.DiscName, f => { if (D(f) is { } d) d.DiscName = disc.DiscName; });
+            yield return new($"{hash}/format", disc.Format, f => { if (D(f) is { } d) d.Format = disc.Format; });
+            yield return new($"{hash}/slug", disc.Slug, f => { if (D(f) is { } d) d.Slug = ContributionPlanBuilder.Slugify(disc.Slug); });
+
+            foreach (var title in disc.Titles)
+            {
+                var key = $"{hash}/{title.Index}";
+                ReleaseTitle? T(Release f) => D(f)?.Titles.FirstOrDefault(t => t.Index == title.Index);
+                yield return new($"{key}/name", title.DiscDbName, f => { if (T(f) is { } t) t.DiscDbName = title.DiscDbName; });
+                yield return new($"{key}/type", title.Type, f => { if (T(f) is { } t) t.Type = title.Type; });
+                yield return new($"{key}/season", title.Season?.ToString(), f => { if (T(f) is { } t) t.Season = title.Season; });
+                yield return new($"{key}/episode", title.Episode?.ToString(), f => { if (T(f) is { } t) t.Episode = title.Episode; });
+                yield return new($"{key}/included", title.Included.ToString(), f => { if (T(f) is { } t) t.Included = title.Included; });
+                yield return new($"{key}/library", title.PromoteToLibrary.ToString(), f => { if (T(f) is { } t) t.PromoteToLibrary = title.PromoteToLibrary; });
+                yield return new($"{key}/movie", title.MovieId?.ToString(), f => { if (T(f) is { } t) t.MovieId = title.MovieId; });
+                // Whether a suggestion was used — only onto the same suggestion run, not a newer one.
+                if (title.Proposal is { } proposal)
+                    yield return new($"{key}/proposal/{proposal.CreatedAt:O}", proposal.Applied.ToString(),
+                        f => { if (T(f)?.Proposal is { } fp && fp.CreatedAt == proposal.CreatedAt) fp.Applied = proposal.Applied; });
+
+                foreach (var part in title.Parts)
                 {
-                    if (freshTitle.Parts.FirstOrDefault(p => p.Number == editedPart.Number) is not { } freshPart) continue;
-                    if (editedPart.Proposal is { } epp && freshPart.Proposal is { } fpp && fpp.CreatedAt == epp.CreatedAt)
-                        fpp.Applied = epp.Applied;
-                    freshPart.Name = string.IsNullOrWhiteSpace(editedPart.Name) ? null : editedPart.Name.Trim();
-                    freshPart.Type = editedPart.Type;
-                    freshPart.Season = editedPart.Season;
-                    freshPart.Episode = editedPart.Episode;
-                    freshPart.PromoteToLibrary = editedPart.PromoteToLibrary;
+                    var pkey = $"{key}/part{part.Number}";
+                    TitlePart? P(Release f) => T(f)?.Parts.FirstOrDefault(x => x.Number == part.Number);
+                    yield return new($"{pkey}/name", part.Name,
+                        f => { if (P(f) is { } x) x.Name = string.IsNullOrWhiteSpace(part.Name) ? null : part.Name.Trim(); });
+                    yield return new($"{pkey}/type", part.Type, f => { if (P(f) is { } x) x.Type = part.Type; });
+                    yield return new($"{pkey}/season", part.Season?.ToString(), f => { if (P(f) is { } x) x.Season = part.Season; });
+                    yield return new($"{pkey}/episode", part.Episode?.ToString(), f => { if (P(f) is { } x) x.Episode = part.Episode; });
+                    yield return new($"{pkey}/library", part.PromoteToLibrary.ToString(), f => { if (P(f) is { } x) x.PromoteToLibrary = part.PromoteToLibrary; });
+                    if (part.Proposal is { } pp)
+                        yield return new($"{pkey}/proposal/{pp.CreatedAt:O}", pp.Applied.ToString(),
+                            f => { if (P(f)?.Proposal is { } fp && fp.CreatedAt == pp.CreatedAt) fp.Applied = pp.Applied; });
                 }
-                TitleSplit.SyncTitle(freshTitle);
             }
         }
     }
+
+    // The release title as the form shows it: the synthetic "LABEL (Label)" placeholder a disc-label release
+    // starts with reads as blank.
+    private static string ReleaseTitleInput(Release release) =>
+        LabelRelease.IsSyntheticTitle(release.ReleaseTitle) ? "" : release.ReleaseTitle ?? "";
+
+    private static void SetReleaseTitle(Release release, string? value) =>
+        release.ReleaseTitle = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     // Pure plan (stubbed file probe — no I/O) recomputed each render: gates the Promote button, feeds the
     // disabled-state tooltip, and live-previews the destination folder as the user edits Title/Year/Type.
@@ -1179,6 +1321,17 @@
         Ai.Changed += OnAiChanged;
         Splits.Changed += OnSplitsChanged;
         _wasPromoting = Promoting;
+        _autoSave = new System.Threading.Timer(_ => _ = InvokeAsync(AutoSaveTickAsync), null,
+            TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+    }
+
+    // The host page hands a fresh release object after each reload: save anything still pending on the old
+    // one, then take the new one's values as the saved baseline.
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ReferenceEquals(Release, _tracked)) return;
+        if (_tracked is { } old && old.Id == Release.Id) await SaveChangesAsync(old);
+        Track(Release);
     }
 
     // ---- Editor layout: release details, disc tabs, grouped titles ----
@@ -1743,7 +1896,7 @@
         try
         {
             // Unsaved names on the grid go to the store first: the parts take the title's season and episode.
-            await ReleaseStore.UpdateAsync(release.Id, fresh => MergeUserEdits(fresh, release));
+            await SaveChangesAsync(release);
             var (ok, error) = await Splits.SplitAsync(release.Id, disc.DiscNumber, title.Index, startChapters);
             if (!ok)
             {
@@ -2012,7 +2165,7 @@
         }
         var (filled, leftOut) = ProposalApplier.ApplyCounts(release);
         _aiMessage = $"Suggested {result.Proposals.Count} title(s), filled {filled} blank name(s){LeftOutNote(leftOut)}: " +
-                     $"review them, then Save. ({result.Requests} requests, {result.TotalTokens:N0} tokens)";
+                     $"review them. ({result.Requests} requests, {result.TotalTokens:N0} tokens)";
     }
 
     // Blank, included titles whose suggestion hasn't been applied yet.
@@ -2025,7 +2178,7 @@
     {
         var (filled, leftOut) = ProposalApplier.ApplyCounts(release);
         _aiMessageIsError = false;
-        _aiMessage = $"Filled {filled} name(s){LeftOutNote(leftOut)}: review them, then Save.";
+        _aiMessage = $"Filled {filled} name(s){LeftOutNote(leftOut)}: review them.";
     }
 
     private static string LeftOutNote(int leftOut) => leftOut switch
@@ -2130,6 +2283,8 @@
         Sheets.Changed -= OnSheetsChanged;
         Ai.Changed -= OnAiChanged;
         Splits.Changed -= OnSplitsChanged;
+        _disposed = true;
+        _autoSave?.Dispose();
         _debounceCts?.Cancel();
         _debounceCts?.Dispose();
     }
@@ -2363,7 +2518,7 @@
     }
 
     // Commit a chosen hit onto the single release: adopt the canonical title, set the id + media type, and
-    // fill a blank year. Persisted on Save with the rest of the editor. Returns a completed task so it
+    // fill a blank year. Saved with the rest of the editor as you go. Returns a completed task so it
     // shares the suggestions fragment's Func<TmdbHit, Task> shape with the async movie handler.
     private Task SelectReleaseHitAsync(Release release, TmdbHit hit)
     {
@@ -2572,7 +2727,7 @@
 
     // Upload path for when the user has no URL to paste: read the picked image and
     // inline it as a data URI on CoverUrl. Self-contained (no file paths to manage), previews immediately,
-    // and round-trips through the store like any other cover; persisted on Save.
+    // and round-trips through the store like any other cover; saved as you go.
     private async Task OnCoverFileSelectedAsync(InputFileChangeEventArgs e)
     {
         var file = e.File;
@@ -2600,7 +2755,7 @@
             var base64 = Convert.ToBase64String(buffer.ToArray());
             Release.CoverUrl = $"data:{file.ContentType};base64,{base64}";
             _coverMessageIsError = false;
-            _coverMessage = "Image added — Save to keep it.";
+            _coverMessage = "Image added.";
         }
         catch (Exception ex)
         {
@@ -2649,26 +2804,86 @@
         }
     }
 
-    private static string FindingLabel(ReleaseCheckFinding f)
+    private static string FieldName(string field) => field switch
     {
-        var field = f.Field switch
+        "title" => "Title",
+        "year" => "Year",
+        "type" => "Type",
+        "tmdb_id" => "TMDB id",
+        "release_date" => "Release date",
+        "upc" => "UPC",
+        "asin" => "ASIN",
+        "release_title" => "Release title",
+        "release_slug" => "Release slug",
+        "cover" => "Cover",
+        "disc_name" => "Name",
+        "disc_slug" => "Slug",
+        "disc_format" => "Format",
+        _ => field,
+    };
+
+    private static string FindingLabel(Release release, ReleaseCheckFinding f) =>
+        f.Disc is int n ? $"{DiscLabel(FindingDisc(release, f), n)} {FieldName(f.Field).ToLowerInvariant()}" : FieldName(f.Field);
+
+    // A disc as the user knows it: the name they gave it, else its place in Riparr's list.
+    private static string DiscLabel(ReleaseDisc? disc, int number) =>
+        disc?.DiscName is { Length: > 0 } name ? name : $"Disc {number}";
+
+    // What the field holds now.
+    private static string? CurrentValue(Release release, ReleaseCheckFinding f)
+    {
+        var disc = FindingDisc(release, f);
+        var v = f.Field switch
         {
-            "title" => "Title",
-            "year" => "Year",
-            "type" => "Type",
-            "tmdb_id" => "TMDB id",
-            "release_date" => "Release date",
-            "upc" => "UPC",
-            "asin" => "ASIN",
-            "release_slug" => "Release slug",
-            "cover" => "Cover",
-            "disc_name" => "name",
-            "disc_slug" => "slug",
-            "disc_format" => "format",
-            _ => f.Field,
+            "title" => release.MediaTitle,
+            "year" => release.Year?.ToString(),
+            "type" => release.IsSeries ? "TV series" : "Movie",
+            "tmdb_id" => release.TmdbId,
+            "release_date" => release.ReleaseDate,
+            "upc" => release.Upc,
+            "asin" => LabelRelease.IsSyntheticAsin(release.Asin) ? null : release.Asin,
+            "release_title" => ReleaseTitleInput(release),
+            "release_slug" => release.ReleaseSlug,
+            "disc_name" => disc?.DiscName,
+            "disc_slug" => disc?.Slug,
+            "disc_format" => disc?.Format,
+            _ => null,
         };
-        return f.Disc is int d ? $"Disc {d} {field}" : field;
+        return string.IsNullOrWhiteSpace(v) ? null : v;
     }
+
+    // "current → suggested", or just the suggestion when the field is empty.
+    private RenderFragment CheckChange(Release release, ReleaseCheckFinding f) => __builder =>
+    {
+        if (f.Suggestion is not { } suggestion || !CanApply(f)) return;
+        var current = CurrentValue(release, f);
+        <div class="check-change">
+            @if (current is not null && current != suggestion)
+            {
+                <code class="was">@current</code>
+                <span class="arrow" aria-hidden="true">→</span>
+            }
+            <code class="now">@suggestion</code>
+        </div>
+    };
+
+    private RenderFragment CheckUse(Release release, ReleaseCheckFinding f) => __builder =>
+    {
+        if (f.Suggestion is null || !CanApply(f))
+        {
+            <span class="check-use"></span>
+        }
+        else if (FindingApplied(release, f))
+        {
+            <span class="check-use text-success small">✓ Used</span>
+        }
+        else
+        {
+            <span class="check-use">
+                <button class="btn btn-sm btn-outline-primary" type="button" @onclick="() => ApplyFinding(release, f)">Use</button>
+            </span>
+        }
+    };
 
     private static bool CanApply(ReleaseCheckFinding f) => f.Field != "cover";
 
@@ -2691,6 +2906,7 @@
             "release_date" => release.ReleaseDate == v,
             "upc" => release.Upc == v,
             "asin" => release.Asin == v,
+            "release_title" => release.ReleaseTitle == v,
             "release_slug" => release.ReleaseSlug == v,
             "disc_name" => disc?.DiscName == v,
             "disc_slug" => disc?.Slug == v,
@@ -2720,6 +2936,7 @@
             case "release_date" when DateOnly.TryParse(v, System.Globalization.CultureInfo.InvariantCulture, out var date): release.ReleaseDate = date.ToString("yyyy-MM-dd"); break;
             case "upc": release.Upc = v; break;
             case "asin": release.Asin = v; break;
+            case "release_title": release.ReleaseTitle = v; break;
             case "release_slug": release.ReleaseSlug = v; break;
             case "disc_name" when disc is not null: disc.DiscName = v; break;
             case "disc_slug" when disc is not null: disc.Slug = v; break;

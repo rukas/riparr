@@ -6,7 +6,7 @@ using Riparr.Core.Releases;
 namespace Riparr.Core.Identify;
 
 /// <summary>One thing the AI found wrong (or doubtful) in a release's details.</summary>
-/// <param name="Field">Which field: title, year, type, tmdb_id, release_date, upc, asin, release_slug, cover,
+/// <param name="Field">Which field: title, year, type, tmdb_id, release_date, upc, asin, release_title, release_slug, cover,
 /// disc_name, disc_slug or disc_format.</param>
 /// <param name="Disc">For a disc field, the disc's number in the release; null for a release field.</param>
 /// <param name="Suggestion">The value it proposes, when it has one (applied with one click).</param>
@@ -35,7 +35,7 @@ public interface IReleaseDetailsChecker
 public static class ReleaseCheckInput
 {
     public static readonly string[] Fields =
-        ["title", "year", "type", "tmdb_id", "release_date", "upc", "asin", "release_slug", "cover", "disc_name", "disc_slug", "disc_format"];
+        ["title", "year", "type", "tmdb_id", "release_date", "upc", "asin", "release_title", "release_slug", "cover", "disc_name", "disc_slug", "disc_format"];
 
     public static string Build(Release release)
     {
@@ -76,6 +76,8 @@ public static class ReleaseCheckInput
                 upc = release.Upc,
                 upc_check_digit_valid = Upc.IsValid(release.Upc),
                 asin = LabelRelease.IsSyntheticAsin(release.Asin) ? null : release.Asin,
+                release_title_typed = LabelRelease.IsSyntheticTitle(release.ReleaseTitle) || string.IsNullOrWhiteSpace(release.ReleaseTitle) ? null : release.ReleaseTitle,
+                release_title_submitted = firstDisc is null ? null : ContributionPlanBuilder.BuildFromRelease(release, firstDisc, "https://thediscdb.com").ReleaseTitle,
                 release_slug_typed = string.IsNullOrWhiteSpace(release.ReleaseSlug) ? null : release.ReleaseSlug,
                 release_slug_submitted = firstDisc is null ? null : ContributionPlanBuilder.BuildFromRelease(release, firstDisc, "https://thediscdb.com").ReleaseSlug,
                 release_slug_is_conventional = ContributionPlanBuilder.IsConventionReleaseSlug(release.ReleaseSlug),
