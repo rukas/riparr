@@ -16,6 +16,13 @@ public class NamingTemplateEngineTests
     }
 
     [Fact]
+    public void DropsEmptyBracketsFromATemplateWithoutAnOptionalGroup()
+    {
+        Assert.Equal("EVAN_ALMIGHTY", Render("{Movie Title} ({Release Year})", ("Movie Title", "EVAN_ALMIGHTY")));
+        Assert.Equal("Heat", Render("{Movie Title} [{Edition}]", ("Movie Title", "Heat")));
+    }
+
+    [Fact]
     public void PadsNumericTokens()
     {
         Assert.Equal("S01E07", Render("S{Season:00}E{Episode:00}", ("Season", "1"), ("Episode", "7")));

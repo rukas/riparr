@@ -44,6 +44,23 @@ public class TrackSelectorTests
     }
 
     [Fact]
+    public void Select_all_languages_overrides_preferences()
+    {
+        var tracks = new List<LocalTrack> { Video(), Audio(1, "eng"), Audio(2, "fra"), Audio(3, ""), Sub(4, "eng"), Sub(5, "deu") };
+        var options = new TrackSelectionOptions
+        {
+            SelectAllLanguages = true,
+            PreferredAudioLanguages = "eng",
+            KeepUnknownLanguageAudio = false,
+            SubtitleMode = SubtitleMode.None,
+        };
+        var sel = TrackSelector.SelectDefault(tracks, options);
+
+        Assert.Equal(["eng", "fra", TrackSelector.UnknownLanguage], sel.AudioLanguages.OrderBy(x => x));
+        Assert.Equal(["deu", "eng"], sel.SubtitleLanguages.OrderBy(x => x));
+    }
+
+    [Fact]
     public void Unknown_language_audio_respects_toggle()
     {
         var tracks = new List<LocalTrack> { Video(), Audio(1, "eng"), Audio(2, "") };

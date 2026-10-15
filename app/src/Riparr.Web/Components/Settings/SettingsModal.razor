@@ -143,6 +143,13 @@
             comes along. These seed the per-title checkboxes on the Review screen. Video is always kept.
         </p>
 
+        <SettingToggle Label="Select all languages by default"
+                       Value="@_opts.Tracks.SelectAllLanguages"
+                       Locked="@Locked("Tracks:SelectAllLanguages")" EnvVar="@Env("Tracks:SelectAllLanguages")"
+                       OnCommit='v => SaveBool("Tracks:SelectAllLanguages", v)'>
+            <Hint>Keep every audio and subtitle language on each title. Overrides the preferences below.</Hint>
+        </SettingToggle>
+
         <h4 class="settings-subhead">Audio</h4>
         <SettingText Label="Preferred languages" Value="@_opts.Tracks.PreferredAudioLanguages"
                      Locked="@Locked("Tracks:PreferredAudioLanguages")" EnvVar="@Env("Tracks:PreferredAudioLanguages")"
