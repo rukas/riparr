@@ -117,6 +117,8 @@ public static class DependencyInjection
         services.AddHostedService<EvidenceJanitor>();
         // AI-assisted naming ("Suggest names"): one OpenAI-compatible identifier for every provider.
         services.AddSingleton<IDiscIdentifier, OpenAiCompatibleIdentifier>();
+        // "Check release details": the release's fields against TheDiscDB's rules (text only, on request).
+        services.AddSingleton<IReleaseDetailsChecker, ReleaseDetailsChecker>();
         services.AddSingleton<AiIdentifyService>();
         // Moves named identify rips from staging into the library ("Promote to library" on /contributions).
         // Plain file+store I/O, so it works in mock mode too.
