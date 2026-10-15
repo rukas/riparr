@@ -285,7 +285,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
         }
         <div class="text-muted small mt-1">
             Pick the titles to rip — every title with its own content is pre-selected; play-alls and
-            duplicates aren't. If it's a box set, mark it below so all discs land in one staging folder.
+            duplicates aren't. Check below which release it goes into.
         </div>
     </div>
 
@@ -298,73 +298,135 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
                 <option value="DVD">DVD</option>
             </select>
         </div>
-        <div class="form-check">
-            <input class="form-check-input" type="checkbox" id="partOfSet" checked="@Session.PartOfSet"
-                   @onchange="e => Session.SetPartOfSetAsync((bool)(e.Value ?? false))" />
-            <label class="form-check-label" for="partOfSet">This disc is part of a multi-disc set</label>
-            @if (DiscSetPosition(result) is { } setPosition)
+        @* Which release the disc goes into, and why: one card, always showing the choice. *@
+        @{
+            var link = Session.ReleaseLink;
+            var linked = Session.CurrentRelease is { } lr && link != SessionState.ReleaseLinkKind.New ? lr : null;
+        }
+        <div class="release-link mt-3">
+            <div class="form-label form-label-sm mb-1">Release</div>
+            @if (linked is not null)
             {
-                <div class="form-text">The disc's own metadata says it's @setPosition.</div>
-            }
-            @if (Session.SameUpcRelease is { } sameUpc)
-            {
-                <div class="form-text">
-                    @if (Session.JoinedSameUpcRelease)
+                var otherDiscs = linked.Discs.Where(d => d.ContentHash != Session.CurrentDisc?.ContentHash)
+                    .OrderBy(d => d.DiscNumber).ToList();
+                <div class="release-card linked @(_justJoined ? "just-joined" : "")">
+                    @if (!string.IsNullOrEmpty(linked.CoverUrl))
                     {
-                        <span>Added to <strong>@sameUpc.DisplayName</strong> as disc @(Session.CurrentDisc?.DiscNumber): it has the same UPC (@sameUpc.Upc).</span>
-                        <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="Session.KeepSeparateAsync">Keep it separate</button>
+                        <img class="release-card-cover" src="@linked.CoverUrl" alt="" />
                     }
-                    else
-                    {
+                    <div class="release-card-body">
+                        <div class="release-card-title">@linked.DisplayName</div>
+                        <div class="release-card-meta">
+                            This disc is disc @(Session.CurrentDisc?.DiscNumber) of @linked.Discs.Count
+                            @if (otherDiscs.Count > 0)
+                            {
+                                <span> · with @string.Join(", ", otherDiscs.Select(DiscRef))</span>
+                            }
+                        </div>
+                        <div class="release-card-why">
+                            <span aria-hidden="true">✓</span>
+                            @(link switch
+                            {
+                                SessionState.ReleaseLinkKind.SameUpc => $"In this release because it has the same UPC ({linked.Upc})",
+                                SessionState.ReleaseLinkKind.ContinuingSet => "Added as the next disc of the set you're ripping",
+                                SessionState.ReleaseLinkKind.Picked => "Added by you",
+                                _ => "Already one of this release's discs",
+                            })
+                        </div>
+                    </div>
+                    <div class="release-card-actions">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="LoadJoinCandidatesAsync">Change…</button>
+                        @if (link != SessionState.ReleaseLinkKind.KnownDisc)
+                        {
+                            <button type="button" class="btn btn-sm btn-link" @onclick="MakeSeparateAsync"
+                                    title="Rip this disc as a release of its own">Make it separate</button>
+                        }
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div class="release-card">
+                    <div class="release-card-body">
+                        <div class="release-card-title">New release</div>
+                        <div class="release-card-meta">This disc starts a release of its own.</div>
+                    </div>
+                    <div class="release-card-actions">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="LoadJoinCandidatesAsync">Add to an existing release…</button>
+                    </div>
+                </div>
+                @if (Session.SameUpcRelease is { } sameUpc)
+                {
+                    <div class="release-offer">
                         <span><strong>@sameUpc.DisplayName</strong> has the same UPC (@sameUpc.Upc).</span>
-                        <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="Session.JoinSameUpcReleaseAsync">Add it to that release</button>
+                        <button type="button" class="btn btn-sm btn-outline-primary" @onclick="JoinSameUpcAsync">Add it to that release</button>
+                    </div>
+                }
+                else if (Session.CarriedSet is { } carried)
+                {
+                    <div class="release-offer">
+                        <span>You were ripping <strong>@carried.DisplayName</strong>.</span>
+                        <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => JoinAsync(carried.Id)">Add it as the next disc</button>
+                    </div>
+                }
+                <div class="form-check mt-2">
+                    <input class="form-check-input" type="checkbox" id="startsSet" checked="@Session.PartOfSet"
+                           @onchange="e => Session.SetStartsSet((bool)(e.Value ?? false))" />
+                    <label class="form-check-label" for="startsSet">More discs of this set will follow</label>
+                    @if (DiscSetPosition(result) is { } setPosition)
+                    {
+                        <div class="form-text">The disc's own metadata says it's @setPosition.</div>
                     }
                 </div>
             }
-        </div>
-        @* After the fact: the set's earlier disc was ripped without the tick, or this disc belongs to a
-           release TheDiscDB matched but this disc's fingerprint didn't. *@
-        @if (_joinCandidates is null)
-        {
-            <button type="button" class="btn btn-link btn-sm p-0 mt-1" @onclick="LoadJoinCandidatesAsync">Add to an existing release…</button>
-        }
-        else if (_joinCandidates.Count == 0)
-        {
-            <div class="form-text">No releases to add it to: only ones not yet promoted, or matched ones with discs still to rip.</div>
-        }
-        else
-        {
-            <div class="d-flex gap-2 align-items-center mt-2 flex-wrap">
-                <select class="form-select form-select-sm" style="max-width: 24rem;" @bind="_joinTarget">
-                    <option value="">Add to an existing release…</option>
+
+            @if (_joinCandidates is not null)
+            {
+                <div class="release-picker">
+                    <div class="d-flex align-items-center mb-1">
+                        <span class="small text-muted">Pick the release this disc belongs to:</span>
+                        <button type="button" class="btn btn-sm btn-link ms-auto p-0" @onclick="() => { _joinCandidates = null; _joinError = null; }">Cancel</button>
+                    </div>
+                    @if (_joinCandidates.Count == 0)
+                    {
+                        <div class="form-text">No releases to add it to: only ones not yet promoted, or matched ones with discs still to rip.</div>
+                    }
                     @foreach (var r in _joinCandidates)
                     {
-                        <option value="@r.Id">@JoinLabel(r)</option>
+                        <button type="button" class="release-choice" disabled="@_joining" @onclick="() => JoinAsync(r.Id)">
+                            @if (!string.IsNullOrEmpty(r.CoverUrl))
+                            {
+                                <img src="@r.CoverUrl" alt="" />
+                            }
+                            else
+                            {
+                                <span class="release-choice-blank"></span>
+                            }
+                            <span class="release-choice-name">@r.DisplayName</span>
+                            <span class="release-choice-meta">@JoinLabel(r)</span>
+                        </button>
                     }
-                </select>
-                <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(!Guid.TryParse(_joinTarget, out _))"
-                        @onclick="JoinReleaseAsync">Add</button>
-                <button type="button" class="btn btn-sm btn-link" @onclick="() => { _joinCandidates = null; _joinError = null; }">Cancel</button>
-            </div>
-        }
-        @if (_joinError is { } joinError)
-        {
-            <div class="form-text text-danger">@joinError</div>
-        }
-        @if (Session.PartOfSet)
-        {
-            <div class="mt-2">
-                <label class="form-label form-label-sm">Set folder name — every disc of the set is ripped here</label>
-                <input class="form-control form-control-sm" @bind="Session.SetFolderName"
-                       disabled="@Session.CurrentReleaseHasActiveRip" />
-                @if (Session.CurrentReleaseHasActiveRip)
-                {
-                    <div class="form-text text-muted">
-                        Locked — a disc of this set is currently ripping to this folder. This disc joins it.
+                </div>
+            }
+            @if (_joinError is { } joinError)
+            {
+                <div class="form-text text-danger">@joinError</div>
+            }
+
+            @if (Session.PartOfSet)
+            {
+                <div class="mt-2">
+                    <label class="form-label form-label-sm mb-1">Folder for the set's discs</label>
+                    <input class="form-control form-control-sm" @bind="Session.SetFolderName"
+                           disabled="@Session.CurrentReleaseHasActiveRip" />
+                    <div class="form-text">
+                        @(Session.CurrentReleaseHasActiveRip
+                            ? "Locked: another disc of this set is ripping into it now."
+                            : "Every disc of the set is ripped into this staging folder.")
                     </div>
-                }
-            </div>
-        }
+                </div>
+            }
+        </div>
     </div>
 
     <div class="mb-2 d-flex gap-2 align-items-center flex-wrap">
@@ -596,30 +658,67 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
 
     // "Add to an existing release…": loaded on demand, since it reads every release.
     private IReadOnlyList<Riparr.Core.Releases.Release>? _joinCandidates;
-    private string? _joinTarget;
     private string? _joinError;
 
     private async Task LoadJoinCandidatesAsync()
     {
         _joinError = null;
-        _joinTarget = null;
         _joinCandidates = await Session.JoinCandidatesAsync();
     }
 
-    private async Task JoinReleaseAsync()
+    private bool _joining;
+    // Briefly highlights the release card after a pick, so the choice visibly lands.
+    private bool _justJoined;
+
+    private async Task JoinAsync(Guid id)
     {
-        if (!Guid.TryParse(_joinTarget, out var id)) return;
-        _joinError = await Session.JoinReleaseAsync(id);
-        if (_joinError is null) _joinCandidates = null;
+        _joining = true;
+        _joinError = null;
+        try
+        {
+            _joinError = await Session.JoinReleaseAsync(id);
+        }
+        finally
+        {
+            _joining = false;
+        }
+        if (_joinError is null)
+        {
+            _joinCandidates = null;
+            await FlashJoinedAsync();
+        }
     }
 
-    private static string JoinLabel(Riparr.Core.Releases.Release r)
+    private async Task JoinSameUpcAsync()
     {
-        var name = r.DisplayName;
-        return r.Identified && r.CatalogDiscCount is int c
-            ? $"{name}: {r.Discs.Count} of {c} discs ripped (TheDiscDB)"
-            : $"{name}: {r.Discs.Count} disc{(r.Discs.Count == 1 ? "" : "s")}";
+        await Session.JoinSameUpcReleaseAsync();
+        await FlashJoinedAsync();
     }
+
+    private async Task MakeSeparateAsync()
+    {
+        _joinCandidates = null;
+        await Session.MakeSeparateAsync();
+    }
+
+    private async Task FlashJoinedAsync()
+    {
+        _justJoined = true;
+        StateHasChanged();
+        await Task.Delay(1600);
+        _justJoined = false;
+    }
+
+    private static string DiscRef(Riparr.Core.Releases.ReleaseDisc d) =>
+        !string.IsNullOrWhiteSpace(d.DiscName) ? $"disc {d.DiscNumber} ({d.DiscName})"
+        : !string.IsNullOrWhiteSpace(d.Format) ? $"disc {d.DiscNumber} ({d.Format})"
+        : $"disc {d.DiscNumber}";
+
+    private static string JoinLabel(Riparr.Core.Releases.Release r) =>
+        r.Identified && r.CatalogDiscCount is int c
+            ? $"{r.Discs.Count} of {c} discs ripped · in TheDiscDB"
+            : $"{r.Discs.Count} disc{(r.Discs.Count == 1 ? "" : "s")} · " +
+              string.Join(", ", r.Discs.OrderBy(d => d.DiscNumber).Select(d => d.Format).Where(f => !string.IsNullOrEmpty(f)).Distinct());
 
     // Accept the title-layout suggestion: re-identify the scanned disc and reopen Review on the match.
     private async Task UseSuggestionAsync()
