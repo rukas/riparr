@@ -485,3 +485,10 @@ h1:focus {
   padding: 0 .45rem;
   color: var(--bs-body-color);
 }
+/* Lines up with the season and episode boxes' text (same width and padding as a small input). */
+.naming-grid .season-ep .se-dash {
+  width: 3.5rem;
+  padding-left: calc(.5rem + 1px);
+  color: var(--bs-secondary-color);
+}
+.naming-grid .include-pills { flex-wrap: nowrap; }
