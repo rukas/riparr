@@ -21,6 +21,9 @@ public static class TrackSelector
     {
         var audioPresent = DistinctLanguages(tracks, TrackType.Audio);
         var subsPresent = DistinctLanguages(tracks, TrackType.Subtitles);
+        if (options.SelectAllLanguages)
+            return new TrackLanguageSelection(audioPresent.ToHashSet(), subsPresent.ToHashSet());
+
         var preferredAudio = ParseLanguages(options.PreferredAudioLanguages);
         var preferredSubs = ParseLanguages(options.PreferredSubtitleLanguages);
 
