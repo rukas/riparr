@@ -83,5 +83,21 @@ public class ReleaseCheckTests
     }
 
     [Fact]
+    public void A_label_placeholder_release_title_reads_as_untyped()
+    {
+        var release = Smallville();
+        release.ReleaseTitle = "SMALLVILLE SEASON 3 DISC 2 (Label)";
+        using var doc = JsonDocument.Parse(ReleaseCheckInput.Build(release));
+        var r = doc.RootElement.GetProperty("release");
+
+        Assert.False(r.TryGetProperty("release_title_typed", out _));
+        Assert.False(r.TryGetProperty("release_title_submitted", out _));
+
+        release.ReleaseTitle = "Season 3";
+        using var typed = JsonDocument.Parse(ReleaseCheckInput.Build(release));
+        Assert.Equal("Season 3", typed.RootElement.GetProperty("release").GetProperty("release_title_typed").GetString());
+    }
+
+    [Fact]
     public void The_prompt_is_embedded() => Assert.Contains("TheDiscDB's rules", ReleaseDetailsChecker.Prompt);
 }
