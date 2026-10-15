@@ -361,7 +361,9 @@ public static class PlaylistGraph
 
     /// <summary>Duplicates: same length (±1s) and size (±0.1%: true duplicates play the same cells, so
     /// their sizes match almost exactly, while two different trailers can be within a percent). Play-alls: a title whose length and size
-    /// match a run of ≥2 consecutive other titles (DVD play-alls chain neighbouring extras).</summary>
+    /// match a run of ≥2 consecutive other titles (DVD play-alls chain neighbouring extras), and that has at
+    /// least as many cells as they do together: a play-all plays its parts' cells, so an episode of 6 cells
+    /// can't be a play-all of nine extras that happen to add up to its length (Smallville S3 D6).</summary>
     private static void ClassifyByDuration(IReadOnlyList<LocalTitle> titles, Dictionary<int, TitleRole> roles)
     {
         var ordered = titles.Where(t => t.DurationSeconds is not null && t.Size > 0).OrderBy(t => t.Index).ToList();
@@ -397,7 +399,8 @@ public static class PlaylistGraph
                     if (seconds > p.DurationSeconds + count) break;
                     if (count >= 2
                         && Math.Abs(seconds - p.DurationSeconds!.Value) <= Math.Max(2, count)
-                        && Near(size, p.Size, 0.03))
+                        && Near(size, p.Size, 0.03)
+                        && HasCellsFor(p, others.Skip(start).Take(count)))
                     {
                         var related = others.Skip(start).Take(count).Select(t => t.Index).ToList();
                         roles[p.Index] = new(TitleRoleKind.PlayAll, related,
@@ -407,6 +410,37 @@ public static class PlaylistGraph
                 }
             }
         }
+    }
+
+    // Whether a would-be play-all has at least as many cells as the titles it would chain. Unknown cell
+    // counts (no or unreadable segment map) don't rule it out.
+    private static bool HasCellsFor(LocalTitle playAll, IEnumerable<LocalTitle> parts)
+    {
+        if (CellCount(playAll.SegmentMap) is not int cells) return true;
+        var needed = 0;
+        foreach (var part in parts)
+        {
+            if (CellCount(part.SegmentMap) is not int partCells) return true;
+            needed += partCells;
+        }
+        return cells >= needed;
+    }
+
+    /// <summary>How many cells a DVD segment map lists: "1-6" is 6, "1,2,3,4" is 4, "1-6,7-12,13-18" is 18.
+    /// Null when the map is empty or isn't cell numbers.</summary>
+    internal static int? CellCount(string? segmentMap)
+    {
+        if (string.IsNullOrWhiteSpace(segmentMap)) return null;
+        var count = 0;
+        foreach (var piece in segmentMap.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            var range = piece.Split('-');
+            if (range.Length == 1 && int.TryParse(range[0], out _)) count++;
+            else if (range.Length == 2 && int.TryParse(range[0], out var from) && int.TryParse(range[1], out var to) && to >= from)
+                count += to - from + 1;
+            else return null;
+        }
+        return count;
     }
 
     private static bool Near(long a, long b, double tolerance) =>
