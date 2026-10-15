@@ -270,6 +270,9 @@ public enum SubtitleMode
 /// </summary>
 public sealed class TrackSelectionOptions
 {
+    /// <summary>Keep every audio and subtitle language on the disc, ignoring the preferences below.</summary>
+    public bool SelectAllLanguages { get; set; }
+
     /// <summary>Comma/space-separated ISO 639-2 codes (e.g. <c>eng, jpn</c>). Empty keeps every language.</summary>
     public string PreferredAudioLanguages { get; set; } = "eng";
 

@@ -344,6 +344,46 @@ public class RipJobWorkerTests : IDisposable
         Assert.Equal(RipJobStatus.Failed, job.Titles.Single(t => t.TitleIndex == 2).Status);
     }
 
+    /// <summary>Writes titles 0 and 1, reports progress (MakeMKV now on title 1), then records what's left
+    /// in staging before writing the rest.</summary>
+    private sealed class SequentialOnePassMakeMkv : IMakeMkvClient
+    {
+        public string[] StagingAfterFirstProgress { get; private set; } = [];
+        public bool SupportsRipAll => true;
+        public Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(true);
+        public Task<MakeMkvScanResult> ScanDiscAsync(int driveIndex, int minLengthSec, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public IAsyncEnumerable<RipProgress> RipTitleAsync(
+            int driveIndex, int titleIndex, string dir, int minLengthSec, string? selectionRule = null, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public async IAsyncEnumerable<RipProgress> RipAllAsync(
+            int driveIndex, string dir, int minLengthSec, string? selectionRule = null,
+            [EnumeratorCancellation] CancellationToken ct = default)
+        {
+            Directory.CreateDirectory(dir);
+            await File.WriteAllTextAsync(Path.Combine(dir, "DISC_t00.mkv"), "title 0", ct);
+            await File.WriteAllTextAsync(Path.Combine(dir, "DISC_t01.mkv"), "partial", ct);
+            yield return new RipProgress(10, 50, "Saving to MKV file");
+            StagingAfterFirstProgress = [.. Directory.GetFiles(dir, "*.mkv").Select(Path.GetFileName)!];
+            await File.WriteAllTextAsync(Path.Combine(dir, "DISC_t01.mkv"), "title 1", ct);
+            yield return new RipProgress(100, 100, "Saving to MKV file");
+        }
+    }
+
+    [Fact]
+    public async Task OnePassFinalizesEachTitleOnceMakeMkvMovesPastIt()
+    {
+        var mkv = new SequentialOnePassMakeMkv();
+
+        var job = await RunToTerminalAsync(mkv, DvdJob([0, 1], 0, 1), OnePassOn());
+
+        // Title 0 was moved out (and marked complete) while title 1 was still being written.
+        Assert.Equal(["DISC_t01.mkv"], mkv.StagingAfterFirstProgress);
+        Assert.All(job.Titles, t => Assert.Equal(RipJobStatus.Completed, t.Status));
+        Assert.Equal("title 1", File.ReadAllText(job.Titles.Single(t => t.TitleIndex == 1).OutputPath!));
+    }
+
     [Fact]
     public async Task OnePassCanBeSwitchedOff()
     {
