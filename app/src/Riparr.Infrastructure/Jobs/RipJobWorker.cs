@@ -200,11 +200,17 @@ public sealed partial class RipJobWorker(
         ClearStalePartials(job.StagingDirectory);
         try
         {
+            var lastCheck = DateTime.MinValue;
             await foreach (var progress in makeMkv
                 .RipAllAsync(job.DriveIndex, job.StagingDirectory, minLength, selectionRule, ct)
                 .WithCancellation(ct))
             {
                 job.Progress = progress;
+                if (DateTime.UtcNow - lastCheck > TimeSpan.FromSeconds(2))
+                {
+                    lastCheck = DateTime.UtcNow;
+                    await FinalizeFinishedOnePassTitlesAsync(job);
+                }
             }
         }
         catch (OperationCanceledException)
@@ -214,7 +220,7 @@ public sealed partial class RipJobWorker(
         catch (Exception ex)
         {
             logger.LogError(ex, "One-pass rip failed for disc '{DiscName}'", job.DiscName);
-            foreach (var t in job.Titles)
+            foreach (var t in job.Titles.Where(t => t.Status != RipJobStatus.Completed))
             {
                 t.Status = RipJobStatus.Failed;
                 t.Error = ex.Message;
@@ -222,15 +228,12 @@ public sealed partial class RipJobWorker(
             return false;
         }
 
-        var outputs = new DirectoryInfo(job.StagingDirectory).GetFiles("*.mkv")
-            .Select(f => (File: f, Match: TitleSuffix().Match(f.Name)))
-            .Where(x => x.Match.Success)
-            .GroupBy(x => int.Parse(x.Match.Groups[1].Value))
-            .ToDictionary(g => g.Key, g => g.First().File);
+        var outputs = OnePassOutputs(job.StagingDirectory);
 
         var allOk = true;
         foreach (var title in job.Titles)
         {
+            if (title.Status == RipJobStatus.Completed) continue; // finalized mid-pass
             if (outputs.TryGetValue(title.TitleIndex, out var file))
             {
                 try
@@ -253,6 +256,41 @@ public sealed partial class RipJobWorker(
         }
         return allOk;
     }
+
+    // MakeMKV saves a one-pass rip's titles one after another in title order, so once a higher-numbered
+    // file shows up every lower-numbered one is closed. Move those out now so the Rips view shows each
+    // title complete as it lands, not all at once when the whole pass ends. Anything that can't be moved
+    // yet is left for the end-of-pass sweep.
+    private async Task FinalizeFinishedOnePassTitlesAsync(RipJob job)
+    {
+        if (!Directory.Exists(job.StagingDirectory)) return;
+        var outputs = OnePassOutputs(job.StagingDirectory);
+        if (outputs.Count == 0) return;
+        var writing = outputs.Keys.Max();
+
+        foreach (var title in job.Titles)
+        {
+            if (title.Status != RipJobStatus.Running || title.TitleIndex >= writing) continue;
+            if (!outputs.TryGetValue(title.TitleIndex, out var file)) continue;
+            try
+            {
+                await FinalizeFileAsync(file, job.OutputDirectory, title);
+                title.Status = RipJobStatus.Completed;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogDebug(ex, "Title {TitleIndex} not movable yet; retrying after the pass", title.TitleIndex);
+            }
+        }
+    }
+
+    // A one-pass run's files in staging, keyed by the title number in MakeMKV's "..._tNN.mkv" name.
+    private static Dictionary<int, FileInfo> OnePassOutputs(string stagingDir) =>
+        new DirectoryInfo(stagingDir).GetFiles("*.mkv")
+            .Select(f => (File: f, Match: TitleSuffix().Match(f.Name)))
+            .Where(x => x.Match.Success)
+            .GroupBy(x => int.Parse(x.Match.Groups[1].Value))
+            .ToDictionary(g => g.Key, g => g.First().File);
 
     [System.Text.RegularExpressions.GeneratedRegex(@"_t(\d+)\.mkv$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex TitleSuffix();
