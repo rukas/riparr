@@ -20,12 +20,12 @@ public class PlaylistGraphTests
         Comment = comment,
     };
 
-    private static LocalTitle Dvd(int index, string duration, long size) => new()
+    private static LocalTitle Dvd(int index, string duration, long size, string cells = "1") => new()
     {
         Index = index,
         Duration = duration,
         Size = size,
-        SegmentMap = "1",
+        SegmentMap = cells,
     };
 
     // ---- The Greatest Showman (Blu-ray), at Riparr's default 20s minimum --------------------------
@@ -234,7 +234,7 @@ public class PlaylistGraphTests
             Dvd(1, "0:05:00", 200_000_000),
             Dvd(2, "0:07:00", 300_000_000),
             Dvd(3, "0:03:00", 100_000_000),
-            Dvd(4, "0:15:01", 601_000_000),
+            Dvd(4, "0:15:01", 601_000_000, cells: "1,2,3"),
         };
 
         var roles = PlaylistGraph.Classify(titles);
@@ -243,6 +243,54 @@ public class PlaylistGraphTests
         Assert.Equal([1, 2, 3], roles[4].Related);
         Assert.Equal(Distinct, roles[0].Kind);
     }
+
+    [Fact]
+    public void Dvd_episode_is_not_a_play_all_of_extras_that_add_up_to_it()
+    {
+        // Smallville Season 3 disc 6 (real scan): a play-all of the three episodes (18 cells), then the
+        // episodes (6 cells each), warnings, and extras. Nine extras happen to add up to episode 21's length
+        // and size (and eight to episode 22's), but six cells can't play thirteen.
+        var titles = new[]
+        {
+            Dvd(0, "2:08:00", 5_026_433_024, "1-6,7-12,13-18"),
+            Dvd(1, "0:41:56", 1_650_241_536, "1-6"),
+            Dvd(2, "0:42:55", 1_684_389_888, "1-6"),
+            Dvd(3, "0:43:09", 1_691_801_600, "1-6"),
+            Dvd(4, "0:00:21", 15_026_176),
+            Dvd(5, "0:01:08", 47_683_584),
+            Dvd(6, "0:00:29", 20_996_096),
+            Dvd(7, "0:09:03", 355_346_432, "1,2,3,4"),
+            Dvd(8, "0:05:53", 230_305_792, "1,2"),
+            Dvd(9, "0:03:10", 125_040_640, "1,2"),
+            Dvd(10, "0:15:33", 605_057_024, "1,2,3,4,5"),
+            Dvd(11, "0:01:58", 76_892_160),
+            Dvd(12, "0:03:36", 141_346_816),
+            Dvd(13, "0:03:30", 133_505_024),
+            Dvd(14, "0:03:29", 136_048_640),
+            Dvd(15, "0:03:30", 137_338_880),
+            Dvd(16, "0:03:00", 117_264_384),
+            Dvd(17, "0:03:40", 143_661_056),
+            Dvd(18, "0:04:31", 174_596_096),
+        };
+
+        var roles = PlaylistGraph.Classify(titles);
+
+        Assert.Equal(PlayAll, roles[0].Kind);
+        Assert.Equal([1, 2, 3], roles[0].Related);
+        Assert.Equal(PlayAll, roles[7].Kind); // the real play-all of extras 8 and 9
+        Assert.Equal([1, 2, 3], new[] { 1, 2, 3 }.Where(i => roles[i].Kind == Distinct));
+    }
+
+    [Theory]
+    [InlineData("1-6", 6)]
+    [InlineData("1,2,3,4", 4)]
+    [InlineData("1-6,7-12,13-18", 18)]
+    [InlineData("1", 1)]
+    [InlineData("", null)]
+    [InlineData("667,676", 2)]
+    [InlineData("a-b", null)]
+    public void Cell_count_of_a_segment_map(string map, int? cells) =>
+        Assert.Equal(cells, PlaylistGraph.CellCount(map));
 
     [Fact]
     public void Dvd_duplicate_has_same_length_and_size()
