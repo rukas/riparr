@@ -1346,6 +1346,76 @@
     private string? _discTab;
     // The disc whose "⋯" menu is open.
     private string? _discMenu;
+    // ---- Why a title is left out ----
+
+    /// <summary>A short line under a title's name: a badge and a sentence.</summary>
+    private sealed record TitleNoteInfo(string Label, string Text, string Css);
+
+    // The disc's playlist graph (play-alls, duplicates, region variants, alternate cuts, decoys), worked out
+    // from the scan MakeMKV already did, cached per disc for the life of the editor.
+    private readonly Dictionary<string, IReadOnlyDictionary<int, Riparr.Core.Evidence.TitleRole>> _roles = [];
+
+    private Riparr.Core.Evidence.TitleRole? RoleOf(ReleaseDisc disc, ReleaseTitle title)
+    {
+        if (!Opts.CurrentValue.Features.PlaylistGraph || disc.DiscInfo.Titles.Count < 2) return null;
+        if (!_roles.TryGetValue(disc.ContentHash, out var roles))
+        {
+            var preferred = Riparr.Core.Tracks.TrackSelector.ParseLanguages(Opts.CurrentValue.Tracks.PreferredAudioLanguages);
+            _roles[disc.ContentHash] = roles = Riparr.Core.Evidence.PlaylistGraph.Classify(disc.DiscInfo.Titles, preferred);
+        }
+        return roles.GetValueOrDefault(title.Index);
+    }
+
+    // A related title as the user sees it: its name, else the AI's suggested name, else its length.
+    private static string TitleRef(ReleaseDisc disc, int index) =>
+        disc.Titles.FirstOrDefault(t => t.Index == index) is { } t
+            ? !string.IsNullOrWhiteSpace(t.DiscDbName) ? $"\"{t.DiscDbName}\""
+              : !string.IsNullOrWhiteSpace(t.Proposal?.Name) ? $"\"{t.Proposal.Name}\""
+              : $"the {t.Duration} title"
+            : $"title {index}";
+
+    private static string TitleRefs(ReleaseDisc disc, IReadOnlyList<int> indexes)
+    {
+        var refs = indexes.Select(i => TitleRef(disc, i)).ToList();
+        return refs.Count switch
+        {
+            0 => "other titles",
+            1 => refs[0],
+            <= 4 => string.Join(", ", refs[..^1]) + " and " + refs[^1],
+            _ => $"{refs.Count} other titles",
+        };
+    }
+
+    private TitleNoteInfo? TitleNote(ReleaseDisc disc, ReleaseTitle title)
+    {
+        var role = RoleOf(disc, title);
+        var kind = role?.Kind ?? Riparr.Core.Evidence.TitleRoleKind.Distinct;
+        var related = role?.Related ?? [];
+        var note = kind switch
+        {
+            Riparr.Core.Evidence.TitleRoleKind.PlayAll =>
+                new TitleNoteInfo("Play all", $"Plays {TitleRefs(disc, related)} back to back", "bg-secondary"),
+            Riparr.Core.Evidence.TitleRoleKind.Duplicate =>
+                new TitleNoteInfo("Duplicate", $"Same video as {TitleRefs(disc, related)}", "bg-secondary"),
+            Riparr.Core.Evidence.TitleRoleKind.RegionVariant =>
+                new TitleNoteInfo("Region variant", $"Same as {TitleRefs(disc, related)} with a different intro", "bg-secondary"),
+            Riparr.Core.Evidence.TitleRoleKind.BranchCut =>
+                new TitleNoteInfo("Alternate cut", $"Shares most of its video with {TitleRefs(disc, related)}", "bg-info text-dark"),
+            Riparr.Core.Evidence.TitleRoleKind.Decoy =>
+                new TitleNoteInfo("Possible decoy", $"Same length and clips as {TitleRefs(disc, related)} in a different order: copy protection", "bg-warning text-dark"),
+            _ => null,
+        };
+        if (note is not null) return note;
+        if (title.Included) return null;
+
+        // Left out for no playlist reason: the AI said so, or it was unticked.
+        if (title.Proposal is { Contribute: false } p)
+            return new TitleNoteInfo("Left out", string.IsNullOrWhiteSpace(p.Reason) ? "Not worth contributing" : p.Reason, "bg-secondary");
+        return title.OutputPath is null
+            ? new TitleNoteInfo("Not ripped", "Unticked when the disc was ripped", "bg-secondary")
+            : new TitleNoteInfo("Left out", "You unticked it", "bg-secondary");
+    }
+
     // Discs whose left-out titles are expanded.
     private readonly HashSet<string> _showLeftOut = [];
 
@@ -1561,6 +1631,14 @@
                                                 <span class="ai-hint-name">@proposal.Name</span>
                                             }
                                         </button>
+                                    }
+                                    @if (TitleNote(disc, title) is { } note)
+                                    {
+                                        @* Why the title is left out (play-all, duplicate…), or what's unusual about a kept one. *@
+                                        <div class="title-note" title="@note.Text">
+                                            <span class="badge @note.Css">@note.Label</span>
+                                            <span class="title-note-text">@note.Text</span>
+                                        </div>
                                     }
                                     </div>
                                     </div>
