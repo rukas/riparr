@@ -95,7 +95,8 @@ public static class MediaNamer
 
         // No specific item mapping: generic fallback name.
         var name = FileNameSanitizer.SanitizeName(media?.Title);
-        return Segment(isTv ? $"{name} Title {titleIndex:00}" : $"{name} ({media?.Year}) Title {titleIndex:00}");
+        var year = !isTv && media?.Year is int y ? $" ({y})" : "";
+        return Segment($"{name}{year} Title {titleIndex:00}");
     }
 
     /// <summary>Sample movie + episode outputs for the Settings live preview. The movie sample
