@@ -135,6 +135,16 @@ else
                                 <button class="btn btn-outline-secondary btn-sm" @onclick="() => EjectAsync(d.Index)">Eject</button>
                             </div>
                             break;
+                        case DriveDiscState.NotResponding:
+                            <div class="small text-warning">
+                                ⚠ Not responding. Windows is stuck waiting on this drive, usually because of a disc it
+                                can't read.
+                            </div>
+                            <div class="small text-muted mt-1">
+                                Press the drive's eject button. If the disc won't come out, unplug the drive for a few
+                                seconds. Another drive may read the disc.
+                            </div>
+                            break;
                         case DriveDiscState.Ripping:
                             <div class="small">
                                 <span class="badge bg-info">Ripping</span>

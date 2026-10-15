@@ -152,6 +152,9 @@ public sealed class SessionState
         DriveIndex = driveIndex;
         Error = null;
         Result = result;
+        // A new disc: its own same-UPC lookup, and no earlier choice to keep it separate.
+        SameUpcRelease = null;
+        _keepSeparate = false;
         try
         {
             await AdoptAsync(result, carryHint: CurrentRelease, carriedBefore: CurrentRelease);
@@ -172,6 +175,17 @@ public sealed class SessionState
     private sealed record PendingAdoption(Guid ReleaseId, string ContentHash, bool CreatedRelease, bool AppendedDisc, Release? CarriedBefore);
 
     private PendingAdoption? _adoption;
+
+    /// <summary>An existing release with the same UPC as the disc under review (see
+    /// <see cref="ReleaseScanMerger.JoinsBySameUpc"/>): the disc joins it by default, and the Review screen
+    /// offers to keep it separate. Null when there's none.</summary>
+    public Release? SameUpcRelease { get; private set; }
+
+    /// <summary>The disc under review was added to <see cref="SameUpcRelease"/> (not kept separate).</summary>
+    public bool JoinedSameUpcRelease => SameUpcRelease is { } r && CurrentRelease?.Id == r.Id;
+
+    // The user chose to keep the disc under review out of the same-UPC release.
+    private bool _keepSeparate;
 
     // Resolve the release for a scan, recording what it persisted so Cancel (or un-ticking "part of a set")
     // can roll it back. carryHint is the release offered as the set to join; carriedBefore is the session's
@@ -229,6 +243,16 @@ public sealed class SessionState
             release = await _releases.FindByReleaseAsync(scan.Upc, scan.Asin);
         release ??= await _releases.FindByContentHashAsync(hash);
 
+        // A disc TheDiscDB doesn't know, with the same UPC as a release still being built: another disc of
+        // that boxed set, so it joins it (unless the user chose to keep it separate).
+        if (release is null && !scan.Identified && !string.IsNullOrWhiteSpace(scan.Upc)
+            && await _releases.FindByReleaseAsync(scan.Upc, null) is { } sameUpc
+            && ReleaseScanMerger.JoinsBySameUpc(sameUpc, scan))
+        {
+            SameUpcRelease = sameUpc;
+            if (!_keepSeparate) release = sameUpc;
+        }
+
         if (release is null)
         {
             // Brand-new release: create + persist.
@@ -272,6 +296,17 @@ public sealed class SessionState
     public async Task SetPartOfSetAsync(bool partOfSet)
     {
         if (partOfSet == PartOfSet) return;
+
+        // Joined (or offered) by its UPC: the tick is the same choice as Keep separate / Add it back.
+        if (SameUpcRelease is not null && _adoption?.CarriedBefore is null)
+        {
+            if (!partOfSet && JoinedSameUpcRelease) await KeepSeparateAsync();
+            else if (partOfSet && !JoinedSameUpcRelease) await JoinSameUpcReleaseAsync();
+            else PartOfSet = partOfSet;
+            Notify();
+            return;
+        }
+
         PartOfSet = partOfSet;
 
         if (Result is { } result && _adoption is { CarriedBefore: { Identified: false } carried } a)
@@ -1114,6 +1149,27 @@ public sealed class SessionState
         SetFolderName = CurrentRelease?.MediaFolder ?? result.MediaFolder;
         Notify();
         return null;
+    }
+
+    /// <summary>The user's override of a same-UPC join: the disc under review becomes a release of its own.</summary>
+    public async Task KeepSeparateAsync()
+    {
+        if (Result is not { } result || !JoinedSameUpcRelease) return;
+        _keepSeparate = true;
+        var carried = _adoption?.CarriedBefore;
+        await UndoAdoptionAsync();
+        await AdoptAsync(result, carryHint: null, carriedBefore: carried);
+        PartOfSet = false;
+        SetFolderName = CurrentRelease?.MediaFolder ?? result.MediaFolder;
+        Notify();
+    }
+
+    /// <summary>Undo <see cref="KeepSeparateAsync"/>: add the disc back to the same-UPC release.</summary>
+    public async Task JoinSameUpcReleaseAsync()
+    {
+        if (SameUpcRelease is not { } target || JoinedSameUpcRelease) return;
+        _keepSeparate = false;
+        await JoinReleaseAsync(target.Id);
     }
 
     /// <summary>Swap the scan under review for a re-identified one of the same disc (an accepted match
