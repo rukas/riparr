@@ -1197,7 +1197,11 @@
                                         }
                                         else
                                         {
-                                            <span class="text-muted">—</span>
+                                            @* Not an episode: a dash under both the season and the episode. *@
+                                            <div class="season-ep" aria-label="No season or episode">
+                                                <span class="se-dash">—</span>
+                                                <span class="se-dash">—</span>
+                                            </div>
                                         }
                                     </td>
                                 }
