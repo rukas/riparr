@@ -29,6 +29,7 @@
 @inject ContactSheetService Sheets
 @inject AiIdentifyService Ai
 @inject EpisodeSplitService Splits
+@inject IReleaseDetailsChecker Checker
 @using Riparr.Core.Splitting
 @using Riparr.Core.Evidence
 @inject UiState Ui
@@ -151,6 +152,18 @@
                         @onclick="() => ToggleDetails(release)">
                     Release details <span aria-hidden="true">@(detailsOpen ? "▴" : "▾")</span>
                 </button>
+                @if (Checker.Enabled)
+                {
+                    <button class="btn btn-sm btn-outline-primary" type="button" disabled="@_checking"
+                            title="Send the release details and each disc's name, slug and format (text only, no images) to the AI provider to check them against TheDiscDB's rules"
+                            @onclick="() => CheckReleaseAsync(release)">
+                        @if (_checking)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                        }
+                        Check release details
+                    </button>
+                }
                 @if (!detailsOpen && missingDetails.Count > 0 && !release.ContributionSkipped)
                 {
                     <span class="text-warning small">TheDiscDB needs: @ContributionRequirements.Describe(missingDetails).</span>
@@ -181,6 +194,61 @@
                     }
                 }
             </div>
+            @if (_check is { } check)
+            {
+                <div class="check-panel mb-2">
+                    <div class="d-flex align-items-baseline gap-2">
+                        <strong class="small">Release check</strong>
+                        @if (check.Ok)
+                        {
+                            <span class="small text-muted">@check.Summary</span>
+                        }
+                        <button class="btn btn-sm btn-link p-0 ms-auto" type="button" @onclick="() => _check = null">Close</button>
+                    </div>
+                    @if (!check.Ok)
+                    {
+                        <div class="small text-danger">@check.Error</div>
+                    }
+                    else if (check.Findings.Count == 0)
+                    {
+                        <div class="small text-success">Nothing to fix: the release details follow TheDiscDB's rules.</div>
+                    }
+                    else
+                    {
+                        <ul class="check-findings">
+                            @foreach (var f in check.Findings)
+                            {
+                                var applied = FindingApplied(release, f);
+                                <li>
+                                    <span class="badge @(f.Severity == "error" ? "bg-danger" : "bg-warning text-dark")">@(f.Severity == "error" ? "Fix" : "Check")</span>
+                                    <span class="check-field">@FindingLabel(f)</span>
+                                    <span>@f.Problem</span>
+                                    @if (f.Suggestion is { } suggestion && CanApply(f))
+                                    {
+                                        <span class="check-suggestion">
+                                            → <code>@suggestion</code>
+                                            @if (applied)
+                                            {
+                                                <span class="text-success small ms-1">✓ used</span>
+                                            }
+                                            else
+                                            {
+                                                <button class="btn btn-sm btn-link p-0 align-baseline ms-1" type="button" @onclick="() => ApplyFinding(release, f)">Use</button>
+                                            }
+                                        </span>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                        @if (check.Findings.Any(f => f.Suggestion is not null && CanApply(f) && !FindingApplied(release, f)))
+                        {
+                            <button class="btn btn-sm btn-link p-0" type="button" @onclick="() => ApplyAllFindings(release)">Use all suggestions</button>
+                            <span class="small text-muted ms-1">then Save.</span>
+                        }
+                        <div class="small text-muted mt-1">Checked by @check.Model. Suggestions only change the form; nothing is saved until you press Save.</div>
+                    }
+                </div>
+            }
             @if (Ai.Enabled && _aiPreview is { } preview && _aiPreviewDisc is null && Ai.StatusFor(release.Id) is null)
             {
                 <div class="mb-2" style="max-width: 48rem;">@AiPreviewBox(release, preview)</div>
@@ -482,11 +550,24 @@
             @if (SelectedDisc(discs) is { } disc)
             {
                 <div class="disc-toolbar" @key="disc.ContentHash">
-                    <input class="form-control form-control-sm disc-name" @bind="disc.DiscName" placeholder="Disc name…"
-                           title="The disc's name on TheDiscDB" />
-                    <button type="button" class="help-q" aria-label="How to name the disc" title="How to name the disc"
-                            aria-expanded="@(_discHelp == "name")" @onclick="@(() => ToggleDiscHelp("name"))">ⓘ</button>
-                    <select class="form-select form-select-sm disc-format" @bind="disc.Format" title="Disc format">
+                    @{ var discSuggestion = DiscNaming.Suggest(release, disc); }
+                    <div class="disc-field disc-name">
+                        <div class="d-flex align-items-center gap-1">
+                            <input class="form-control form-control-sm" @bind="disc.DiscName" placeholder="Disc name…"
+                                   title="The disc's name on TheDiscDB" />
+                            <button type="button" class="help-q" aria-label="How to name the disc" title="How to name the disc"
+                                    aria-expanded="@(_discHelp == "name")" @onclick="@(() => ToggleDiscHelp("name"))">ⓘ</button>
+                        </div>
+                        @if (discSuggestion is not null && disc.DiscName != discSuggestion.Name)
+                        {
+                            <button type="button" class="ai-hint" title="TheDiscDB's convention for this disc: click to use it"
+                                    @onclick="() => disc.DiscName = discSuggestion.Name">
+                                <span class="badge bg-secondary">Suggested</span>
+                                <span class="ai-hint-name">@discSuggestion.Name</span>
+                            </button>
+                        }
+                    </div>
+                    <select class="form-select form-select-sm disc-format align-self-start" @bind="disc.Format" title="Disc format">
                         @if (disc.Format is not ("Blu-ray" or "4K UHD" or "DVD"))
                         {
                             <option value="@disc.Format">@disc.Format</option>
@@ -495,15 +576,27 @@
                         <option value="4K UHD">4K UHD</option>
                         <option value="DVD">DVD</option>
                     </select>
-                    <input class="form-control form-control-sm disc-slug @(ContributionPlanBuilder.IsConventionDiscSlug(disc.Slug) ? "" : "border-warning")"
-                           @bind="disc.Slug" placeholder="@DiscSlugDefault(release, disc)"
-                           title="TheDiscDB disc slug (e.g. blu-ray, or blu-ray-2 for a second disc). Leave blank to use the suggested default." />
-                    <button type="button" class="help-q" aria-label="What the disc slug is" title="What the disc slug is"
-                            aria-expanded="@(_discHelp == "slug")" @onclick="@(() => ToggleDiscHelp("slug"))">ⓘ</button>
-                    @if (!ContributionPlanBuilder.IsConventionDiscSlug(disc.Slug))
-                    {
-                        <span class="text-warning" title="Unusual slug: see the ⓘ next to it for the convention">⚠</span>
-                    }
+                    <div class="disc-field disc-slug">
+                        <div class="d-flex align-items-center gap-1">
+                            <input class="form-control form-control-sm @(ContributionPlanBuilder.IsConventionDiscSlug(disc.Slug) ? "" : "border-warning")"
+                                   @bind="disc.Slug" placeholder="@DiscSlugDefault(release, disc)"
+                                   title="TheDiscDB disc slug. Leave blank to use the suggestion shown in the box." />
+                            <button type="button" class="help-q" aria-label="What the disc slug is" title="What the disc slug is"
+                                    aria-expanded="@(_discHelp == "slug")" @onclick="@(() => ToggleDiscHelp("slug"))">ⓘ</button>
+                            @if (!ContributionPlanBuilder.IsConventionDiscSlug(disc.Slug))
+                            {
+                                <span class="text-warning" title="Unusual slug: see the ⓘ next to it for the convention">⚠</span>
+                            }
+                        </div>
+                        @if (discSuggestion is not null && !string.IsNullOrWhiteSpace(disc.Slug) && ContributionPlanBuilder.Slugify(disc.Slug) != discSuggestion.Slug)
+                        {
+                            <button type="button" class="ai-hint" title="TheDiscDB's convention for this disc: click to use it"
+                                    @onclick="() => disc.Slug = discSuggestion.Slug">
+                                <span class="badge bg-secondary">Suggested</span>
+                                <span class="ai-hint-name">@discSuggestion.Slug</span>
+                            </button>
+                        }
+                    </div>
                     @if (DiscBadge(disc) is { } b) { <span class="badge bg-@b.Color">@b.Text</span> }
                     <div class="ms-auto d-flex align-items-center gap-2">
                         @if (Sheets.ProgressFor(release.Id) is { } sheetsProgress)
@@ -2535,6 +2628,110 @@
     private static string DiscSlugDefault(Release release, ReleaseDisc disc) =>
         DiscNaming.Suggest(release, disc)?.Slug
         ?? ContributionPlanBuilder.BuildDiscSlug(disc.Format, ContributionPlanBuilder.SameFormatOrdinal(release, disc));
+
+    // ---- Check release details (AI) ----
+
+    private bool _checking;
+    private ReleaseCheckResult? _check;
+
+    private async Task CheckReleaseAsync(Release release)
+    {
+        _checking = true;
+        _check = null;
+        try
+        {
+            // The form as it is now, unsaved edits included.
+            _check = await Checker.CheckAsync(release);
+        }
+        finally
+        {
+            _checking = false;
+        }
+    }
+
+    private static string FindingLabel(ReleaseCheckFinding f)
+    {
+        var field = f.Field switch
+        {
+            "title" => "Title",
+            "year" => "Year",
+            "type" => "Type",
+            "tmdb_id" => "TMDB id",
+            "release_date" => "Release date",
+            "upc" => "UPC",
+            "asin" => "ASIN",
+            "release_slug" => "Release slug",
+            "cover" => "Cover",
+            "disc_name" => "name",
+            "disc_slug" => "slug",
+            "disc_format" => "format",
+            _ => f.Field,
+        };
+        return f.Disc is int d ? $"Disc {d} {field}" : field;
+    }
+
+    private static bool CanApply(ReleaseCheckFinding f) => f.Field != "cover";
+
+    private static ReleaseDisc? FindingDisc(Release release, ReleaseCheckFinding f) =>
+        f.Disc is int n ? release.Discs.FirstOrDefault(d => d.DiscNumber == n) : null;
+
+    // Whether the form already holds the suggested value.
+    private static bool FindingApplied(Release release, ReleaseCheckFinding f)
+    {
+        var v = f.Suggestion;
+        if (v is null) return false;
+        var disc = FindingDisc(release, f);
+        return f.Field switch
+        {
+            "title" => release.MediaTitle == v,
+            "year" => release.Year?.ToString() == v,
+            "type" => (release.IsSeries ? "TV series" : "Movie").Equals(v, StringComparison.OrdinalIgnoreCase)
+                      || (release.IsSeries && v.Equals("Series", StringComparison.OrdinalIgnoreCase)),
+            "tmdb_id" => release.TmdbId == v,
+            "release_date" => release.ReleaseDate == v,
+            "upc" => release.Upc == v,
+            "asin" => release.Asin == v,
+            "release_slug" => release.ReleaseSlug == v,
+            "disc_name" => disc?.DiscName == v,
+            "disc_slug" => disc?.Slug == v,
+            "disc_format" => disc?.Format == NormalizeFormat(v),
+            _ => false,
+        };
+    }
+
+    private static string NormalizeFormat(string v) => v.Trim().ToLowerInvariant() switch
+    {
+        "dvd" => "DVD",
+        "blu-ray" or "bluray" or "bd" => "Blu-ray",
+        "4k" or "4k uhd" or "uhd" => "4K UHD",
+        _ => v.Trim(),
+    };
+
+    private static void ApplyFinding(Release release, ReleaseCheckFinding f)
+    {
+        if (f.Suggestion is not { } v) return;
+        var disc = FindingDisc(release, f);
+        switch (f.Field)
+        {
+            case "title": release.MediaTitle = v; break;
+            case "year" when int.TryParse(v, out var year): release.Year = year; break;
+            case "type": release.MediaType = v.Contains("series", StringComparison.OrdinalIgnoreCase) || v.Equals("TV", StringComparison.OrdinalIgnoreCase) ? "Series" : "Movie"; break;
+            case "tmdb_id": release.TmdbId = v; break;
+            case "release_date" when DateOnly.TryParse(v, System.Globalization.CultureInfo.InvariantCulture, out var date): release.ReleaseDate = date.ToString("yyyy-MM-dd"); break;
+            case "upc": release.Upc = v; break;
+            case "asin": release.Asin = v; break;
+            case "release_slug": release.ReleaseSlug = v; break;
+            case "disc_name" when disc is not null: disc.DiscName = v; break;
+            case "disc_slug" when disc is not null: disc.Slug = v; break;
+            case "disc_format" when disc is not null: disc.Format = NormalizeFormat(v); break;
+        }
+    }
+
+    private void ApplyAllFindings(Release release)
+    {
+        foreach (var f in _check?.Findings ?? [])
+            if (f.Suggestion is not null && CanApply(f)) ApplyFinding(release, f);
+    }
 
     // Which disc help note is open under the disc toolbar: "name", "slug", or none.
     private string? _discHelp;
