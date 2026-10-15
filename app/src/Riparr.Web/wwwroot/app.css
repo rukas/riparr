@@ -492,3 +492,41 @@ h1:focus {
   color: var(--bs-secondary-color);
 }
 .naming-grid .include-pills { flex-wrap: nowrap; }
+/* "MakeMKV details" under each thumbnail, and the row it opens. */
+.naming-grid .details-toggle {
+  display: block;
+  border: 0;
+  background: none;
+  padding: .15rem 0 0;
+  font-size: .7rem;
+  color: var(--bs-secondary-color);
+  white-space: nowrap;
+}
+.naming-grid .details-toggle:hover { color: var(--bs-link-color); }
+.naming-grid tr.mkv-details-row > td { border-top: 0; padding-top: 0; }
+.mkv-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem 2rem;
+  background: var(--bs-tertiary-bg);
+  border-radius: .5rem;
+  padding: .6rem .85rem;
+  font-size: .8rem;
+}
+.mkv-details dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: .2rem .9rem;
+  margin: 0;
+  min-width: 18rem;
+  flex: 1 1 22rem;
+}
+.mkv-details dt { font-weight: 500; color: var(--bs-secondary-color); }
+.mkv-details dd { margin: 0; overflow-wrap: anywhere; }
+.mkv-details code { font-size: .75rem; }
+.mkv-tracks { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; flex: 1 1 20rem; }
+.mkv-tracks ul { list-style: none; padding: 0; margin: .15rem 0 0; }
+.mkv-tracks li { white-space: nowrap; }
+.mkv-tracks-head { font-weight: 500; color: var(--bs-secondary-color); }
+/* A type dropdown keeps room for its arrow only while you're on it, so "Deleted Scene" fits. */
+.naming-grid select.quiet:not(:hover):not(:focus) { padding-right: .5rem; }
