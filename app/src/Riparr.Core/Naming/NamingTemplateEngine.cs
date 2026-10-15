@@ -11,7 +11,9 @@ namespace Riparr.Core.Naming;
 /// renders empty when all of its inner tokens resolve empty, so a missing value never leaves a
 /// dangling separator. This is the one mechanism for optional text: the stock formats wrap the year
 /// as <c>{ ({Release Year})}</c>, so an unknown year drops the whole <c>" (…)"</c> group rather than
-/// leaving a bare <c>"()"</c>. Unknown tokens render empty. A final pass collapses repeated whitespace.
+/// leaving a bare <c>"()"</c>. Unknown tokens render empty. A final pass drops any empty <c>()</c>/<c>[]</c>
+/// left by a template written without the optional group (e.g. <c>{Movie Title} ({Release Year})</c>,
+/// as older saved settings have) and collapses repeated whitespace.
 /// </summary>
 public static partial class NamingTemplateEngine
 {
@@ -20,6 +22,7 @@ public static partial class NamingTemplateEngine
         // Own the case-insensitivity contract rather than depending on the caller's dictionary comparer.
         var lookup = new Dictionary<string, string?>(tokens, StringComparer.OrdinalIgnoreCase);
         var (text, _) = RenderInternal(format ?? "", lookup);
+        text = EmptyBrackets().Replace(text, "");
         return CollapseWhitespace().Replace(text, " ").Trim();
     }
 
@@ -104,6 +107,9 @@ public static partial class NamingTemplateEngine
         }
         return -1;
     }
+
+    [GeneratedRegex(@"\(\s*\)|\[\s*\]")]
+    private static partial Regex EmptyBrackets();
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex CollapseWhitespace();

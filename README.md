@@ -82,6 +82,29 @@ The UI is served on port `8080`. Configuration is via `Riparr__*` environment va
 (or the in-app Settings page, which persists overrides). For Unraid, add the template at
 `app/unraid/riparr.xml`.
 
+## AI naming with a local model
+
+Settings → AI → Provider **Custom** points Riparr at any OpenAI-compatible server, such as
+[Ollama](https://ollama.com) (base URL `http://<host>:11434/v1/`, no API key, reasoning effort
+blank). Riparr doesn't run the model itself; it calls a server you run.
+
+The model must accept images (Riparr sends each title's contact sheet) and support
+JSON-schema output. In practice, naming a whole disc well takes a model larger than a
+consumer 8 GB GPU can hold with vision enabled, so **Gemini Flash is the recommended
+provider**. What we've tested:
+
+| Model | Hardware | Result |
+|---|---|---|
+| `gemma3:4b` (Ollama) | GTX 1080, 8 GB | Runs (~3–5 s per contact sheet), but the names aren't usable: it missed the main feature, labelled extras as the movie or as episodes, named titles after the disc label, and scored nearly everything at confidence 1.0 |
+| `qwen2.5vl:7b` (Ollama) | GTX 1080, 8 GB | Text works; every image request fails: the vision encoder reserves ~5 GB on top of the model (`cudaMalloc failed: out of memory`) |
+| `qwen3-vl:8b` (Ollama) | GTX 1080, 8 GB | Same as qwen2.5vl (~6.2 GB worst-case vision reservation); `OLLAMA_FLASH_ATTENTION=1` and smaller images don't help |
+
+Treat ~8 GB of VRAM as below the minimum for local naming. Qwen vision models need more VRAM
+than the 1080's 8 GB (exactly how much is untested), and gemma3:4b fits but is too weak to be
+useful. Two Ollama notes: Pascal cards (GTX 10-series) need NVIDIA driver branch 580 or older;
+and if `OLLAMA_CONTEXT_LENGTH` isn't applied (`ollama ps` still shows 4096), create a model
+variant with a larger `num_ctx` and point Riparr at that.
+
 ## How it works
 
 1. **Content-hash lookup** — hashes the disc structure to find an exact DiscDB match.
