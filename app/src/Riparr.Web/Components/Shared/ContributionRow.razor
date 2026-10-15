@@ -200,7 +200,7 @@
                         <div class="help-panel mb-2">
                             <ul class="mb-0">
                                 <li><strong>Release slug:</strong> <code>year-format</code>, e.g. <code>2016-blu-ray</code>; a season set is <code>year-season-N-format</code>, e.g. <code>2004-season-3-dvd</code>. Leave blank to use the suggested default.</li>
-                                <li><strong>Disc slug:</strong> the format token (<code>blu-ray</code>, <code>4k</code>, <code>dvd</code>), with <code>-2</code>, <code>-3</code> for further discs of the same format (<code>blu-ray</code>, <code>blu-ray-2</code>).</li>
+                                <li><strong>Disc name and slug:</strong> a movie's discs go by format (<code>Blu-ray</code> / <code>blu-ray</code>, <code>blu-ray-2</code> for a second Blu-ray, <code>4k</code>, <code>dvd</code>). A TV set's discs go by their place in the set: <code>Disc 2</code> / <code>disc-2</code> for one season, <code>Season 1 Disc 2</code> / <code>s01d02</code> for a set spanning seasons. The ⓘ next to each disc's name and slug suggests them.</li>
                                 <li><strong>Multi-aspect DVD</strong> (widescreen on one side, fullscreen on the other): each side is its own disc, named <code>Side A Widescreen</code> / <code>Side B Fullscreen</code>, with the main feature bare-titled on both; the release is <code>Multi-Aspect DVD</code> (<code>2009-multi-aspect-dvd</code>). Riparr spots these from the scan and offers the names; in your library the versions get <code>{edition-Widescreen}</code> / <code>{edition-Fullscreen}</code>.</li>
                                 <li><strong>Format codes:</strong> <code>blu-ray</code> (Blu-ray), <code>4k</code> (4K UHD), <code>dvd</code>.</li>
                                 <li>Naming titles (main feature, episodes, extras): the <span aria-hidden="true">ⓘ</span> on the titles table's Name column.</li>
@@ -484,6 +484,8 @@
                 <div class="disc-toolbar" @key="disc.ContentHash">
                     <input class="form-control form-control-sm disc-name" @bind="disc.DiscName" placeholder="Disc name…"
                            title="The disc's name on TheDiscDB" />
+                    <button type="button" class="help-q" aria-label="How to name the disc" title="How to name the disc"
+                            aria-expanded="@(_discHelp == "name")" @onclick="@(() => ToggleDiscHelp("name"))">ⓘ</button>
                     <select class="form-select form-select-sm disc-format" @bind="disc.Format" title="Disc format">
                         @if (disc.Format is not ("Blu-ray" or "4K UHD" or "DVD"))
                         {
@@ -496,9 +498,11 @@
                     <input class="form-control form-control-sm disc-slug @(ContributionPlanBuilder.IsConventionDiscSlug(disc.Slug) ? "" : "border-warning")"
                            @bind="disc.Slug" placeholder="@DiscSlugDefault(release, disc)"
                            title="TheDiscDB disc slug (e.g. blu-ray, or blu-ray-2 for a second disc). Leave blank to use the suggested default." />
+                    <button type="button" class="help-q" aria-label="What the disc slug is" title="What the disc slug is"
+                            aria-expanded="@(_discHelp == "slug")" @onclick="@(() => ToggleDiscHelp("slug"))">ⓘ</button>
                     @if (!ContributionPlanBuilder.IsConventionDiscSlug(disc.Slug))
                     {
-                        <span class="text-warning" title="Unusual slug — convention is blu-ray / 4k / dvd, with -2, -3 for further discs of the same format">⚠</span>
+                        <span class="text-warning" title="Unusual slug: see the ⓘ next to it for the convention">⚠</span>
                     }
                     @if (DiscBadge(disc) is { } b) { <span class="badge bg-@b.Color">@b.Text</span> }
                     <div class="ms-auto d-flex align-items-center gap-2">
@@ -555,6 +559,59 @@
                         </div>
                     </div>
                 </div>
+                @if (_discHelp is { } discHelp)
+                {
+                    var suggestion = DiscNaming.Suggest(release, disc);
+                    <div class="help-panel mb-2">
+                        <div class="d-flex">
+                            <strong class="small">@(discHelp == "name" ? "Disc name" : "Disc slug")</strong>
+                            <button class="btn btn-sm btn-link p-0 ms-auto" type="button" @onclick="() => _discHelp = null">Close</button>
+                        </div>
+                        @if (discHelp == "name")
+                        {
+                            <div>
+                                How TheDiscDB lists this disc within the release. Riparr starts from the disc's own label, which is
+                                usually in capitals and worth tidying.
+                                @if (isSeries)
+                                {
+                                    <span>A one-season set's discs are <code>Disc 1</code>, <code>Disc 2</code>…; a set spanning seasons uses <code>Season 1 Disc 2</code>.</span>
+                                }
+                                else
+                                {
+                                    <span>A movie's discs are named by format: <code>Blu-ray</code>, <code>4K</code>, <code>DVD</code>, or what's printed on a bonus disc (<code>Bonus Disc</code>). A flipper DVD's sides are <code>Side A Widescreen</code> / <code>Side B Fullscreen</code>.</span>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <div>
+                                The disc's short id in its TheDiscDB address, lowercase with dashes, unique within the release. Leave it
+                                blank to use the suggestion shown in the box.
+                                @if (isSeries)
+                                {
+                                    <span>A one-season set uses <code>disc-1</code>, <code>disc-2</code>…; a set spanning seasons uses <code>s01d02</code>.</span>
+                                }
+                                else
+                                {
+                                    <span>A movie's discs use the format: <code>blu-ray</code>, <code>4k</code>, <code>dvd</code>, with <code>-2</code>, <code>-3</code> for more discs of the same format.</span>
+                                }
+                            </div>
+                        }
+                        @if (suggestion is not null && (disc.DiscName != suggestion.Name || ContributionPlanBuilder.Slugify(disc.Slug) != suggestion.Slug))
+                        {
+                            <div class="mt-1">
+                                For this disc: <code>@suggestion.Name</code> · <code>@suggestion.Slug</code>
+                                <button class="btn btn-sm btn-link p-0 align-baseline ms-1" type="button" @onclick="() => UseDiscSuggestion(release, disc)">Use it</button>
+                                @if (discs.Count > 1)
+                                {
+                                    <span class="text-muted mx-1">·</span>
+                                    <button class="btn btn-sm btn-link p-0 align-baseline" type="button" @onclick="() => UseDiscSuggestions(release)">Use for all @discs.Count discs</button>
+                                }
+                                <span class="text-muted ms-1">then Save.</span>
+                            </div>
+                        }
+                    </div>
+                }
                 @if (Opts.CurrentValue.Features.DiscHints && UnreadTitles.Check(disc.DiscInfo, disc.Hints?.Dvd) is { } unread)
                 {
                     <div class="text-warning small mb-1" style="max-width: 48rem;">⚠ @unread.Message</div>
@@ -2474,8 +2531,27 @@
     private static string ReleaseSlugDefault(Release release) =>
         ContributionPlanBuilder.DefaultReleaseSlug(release, release.Discs.FirstOrDefault()?.Format);
 
+    // A TV disc defaults to its place in the set (disc-2, s01d02); a movie disc to its format (blu-ray, dvd-2).
     private static string DiscSlugDefault(Release release, ReleaseDisc disc) =>
-        ContributionPlanBuilder.BuildDiscSlug(disc.Format, ContributionPlanBuilder.SameFormatOrdinal(release, disc));
+        DiscNaming.Suggest(release, disc)?.Slug
+        ?? ContributionPlanBuilder.BuildDiscSlug(disc.Format, ContributionPlanBuilder.SameFormatOrdinal(release, disc));
+
+    // Which disc help note is open under the disc toolbar: "name", "slug", or none.
+    private string? _discHelp;
+
+    private void ToggleDiscHelp(string which) => _discHelp = _discHelp == which ? null : which;
+
+    private static void UseDiscSuggestion(Release release, ReleaseDisc disc)
+    {
+        if (DiscNaming.Suggest(release, disc) is not { } s) return;
+        disc.DiscName = s.Name;
+        disc.Slug = s.Slug;
+    }
+
+    private static void UseDiscSuggestions(Release release)
+    {
+        foreach (var disc in release.Discs) UseDiscSuggestion(release, disc);
+    }
 
     // Type-aware naming suggestion (placeholder) + rule (tooltip), matching how the DiscDB catalogue
     // names titles: exact movie title (+ cut in parens when a disc has several), bare episode title,

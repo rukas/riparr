@@ -117,7 +117,7 @@ public static partial class ContributionPlanBuilder
             DiscFormat: disc.Format,
             DiscSlug: !string.IsNullOrWhiteSpace(disc.Slug) && !IsLegacyAutoSlug(disc.Slug)
                 ? disc.Slug
-                : BuildDiscSlug(disc.Format, SameFormatOrdinal(release, disc)),
+                : DiscNaming.Suggest(release, disc)?.Slug ?? BuildDiscSlug(disc.Format, SameFormatOrdinal(release, disc)),
             ContentHash: disc.ContentHash,
             Items: items,
             SummaryText: BuildSummary(items),
@@ -307,7 +307,9 @@ public static partial class ContributionPlanBuilder
     [GeneratedRegex(@"(^|-)(blu-ray|bluray|bd|4k|uhd|dvd)(-|$)", RegexOptions.IgnoreCase)]
     private static partial Regex FormatToken();
 
-    [GeneratedRegex(@"^(blu-ray|bluray|bd|4k|uhd|dvd)(-\d+|-s\d{2}d\d{2}|-d\d{2})?$", RegexOptions.IgnoreCase)]
+    // Format slugs (dvd, blu-ray-2), plus the TV forms TheDiscDB's catalogue uses: disc-2 for a one-season
+    // set, s01d02 / season-1-disc-2 for a set spanning seasons.
+    [GeneratedRegex(@"^((blu-ray|bluray|bd|4k|uhd|dvd)(-\d+|-s\d{2}d\d{2}|-d\d{2})?|disc-?\d+|s\d{2}d\d{2}|season-\d+-disc-\d+)$", RegexOptions.IgnoreCase)]
     private static partial Regex ConventionDiscSlug();
 
     [GeneratedRegex(@"[^a-z0-9]+")]
