@@ -298,6 +298,21 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
             {
                 <div class="form-text">The disc's own metadata says it's @setPosition.</div>
             }
+            @if (Session.SameUpcRelease is { } sameUpc)
+            {
+                <div class="form-text">
+                    @if (Session.JoinedSameUpcRelease)
+                    {
+                        <span>Added to <strong>@sameUpc.DisplayName</strong> as disc @(Session.CurrentDisc?.DiscNumber): it has the same UPC (@sameUpc.Upc).</span>
+                        <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="Session.KeepSeparateAsync">Keep it separate</button>
+                    }
+                    else
+                    {
+                        <span><strong>@sameUpc.DisplayName</strong> has the same UPC (@sameUpc.Upc).</span>
+                        <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="Session.JoinSameUpcReleaseAsync">Add it to that release</button>
+                    }
+                </div>
+            }
         </div>
         @* After the fact: the set's earlier disc was ripped without the tick, or this disc belongs to a
            release TheDiscDB matched but this disc's fingerprint didn't. *@
