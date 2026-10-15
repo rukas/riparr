@@ -12,21 +12,155 @@ namespace Riparr.Infrastructure.Drives;
 /// (so the index matches MakeMKV's <c>disc:N</c>), disc-structure reads of
 /// <c>BDMV/STREAM/*.m2ts</c> or <c>VIDEO_TS/*.VOB</c> for hashing, and eject via
 /// <c>IOCTL_STORAGE_EJECT_MEDIA</c>.
+/// <para>
+/// A drive stuck on a disc it can't read makes Windows wait on it: the CIM query (and anything that
+/// touches that drive) can hang for minutes. Every call here therefore runs off the caller's thread with
+/// a time limit, a hung query is never started twice, and when the query times out the last known
+/// drives are returned with each one probed on its own, so only the stuck drive reads as not responding.
+/// </para>
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed class WindowsDriveService : IDriveService
 {
-    public Task<IReadOnlyList<OpticalDrive>> ListDrivesAsync(CancellationToken ct = default) =>
-        Task.FromResult(ListDrives());
+    /// <summary>How long the drive list may take before the drives are probed one by one.</summary>
+    public static readonly TimeSpan QueryTimeout = TimeSpan.FromSeconds(5);
 
-    public Task<DiscStructure?> ReadDiscStructureAsync(int driveIndex, CancellationToken ct = default) =>
-        Task.FromResult(ReadDiscStructure(driveIndex));
+    /// <summary>How long a single drive may take to say whether it's ready.</summary>
+    public static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(3);
 
-    public Task EjectAsync(int driveIndex, CancellationToken ct = default)
+    /// <summary>How long reading a disc's file list for hashing may take.</summary>
+    public static readonly TimeSpan StructureTimeout = TimeSpan.FromSeconds(60);
+
+    private static readonly TimeSpan EjectTimeout = TimeSpan.FromSeconds(30);
+
+    private readonly object _lock = new();
+    private Task<IReadOnlyList<OpticalDrive>>? _query;
+    private DateTime _queryStarted;
+    private IReadOnlyList<OpticalDrive> _last = [];
+    // One probe per drive letter at a time: a probe of a stuck drive can hang, and polling must not pile
+    // up a new hung thread every few seconds. A finished probe's verdict is reused for a while, so every
+    // page doesn't wait on a fresh one.
+    private readonly Dictionary<string, Probe> _probes = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>How long a finished probe's verdict stands before the drive is asked again.</summary>
+    public static readonly TimeSpan ProbeFreshFor = TimeSpan.FromSeconds(15);
+
+    private sealed class Probe
     {
-        var drives = ListDrives();
-        if (driveIndex >= 0 && driveIndex < drives.Count) Eject(drives[driveIndex].Name);
-        return Task.CompletedTask;
+        public Task<bool> Task = System.Threading.Tasks.Task.FromResult(false);
+        public DateTime Started;
+        public DateTime? Finished;
+
+        // The verdict of the probe this one replaced: what callers get while this one is still within its
+        // time limit, so re-checking a drive costs nobody a wait.
+        public bool? Before;
+
+        // Answered, and in time: a drive that takes longer than the limit is stuck even if it answers later.
+        public bool Responding => Finished is { } f && f - Started <= ProbeTimeout && Task.IsCompletedSuccessfully;
+    }
+
+    // How long a call still waits on a query or probe that's been running since `started`: whatever is
+    // left of its limit, so a query already known to be hung costs later callers (every page) nothing.
+    private static TimeSpan Remaining(DateTime started, TimeSpan limit)
+    {
+        var left = limit - (DateTime.UtcNow - started);
+        return left > TimeSpan.Zero ? left : TimeSpan.Zero;
+    }
+
+    public async Task<IReadOnlyList<OpticalDrive>> ListDrivesAsync(CancellationToken ct = default)
+    {
+        Task<IReadOnlyList<OpticalDrive>> query;
+        TimeSpan wait;
+        lock (_lock)
+        {
+            if (_query is null)
+            {
+                _query = Task.Run(ListDrives, CancellationToken.None);
+                _queryStarted = DateTime.UtcNow;
+            }
+            query = _query;
+            wait = Remaining(_queryStarted, QueryTimeout);
+        }
+
+        if (query.IsCompleted || await Task.WhenAny(query, Task.Delay(wait, ct)) == query)
+        {
+            lock (_lock)
+                if (ReferenceEquals(_query, query)) _query = null;
+            var drives = await query;
+            lock (_lock) _last = drives;
+            return drives;
+        }
+        ct.ThrowIfCancellationRequested();
+        // Still running: Windows is waiting on a drive. The query is left to finish (it can't be cancelled)
+        // and is reused by the next call instead of starting another.
+        return await ProbeEachAsync(ct);
+    }
+
+    // The last known drives (or, before any query finished, the drive letters Windows reports as CD/DVD,
+    // which doesn't touch the media), each asked whether it's ready with a short time limit.
+    private async Task<IReadOnlyList<OpticalDrive>> ProbeEachAsync(CancellationToken ct)
+    {
+        IReadOnlyList<OpticalDrive> known;
+        lock (_lock) known = _last;
+        if (known.Count == 0)
+        {
+            known = DriveInfo.GetDrives()
+                .Where(d => d.DriveType == DriveType.CDRom)
+                .Select(d => d.Name.TrimEnd('\\'))
+                .Order(StringComparer.OrdinalIgnoreCase)
+                .Select((letter, i) => new OpticalDrive(i, letter))
+                .ToList();
+        }
+
+        return await Task.WhenAll(known.Select(async d =>
+        {
+            Probe probe;
+            lock (_lock)
+            {
+                if (!_probes.TryGetValue(d.Name, out probe!)
+                    || probe.Finished is { } finished && DateTime.UtcNow - finished > ProbeFreshFor)
+                {
+                    var started = new Probe { Started = DateTime.UtcNow, Before = probe?.Responding };
+                    started.Task = Task.Run(() =>
+                    {
+                        try { return new DriveInfo(d.Name).IsReady; }
+                        finally { lock (_lock) started.Finished = DateTime.UtcNow; }
+                    }, CancellationToken.None);
+                    _probes[d.Name] = probe = started;
+                }
+            }
+            var left = Remaining(probe.Started, ProbeTimeout);
+            if (!probe.Task.IsCompleted && left > TimeSpan.Zero && probe.Before is bool before)
+                return d with { Responding = before };
+            if (!probe.Task.IsCompleted)
+                await Task.WhenAny(probe.Task, Task.Delay(left, ct));
+            bool responding;
+            lock (_lock) responding = probe.Responding;
+            // A drive that answers keeps what was last known about its tray; one that doesn't is stuck.
+            return d with { Responding = responding };
+        }));
+    }
+
+    public async Task<DiscStructure?> ReadDiscStructureAsync(int driveIndex, CancellationToken ct = default)
+    {
+        var drives = await ListDrivesAsync(ct);
+        if (driveIndex < 0 || driveIndex >= drives.Count || !drives[driveIndex].Responding) return null;
+
+        // Drive letter comes back as "D:"; root it so Path.Combine doesn't treat it as drive-relative.
+        var letter = drives[driveIndex].Name;
+        var root = letter.EndsWith(':') ? letter + Path.DirectorySeparatorChar : letter;
+        var read = Task.Run(() => DiscStructureReader.ReadFromRoot(root), CancellationToken.None);
+        // A disc the drive struggles to read can stall the file listing; the MakeMKV scan still runs without it.
+        return await Task.WhenAny(read, Task.Delay(StructureTimeout, ct)) == read ? await read : null;
+    }
+
+    public async Task EjectAsync(int driveIndex, CancellationToken ct = default)
+    {
+        var drives = await ListDrivesAsync(ct);
+        if (driveIndex < 0 || driveIndex >= drives.Count) return;
+        var name = drives[driveIndex].Name;
+        var eject = Task.Run(() => Eject(name), CancellationToken.None);
+        await Task.WhenAny(eject, Task.Delay(EjectTimeout, ct));
     }
 
     private static IReadOnlyList<OpticalDrive> ListDrives()
@@ -44,18 +178,6 @@ public sealed class WindowsDriveService : IDriveService
             .OrderBy(d => d.Letter, StringComparer.OrdinalIgnoreCase)
             .Select((d, i) => new OpticalDrive(i, d.Letter, d.Caption, d.MediaLoaded))
             .ToList();
-    }
-
-    private static DiscStructure? ReadDiscStructure(int driveIndex)
-    {
-        var drives = ListDrives();
-        if (driveIndex < 0 || driveIndex >= drives.Count) return null;
-
-        // Drive letter comes back as "D:"; root it so Path.Combine doesn't treat it as drive-relative.
-        var letter = drives[driveIndex].Name;
-        var root = letter.EndsWith(':') ? letter + Path.DirectorySeparatorChar : letter;
-
-        return DiscStructureReader.ReadFromRoot(root);
     }
 
     private static void Eject(string driveLetter)

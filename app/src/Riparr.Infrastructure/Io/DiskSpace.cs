@@ -18,7 +18,9 @@ public static class DiskSpace
 
         DriveInfo? best = null;
         var bestLen = -1;
-        foreach (var d in DriveInfo.GetDrives())
+        // Not optical drives: asking one that's stuck on a disc whether it's ready can hang, and a rip never
+        // writes to one anyway.
+        foreach (var d in DriveInfo.GetDrives().Where(d => d.DriveType != DriveType.CDRom))
         {
             string root;
             try
