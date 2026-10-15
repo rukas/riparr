@@ -41,6 +41,20 @@ public static class ReleaseScanMerger
         return false;
     }
 
+    /// <summary>
+    /// Whether a disc TheDiscDB doesn't know should join <paramref name="release"/> because they share a
+    /// UPC (the box's barcode, typed on the drive card): the discs of one boxed set carry the same barcode.
+    /// Only a release that's still being built: not in TheDiscDB (that one has its own discs) and not
+    /// promoted yet. The Review screen says so and lets the user keep the disc separate.
+    /// </summary>
+    public static bool JoinsBySameUpc(Release release, ScanResult scan) =>
+        !scan.Identified
+        && !string.IsNullOrWhiteSpace(scan.Upc)
+        && string.Equals(release.Upc?.Trim(), scan.Upc.Trim(), StringComparison.OrdinalIgnoreCase)
+        && !release.Identified
+        && release.PromotedAt is null
+        && release.FindDisc(scan.DiscInfo.ContentHash) is null;
+
     private static bool IdentityMatches(Release release, ScanResult scan) =>
         (!string.IsNullOrWhiteSpace(scan.Upc) && string.Equals(release.Upc, scan.Upc, StringComparison.OrdinalIgnoreCase))
         || (!string.IsNullOrWhiteSpace(scan.Asin) && string.Equals(release.Asin, scan.Asin, StringComparison.OrdinalIgnoreCase));
