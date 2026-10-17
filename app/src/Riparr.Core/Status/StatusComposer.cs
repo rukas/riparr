@@ -26,7 +26,8 @@ public static class StatusComposer
         IReadOnlyList<DriveStatus> drives,
         IReadOnlyList<RipJob> jobs,
         StatusReleaseCounts releases,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        StatusLastRip? historyLastRip = null)
     {
         var active = jobs.Where(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running).ToList();
 
@@ -46,7 +47,8 @@ public static class StatusComposer
             new StatusQueue(
                 active.Count(j => j.Status == RipJobStatus.Queued),
                 active.Count(j => j.Status == RipJobStatus.Running)),
-            last is null ? null : new StatusLastRip(
+            // Jobs live in memory, so they cover rips since Riparr started; release history covers the ones before.
+            last is null ? historyLastRip : new StatusLastRip(
                 last.Id, ReleaseName(last), last.DiscNumber, last.Status, last.CompletedAt!.Value, last.CoverUrl, JobError(last)),
             releases);
     }
@@ -66,6 +68,35 @@ public static class StatusComposer
             if (r.ReidentifiedAt is not null && r.PromotedAt is null) promote++;
         }
         return new StatusReleaseCounts(naming, details, submit, promote);
+    }
+
+    /// <summary>The most recently ripped disc in the release history, as a last rip: when Riparr has just
+    /// started and no rip has finished since. A disc's <c>RippedAt</c> dates it; discs ripped before that was
+    /// recorded are dated by <paramref name="fileTime"/> (when its files were written), else by their release's
+    /// <c>UpdatedAt</c>, which any edit also moves.</summary>
+    public static StatusLastRip? LastRipFromHistory(
+        IEnumerable<Release> releases, Func<Release, ReleaseDisc, DateTimeOffset?>? fileTime = null)
+    {
+        var latest = releases
+            .SelectMany(r => r.Discs
+                .Where(d => d.RipState is RipDiscState.Ripped or RipDiscState.Partial or RipDiscState.Failed)
+                .Select(d => (Release: r, Disc: d, At: d.RippedAt ?? fileTime?.Invoke(r, d) ?? r.UpdatedAt)))
+            .OrderByDescending(x => x.At)
+            .FirstOrDefault();
+        if (latest.Release is not { } release) return null;
+
+        var disc = latest.Disc;
+        var name = release.MediaTitle is { Length: > 0 } title
+            ? release.Year is int year ? $"{title} ({year})" : title
+            : release.ReleaseTitle ?? (release.MediaFolder is { Length: > 0 } folder ? folder : disc.DiscName);
+        return new StatusLastRip(
+            release.Id,
+            name,
+            release.DiscCount > 1 ? disc.DiscNumber : null,
+            disc.RipState == RipDiscState.Ripped ? RipJobStatus.Completed : RipJobStatus.Failed,
+            latest.At,
+            release.CoverUrl,
+            disc.Titles.FirstOrDefault(t => t.Included && t.RipStatus == RipJobStatus.Failed)?.Error);
     }
 
     /// <summary>The contribution step a ripped release is at; <see cref="ReleaseAttention.None"/> when it's
