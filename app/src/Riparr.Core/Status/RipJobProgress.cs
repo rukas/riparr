@@ -21,7 +21,8 @@ public static class RipJobProgress
         if (job.Status == RipJobStatus.Completed) return 1;
         if (job.OnePass) return job.Progress is { IsSaving: true } p ? Clamp(p.OverallPercent / 100.0) : 0;
 
-        var current = Clamp((job.Progress?.CurrentTitlePercent ?? 0) / 100.0);
+        // The running title's bar counts only while it's being written; its prep steps fill the same bar first.
+        var current = job.Progress is { IsWritingTitle: true } writing ? Clamp(writing.CurrentTitlePercent / 100.0) : 0;
         double Share(RipJobTitle t) => t.Status switch
         {
             RipJobStatus.Completed => 1,

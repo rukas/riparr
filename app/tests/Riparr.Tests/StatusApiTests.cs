@@ -57,6 +57,25 @@ public class StatusApiTests
         Assert.Equal(38, RipJobProgress.Percent(job)); // (1 + 0.5) / 4
     }
 
+    // Seen on a real per-title rip: each title's prep steps fill the current bar before it's written, which
+    // read as the main feature 64% done (and a 19-second ETA) before a byte was saved.
+    [Fact]
+    public void PerTitleIgnoresTheBarWhileATitleIsBeingPrepared()
+    {
+        var job = Job(titles: [(RipJobStatus.Running, 30_000), (RipJobStatus.Queued, 100)]);
+        job.Status = RipJobStatus.Running;
+
+        job.Progress = new RipProgress(64, 64, "Processing titles", "Saving to MKV file");
+        Assert.Equal(0, RipJobProgress.Percent(job));
+        job.Progress = new RipProgress(90, 90, "Analyzing seamless segments", "Saving to MKV file");
+        Assert.Equal(0, RipJobProgress.Percent(job));
+        job.Progress = new RipProgress(40, 0, "Opening Blu-ray disc", "Opening Blu-ray disc");
+        Assert.Equal(0, RipJobProgress.Percent(job));
+
+        job.Progress = new RipProgress(50, 50, "Saving to MKV file", "Saving to MKV file");
+        Assert.Equal(50, RipJobProgress.Percent(job));
+    }
+
     [Fact]
     public void PerTitleIsWeightedBySizeWhenEverySizeIsKnown()
     {
