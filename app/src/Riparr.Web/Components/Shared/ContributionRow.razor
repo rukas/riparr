@@ -29,6 +29,7 @@
 @inject ContactSheetService Sheets
 @inject AiIdentifyService Ai
 @inject EpisodeSplitService Splits
+@inject IReleaseDetailsChecker Checker
 @using Riparr.Core.Splitting
 @using Riparr.Core.Evidence
 @inject UiState Ui
@@ -41,9 +42,6 @@
         // No editing once it's catalogued in TheDiscDB or the user's own contribution has been imported —
         // its metadata is canonical then. A non-editable row can't be expanded either.
         var canEdit = !(release.Identified || release.AllImported);
-        // Add disc only while the release is still being assembled: editable, and not yet finalized into
-        // the library (promoting is a one-shot, so a disc added afterwards couldn't be promoted anyway).
-        var canAddDisc = canEdit && release.PromotedAt is null;
         // Expandable either way: editable rows open the full editor, finalized rows a read-only breakdown.
         var isOpen = _open;
     }
@@ -56,7 +54,7 @@
         </Badges>
         <Actions>
             @* Editable rows get "Edit" (the full editor); finalized rows (in TheDiscDB / imported) get a
-               read-only "Details" view instead. Add disc is dropped once canonical or already promoted. *@
+               read-only "Details" view instead. *@
             @if (canEdit)
             {
                 <button class="btn btn-sm btn-outline-secondary" @onclick="ToggleOpen">
@@ -67,13 +65,6 @@
             {
                 <button class="btn btn-sm btn-outline-secondary" @onclick="ToggleOpen">
                     @(isOpen ? "Hide" : "Details")
-                </button>
-            }
-            @if (canAddDisc)
-            {
-                <button class="btn btn-sm btn-outline-primary" @onclick="() => AddDisc(release)"
-                        title="Insert the next disc, then scan it and add it to this release">
-                    + Add disc
                 </button>
             }
             @if (release.Identified)
@@ -150,103 +141,406 @@
             else
             {
                 var isSeries = release.IsSeries;
-            <div class="row g-2 mb-3" style="max-width: 48rem;">
-                <div class="col-6">
-                    <label class="form-label form-label-sm text-muted mb-1">Title</label>
-                    @* Typing here searches TMDB and suggests matches — pick one to set the release's TMDB id.
-                       Only for single releases (with a token); a box set's ids are per-movie in the panel below. *@
-                    @if (Tmdb.IsConfigured && !release.IsBoxset)
+                var discs = release.Discs.OrderBy(d => d.DiscNumber).ToList();
+                var detailsOpen = DetailsOpen(release);
+                var missingDetails = ContributionRequirements.Missing(release);
+
+            @* Editor toolbar: the release details toggle and the release-wide AI naming. AI progress itself shows
+               in the header's Working badge, so it isn't repeated here. *@
+            <div class="editor-toolbar">
+                <button class="btn btn-sm btn-outline-secondary" type="button" aria-expanded="@detailsOpen"
+                        @onclick="() => ToggleDetails(release)">
+                    Release details <span aria-hidden="true">@(detailsOpen ? "▴" : "▾")</span>
+                </button>
+                @if (Checker.Enabled)
+                {
+                    <button class="btn btn-sm btn-outline-primary" type="button" disabled="@_checking"
+                            title="Send the release details and each disc's name, slug and format (text only, no images) to the AI provider to check them against TheDiscDB's rules"
+                            @onclick="() => CheckReleaseAsync(release)">
+                        @if (_checking)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                        }
+                        else
+                        {
+                            <WandIcon />
+                        }
+                        Check release details
+                    </button>
+                }
+                @if (!detailsOpen && missingDetails.Count > 0 && !release.ContributionSkipped)
+                {
+                    <span class="text-warning small">TheDiscDB needs: @ContributionRequirements.Describe(missingDetails).</span>
+                }
+                @if (Ai.Enabled)
+                {
+                    @if (_sheetsThenSend)
                     {
-                        <div class="position-relative">
-                            <input class="form-control form-control-sm" value="@release.MediaTitle" autocomplete="off"
-                                   @oninput="e => OnReleaseTitleInputAsync(release, e.Value?.ToString())"
-                                   placeholder="Start typing to search TMDB…" />
-                            @if (_searchKey == Guid.Empty)
+                        <span class="text-muted small"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Making contact sheets, then suggesting names…</span>
+                    }
+                    else if (Ai.StatusFor(release.Id) is null && !(_aiPreview is not null && _aiPreviewDisc is null))
+                    {
+                        <button class="btn btn-sm btn-outline-primary" type="button" @onclick="() => PreviewSuggestAsync(release)"
+                                title="Ask the AI to propose names and types for every disc, from the contact sheets and the discs' own labels">
+                            <WandIcon /> @(discs.Count > 1 ? "Suggest names for all discs" : "Suggest names")
+                        </button>
+                        @if (UnusedProposals(release) is > 0 and var unused)
+                        {
+                            <button class="btn btn-sm btn-link" type="button" @onclick="() => UseAllProposals(release)"
+                                    title="Fill every blank name with the AI's suggestion (you can still change them)">
+                                Use @unused suggestion@(unused == 1 ? "" : "s")
+                            </button>
+                        }
+                    }
+                    @if (_aiMessage is not null)
+                    {
+                        <span class="small @(_aiMessageIsError ? "text-danger" : "text-success")">@_aiMessage</span>
+                    }
+                }
+            </div>
+            @if (_check is { } check)
+            {
+                var releaseFindings = check.Findings.Where(f => f.Disc is null).ToList();
+                var discFindings = check.Findings.Where(f => f.Disc is not null)
+                    .GroupBy(f => f.Disc!.Value).OrderBy(g => g.Key).ToList();
+                var fixCount = check.Findings.Count(f => f.Severity == "error");
+                var reviewCount = check.Findings.Count - fixCount;
+                <div class="check-panel mb-2">
+                    <div class="check-head">
+                        <WandIcon />
+                        <strong>Release check</strong>
+                        @if (check.Ok && check.Findings.Count > 0)
+                        {
+                            @if (fixCount > 0)
                             {
-                                @TmdbSuggestions(hit => SelectReleaseHitAsync(release, hit))
+                                <span class="check-count error">@fixCount to fix</span>
                             }
-                        </div>
+                            @if (reviewCount > 0)
+                            {
+                                <span class="check-count warning">@reviewCount to review</span>
+                            }
+                        }
+                        <button class="btn btn-sm btn-link p-0 ms-auto" type="button" @onclick="() => _check = null">Close</button>
+                    </div>
+                    @if (!check.Ok)
+                    {
+                        <div class="small text-danger mt-1">@check.Error</div>
+                    }
+                    else if (check.Findings.Count == 0)
+                    {
+                        <div class="small text-success mt-1">✓ Nothing to fix: the release details follow TheDiscDB's rules.</div>
                     }
                     else
                     {
-                        <input class="form-control form-control-sm @Needed(release, "Title")" @bind="release.MediaTitle" />
-                    }
-                </div>
-                <div class="col-2">
-                    <label class="form-label form-label-sm text-muted mb-1">Year</label>
-                    <input class="form-control form-control-sm @Needed(release, "Year")" type="number" value="@release.Year"
-                           @onchange="e => release.Year = ParseNullableInt(e.Value?.ToString())" />
-                </div>
-                <div class="col-2">
-                    <label class="form-label form-label-sm text-muted mb-1"
-                           title="This disc's release date (not the film's year). TheDiscDB requires it.">
-                        Release date
-                    </label>
-                    <input class="form-control form-control-sm @Needed(release, "Release date")" type="date" value="@ReleaseDateInput(release)"
-                           @onchange="e => release.ReleaseDate = string.IsNullOrWhiteSpace(e.Value?.ToString()) ? null : e.Value!.ToString()" />
-                </div>
-                <div class="col-2">
-                    <label class="form-label form-label-sm text-muted mb-1"
-                           title="Movie or TV series. Guessed from the disc metadata — correct it if wrong; it controls the Season/Episode fields and the suggested disc slugs.">
-                        Type
-                    </label>
-                    <select class="form-select form-select-sm" @bind="release.MediaType">
-                        <option value="Movie">Movie</option>
-                        <option value="Series">TV series</option>
-                    </select>
-                </div>
-                <div class="col-2">
-                    <label class="form-label form-label-sm text-muted mb-1">UPC</label>
-                    <input class="form-control form-control-sm @Needed(release, "UPC")" @bind="release.Upc" />
-                </div>
-                <div class="col-2">
-                    <label class="form-label form-label-sm text-muted mb-1"
-                           title="Amazon Standard Identification Number — TheDiscDB links a release to its Amazon listing by ASIN. Auto-filled when the disc matched TheDiscDB; set or correct it here.">
-                        ASIN
-                    </label>
-                    <input class="form-control form-control-sm"
-                           value="@DisplayAsin(release)"
-                           @onchange="e => release.Asin = NormalizeAsin(e.Value?.ToString())"
-                           placeholder="e.g. B00003CXI1" />
-                    @if (!HasRealAsin(release))
-                    {
-                        <div class="form-text mt-1 mb-0">
-                            Optional: set it if you have it.
+                        @if (!string.IsNullOrWhiteSpace(check.Summary))
+                        {
+                            <div class="check-summary">@check.Summary</div>
+                        }
+                        @if (releaseFindings.Count > 0)
+                        {
+                            <div class="check-group-label">Release</div>
+                            <div class="check-list">
+                                @foreach (var f in releaseFindings)
+                                {
+                                    <div class="check-item">
+                                        <span class="check-sev @f.Severity" title="@(f.Severity == "error" ? "TheDiscDB would reject or misfile this" : "Against convention or doubtful")"></span>
+                                        <span class="check-field">@FindingLabel(release, f)</span>
+                                        <div class="check-body">
+                                            <div>@f.Problem</div>
+                                            @CheckChange(release, f)
+                                        </div>
+                                        @CheckUse(release, f)
+                                    </div>
+                                }
+                            </div>
+                        }
+                        @if (discFindings.Count > 0)
+                        {
+                            <div class="check-group-label">Discs</div>
+                            <div class="check-list">
+                                @foreach (var group in discFindings)
+                                {
+                                    var groupDisc = release.Discs.FirstOrDefault(d => d.DiscNumber == group.Key);
+                                    var pending = group.Where(f => f.Suggestion is not null && CanApply(f) && !FindingApplied(release, f)).ToList();
+                                    <div class="check-disc">
+                                        <div class="check-disc-head">
+                                            <span class="check-disc-name">@DiscLabel(groupDisc, group.Key)</span>
+                                            @if (groupDisc?.DiscInfo?.Name is { Length: > 0 } volume)
+                                            {
+                                                <span class="text-muted small">@volume</span>
+                                            }
+                                            @if (pending.Count > 1)
+                                            {
+                                                <button class="btn btn-sm btn-outline-primary ms-auto" type="button"
+                                                        @onclick="() => { foreach (var x in pending) ApplyFinding(release, x); }">Use all @pending.Count</button>
+                                            }
+                                        </div>
+                                        @foreach (var f in group)
+                                        {
+                                            <div class="check-item">
+                                                <span class="check-sev @f.Severity"></span>
+                                                <span class="check-field">@FieldName(f.Field)</span>
+                                                <div class="check-body">
+                                                    @CheckChange(release, f)
+                                                    <div class="text-muted">@f.Problem</div>
+                                                </div>
+                                                @CheckUse(release, f)
+                                            </div>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        }
+                        <div class="check-foot">
+                            @if (check.Findings.Any(f => f.Suggestion is not null && CanApply(f) && !FindingApplied(release, f)))
+                            {
+                                <button class="btn btn-sm btn-primary" type="button" @onclick="() => ApplyAllFindings(release)">Use all suggestions</button>
+                            }
+                            <span class="small text-muted">Checked by @check.Model. Suggestions you use save automatically.</span>
                         </div>
                     }
                 </div>
-                <div class="col-4">
-                    <label class="form-label form-label-sm text-muted mb-1"
-                           title="TheDiscDB release slug (year-format, e.g. 2016-blu-ray). Leave blank to use the suggested default.">
-                        Release slug
-                    </label>
-                    <input class="form-control form-control-sm @(ContributionPlanBuilder.IsConventionReleaseSlug(release.ReleaseSlug) ? "" : "border-warning")"
-                           @bind="release.ReleaseSlug" placeholder="@ReleaseSlugDefault(release)" />
-                    @if (!ContributionPlanBuilder.IsConventionReleaseSlug(release.ReleaseSlug))
-                    {
-                        <div class="form-text text-warning mt-1 mb-0">
-                            Unusual slug — convention is <code>year-format</code>, e.g. <code>2016-blu-ray</code>
-                        </div>
-                    }
-                </div>
-                @* A box set has no single TMDB id — each movie carries its own on its Main Movie row below —
-                   so hide the release-level field once it's marked as a box set (it's ignored on submit anyway). *@
-                @if (!release.IsBoxset)
-                {
-                    <div class="col-2">
-                        <label class="form-label form-label-sm text-muted mb-1"
-                               title="TheDiscDB links a contribution to a TMDB title. Auto-filled when the disc matched DiscDB; set it here (id or themoviedb.org URL) so automated submit can run.">
-                            TMDB id
-                        </label>
-                        <input class="form-control form-control-sm @Needed(release, "TMDB id")" @bind="release.TmdbId"
-                               placeholder="e.g. 68734" />
+            }
+            @if (Ai.Enabled && _aiPreview is { } preview && _aiPreviewDisc is null && Ai.StatusFor(release.Id) is null)
+            {
+                <div class="mb-2" style="max-width: 48rem;">@AiPreviewBox(release, preview)</div>
+            }
+
+            @if (detailsOpen)
+            {
+                <div class="release-details">
+                    <div class="d-flex align-items-center gap-2 mb-1">
+                        <span class="fw-semibold small">Release details</span>
+                        <button class="btn btn-sm btn-link p-0 ms-auto" type="button" @onclick="() => _helpConventions = !_helpConventions">
+                            <span aria-hidden="true">ⓘ</span> TheDiscDB naming conventions
+                        </button>
                     </div>
-                }
-                <div class="col-12">
-                    <label class="form-label form-label-sm text-muted mb-1"
-                           title="The disc's box cover — shown on this release and copied into your library on promote. Paste an image URL or upload your own.">
-                        Cover image
-                    </label>
+                    @if (_helpConventions)
+                    {
+                        <div class="help-panel mb-2">
+                            <ul class="mb-0">
+                                <li><strong>Release slug:</strong> <code>year-format</code>, e.g. <code>2016-blu-ray</code>; a season set is <code>year-season-N-format</code>, e.g. <code>2004-season-3-dvd</code>. Leave blank to use the suggested default.</li>
+                                <li><strong>Disc name and slug:</strong> a movie's discs go by format (<code>Blu-ray</code> / <code>blu-ray</code>, <code>blu-ray-2</code> for a second Blu-ray, <code>4k</code>, <code>dvd</code>). A TV set's discs go by their place in the set: <code>Disc 2</code> / <code>disc-2</code> for one season, <code>Season 1 Disc 2</code> / <code>s01d02</code> for a set spanning seasons. The ⓘ next to each disc's name and slug suggests them.</li>
+                                <li><strong>Multi-aspect DVD</strong> (widescreen on one side, fullscreen on the other): each side is its own disc, named <code>Side A Widescreen</code> / <code>Side B Fullscreen</code>, with the main feature bare-titled on both; the release is <code>Multi-Aspect DVD</code> (<code>2009-multi-aspect-dvd</code>). Riparr spots these from the scan and offers the names; in your library the versions get <code>{edition-Widescreen}</code> / <code>{edition-Fullscreen}</code>.</li>
+                                <li><strong>Format codes:</strong> <code>blu-ray</code> (Blu-ray), <code>4k</code> (4K UHD), <code>dvd</code>.</li>
+                                <li>Naming titles (main feature, episodes, extras): the <span aria-hidden="true">ⓘ</span> on the titles table's Name column.</li>
+                                <li>Details: <a href="https://github.com/orgs/TheDiscDb/discussions/59" target="_blank" rel="noopener">TheDiscDb discussion #59 ↗</a></li>
+                            </ul>
+                        </div>
+                    }
+
+                    <div class="details-section">The show or movie</div>
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <label class="form-label form-label-sm text-muted mb-1">Title</label>
+                            @* Typing here searches TMDB and suggests matches — pick one to set the release's TMDB id.
+                               Only for single releases (with a token); a box set's ids are per-movie in the panel below. *@
+                            @if (Tmdb.IsConfigured && !release.IsBoxset)
+                            {
+                                <div class="position-relative">
+                                    <input class="form-control form-control-sm" value="@release.MediaTitle" autocomplete="off"
+                                           @oninput="e => OnReleaseTitleInputAsync(release, e.Value?.ToString())"
+                                           placeholder="Start typing to search TMDB…" />
+                                    @if (_searchKey == Guid.Empty)
+                                    {
+                                        @TmdbSuggestions(hit => SelectReleaseHitAsync(release, hit))
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                <input class="form-control form-control-sm @Needed(release, "Title")" @bind="release.MediaTitle" />
+                            }
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label form-label-sm text-muted mb-1" title="The movie's or show's own year (a show's first season), not this release's.">Year</label>
+                            <input class="form-control form-control-sm @Needed(release, "Year")" type="number" value="@release.Year"
+                                   @onchange="e => release.Year = ParseNullableInt(e.Value?.ToString())" />
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label form-label-sm text-muted mb-1"
+                                   title="Movie or TV series. Guessed from the disc metadata — correct it if wrong; it controls the Season/Episode fields and the suggested disc slugs.">
+                                Type
+                            </label>
+                            <select class="form-select form-select-sm" @bind="release.MediaType">
+                                <option value="Movie">Movie</option>
+                                <option value="Series">TV series</option>
+                            </select>
+                        </div>
+                        @* A box set has no single TMDB id — each movie carries its own in the movies panel — so the
+                           release-level field goes once it's marked as a box set (it's ignored on submit anyway). *@
+                        @if (!release.IsBoxset)
+                        {
+                            <div class="col-6 col-md-2">
+                                <label class="form-label form-label-sm text-muted mb-1"
+                                       title="TheDiscDB links a contribution to a TMDB title. Auto-filled when the disc matched DiscDB; set it here (id or themoviedb.org URL) so automated submit can run.">
+                                    TMDB id
+                                </label>
+                                <input class="form-control form-control-sm @Needed(release, "TMDB id")" @bind="release.TmdbId"
+                                       placeholder="e.g. 68734" />
+                            </div>
+                        }
+                        @if (!isSeries)
+                        {
+                            <div class="col-12">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="boxset-@release.Id"
+                                           checked="@release.IsBoxset"
+                                           @onchange="e => OnBoxsetToggled(release, (bool)(e.Value ?? false))" />
+                                    <label class="form-check-label small" for="boxset-@release.Id"
+                                           title="Multiple different movies in one release. Promote gives each movie its own library folder. List the movies in the panel below and assign each title to one.">
+                                        Box set — this release contains multiple different movies
+                                    </label>
+                                </div>
+                                @if (!release.IsBoxset && LooksLikeBoxset(release))
+                                {
+                                    <div class="alert alert-warning py-1 px-2 small mt-1 mb-0">
+                                        This looks like a box set: it has @BoxsetMovies.Movies(release).Count differently-named
+                                        Main Movies, which would otherwise all promote into one shared folder. Check the box above
+                                        to give each movie its own library folder.
+                                    </div>
+                                }
+                            </div>
+                            @if (release.IsBoxset)
+                            {
+                                <div class="col-12">
+                                    @* Movies in this set — the single place each movie's name/year/TMDB id is edited.
+                                       Titles are assigned to these movies (via the Movie column and the per-disc
+                                       selector); each movie becomes its own library folder + TheDiscDB contribution. *@
+                                    <div class="card mb-1">
+                                        <div class="card-header d-flex justify-content-between align-items-center py-2">
+                                            <strong>Movies in this set</strong>
+                                            <span class="text-muted small">@release.Movies.Count movie@(release.Movies.Count == 1 ? "" : "s")</span>
+                                        </div>
+                                        <div class="card-body py-2">
+                                            <p class="text-muted small mb-2">
+                                                Each movie becomes its own library folder and its own TheDiscDB contribution.
+                                                Set the year and TMDB id here once.
+                                            </p>
+                                            @if (release.Movies.Count > 0)
+                                            {
+                                                <table class="table table-sm align-middle mb-2" style="max-width: 44rem;">
+                                                    <thead>
+                                                        <tr>
+                                                            <th>Movie</th>
+                                                            <th style="width:6rem;">Year</th>
+                                                            <th style="width:11rem;">TMDB id</th>
+                                                            <th style="width:8rem;">Ready</th>
+                                                            <th style="width:2.5rem;"></th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        @foreach (var movie in release.Movies)
+                                                        {
+                                                            var r = MovieReadiness(movie);
+                                                            <tr @key="movie.Id">
+                                                                <td>
+                                                                    @* Typing suggests TMDB matches; pick one to fill this movie's id + year. *@
+                                                                    @if (Tmdb.IsConfigured)
+                                                                    {
+                                                                        <div class="position-relative">
+                                                                            <input class="form-control form-control-sm" value="@movie.Name" autocomplete="off"
+                                                                                   @oninput="e => OnMovieNameInputAsync(movie, e.Value?.ToString())"
+                                                                                   placeholder="Movie title" />
+                                                                            @if (_searchKey == movie.Id)
+                                                                            {
+                                                                                @TmdbSuggestions(hit => SelectMovieHitAsync(movie, hit))
+                                                                            }
+                                                                        </div>
+                                                                    }
+                                                                    else
+                                                                    {
+                                                                        <input class="form-control form-control-sm" @bind="movie.Name"
+                                                                               placeholder="Movie title" />
+                                                                    }
+                                                                </td>
+                                                                <td>
+                                                                    <input class="form-control form-control-sm" type="number" value="@movie.Year"
+                                                                           @onchange="e => movie.Year = ParseNullableInt(e.Value?.ToString())"
+                                                                           placeholder="—" title="Names this movie's library folder, e.g. Daddy's Home (2015). Auto-filled from the TMDB id." />
+                                                                </td>
+                                                                <td>
+                                                                    <input class="form-control form-control-sm" value="@movie.TmdbId"
+                                                                           @onchange="e => OnMovieTmdbChangedAsync(movie, e.Value?.ToString())"
+                                                                           placeholder="e.g. 68734" title="This movie's TMDB id (or themoviedb.org URL) — each movie is its own contribution and needs its own id. Filling it auto-populates the year." />
+                                                                </td>
+                                                                <td><span class="badge bg-@r.Tone">@r.Text</span></td>
+                                                                <td>
+                                                                    <button class="btn btn-sm btn-link text-danger p-0" type="button"
+                                                                            @onclick="() => RemoveMovie(release, movie)"
+                                                                            title="Remove this movie" aria-label="Remove movie">✕</button>
+                                                                </td>
+                                                            </tr>
+                                                        }
+                                                    </tbody>
+                                                </table>
+                                            }
+                                            else
+                                            {
+                                                <p class="text-muted small fst-italic mb-2">No movies yet — add each film in the set.</p>
+                                            }
+                                            <button class="btn btn-sm btn-outline-secondary" type="button" @onclick="() => AddMovie(release)">
+                                                + Add movie
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        }
+                    </div>
+
+                    <div class="details-section">This release</div>
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <label class="form-label form-label-sm text-muted mb-1"
+                                   title="TheDiscDB's name for this edition: its formats and any edition name, e.g. 4K UHD + Blu-ray, 2013 Blu-ray + DVD, Season 20 Blu-ray, The Complete Series. The release slug usually follows it.">
+                                Release title
+                            </label>
+                            <input class="form-control form-control-sm" value="@ReleaseTitleInput(release)"
+                                   @onchange="e => SetReleaseTitle(release, e.Value?.ToString())"
+                                   placeholder="@(isSeries ? "e.g. Season 3 DVD, The Complete Series" : "e.g. 4K UHD + Blu-ray, 2013 Blu-ray + DVD")" />
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <label class="form-label form-label-sm text-muted mb-1"
+                                   title="This disc set's release date (not the film's or show's year). TheDiscDB requires it.">
+                                Release date
+                            </label>
+                            <input class="form-control form-control-sm @Needed(release, "Release date")" type="date" value="@ReleaseDateInput(release)"
+                                   @onchange="e => release.ReleaseDate = string.IsNullOrWhiteSpace(e.Value?.ToString()) ? null : e.Value!.ToString()" />
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <label class="form-label form-label-sm text-muted mb-1">UPC</label>
+                            <input class="form-control form-control-sm @Needed(release, "UPC")" @bind="release.Upc" />
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <label class="form-label form-label-sm text-muted mb-1"
+                                   title="Amazon Standard Identification Number — TheDiscDB links a release to its Amazon listing by ASIN. Auto-filled when the disc matched TheDiscDB; set or correct it here.">
+                                ASIN @if (!HasRealAsin(release)) { <span class="fw-normal">· optional</span> }
+                            </label>
+                            <input class="form-control form-control-sm"
+                                   value="@DisplayAsin(release)"
+                                   @onchange="e => release.Asin = NormalizeAsin(e.Value?.ToString())"
+                                   placeholder="e.g. B00003CXI1" />
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <label class="form-label form-label-sm text-muted mb-1"
+                                   title="TheDiscDB release slug: year-format (e.g. 2016-blu-ray), or year-season-N-format for a season set. Leave blank to use the suggested default.">
+                                Release slug
+                            </label>
+                            <input class="form-control form-control-sm @(ContributionPlanBuilder.IsConventionReleaseSlug(release.ReleaseSlug) ? "" : "border-warning")"
+                                   @bind="release.ReleaseSlug" placeholder="@ReleaseSlugDefault(release)" />
+                        </div>
+                        @if (!ContributionPlanBuilder.IsConventionReleaseSlug(release.ReleaseSlug))
+                        {
+                            <div class="col-12">
+                                <div class="form-text text-warning mt-0 mb-0">
+                                    Unusual slug — convention is <code>year-format</code>, e.g. <code>2016-blu-ray</code>
+                                </div>
+                            </div>
+                        }
+                    </div>
+
+                    <div class="details-section">Cover</div>
                     <div class="d-flex gap-2 align-items-start">
                         @if (!string.IsNullOrWhiteSpace(release.CoverUrl))
                         {
@@ -267,188 +561,14 @@
                                 }
                                 <span class="form-text mb-0">Paste a URL or upload your own (max 5 MB).</span>
                             </div>
-                            @* Suppress the "couldn't pull a cover" warning once a cover exists (pasted,
-                               uploaded, or from an earlier fetch) — it's only actionable while there's no image.
-                               Success messages still show. *@
+                            @* Suppress the "couldn't pull a cover" warning once a cover exists — it's only actionable
+                               while there's no image. Success messages still show. *@
                             @if (_coverMessage is not null && !(_coverMessageIsError && !string.IsNullOrWhiteSpace(release.CoverUrl)))
                             {
                                 <div class="form-text mt-1 mb-0 @(_coverMessageIsError ? "text-warning" : "text-success")">@_coverMessage</div>
                             }
                         </div>
                     </div>
-                </div>
-                @if (!isSeries)
-                {
-                    <div class="col-12">
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" id="boxset-@release.Id"
-                                   checked="@release.IsBoxset"
-                                   @onchange="e => OnBoxsetToggled(release, (bool)(e.Value ?? false))" />
-                            <label class="form-check-label small" for="boxset-@release.Id"
-                                   title="Multiple different movies in one release. Promote gives each movie its own library folder. List the movies in the panel below and assign each title to one.">
-                                Box set — this release contains multiple different movies
-                            </label>
-                        </div>
-                        @if (!release.IsBoxset && LooksLikeBoxset(release))
-                        {
-                            <div class="alert alert-warning py-1 px-2 small mt-1 mb-0">
-                                This looks like a box set: it has @BoxsetMovies.Movies(release).Count differently-named
-                                Main Movies, which would otherwise all promote into one shared folder. Check the box above
-                                to give each movie its own library folder.
-                            </div>
-                        }
-                    </div>
-                    @if (release.IsBoxset)
-                    {
-                        <div class="col-12">
-                            @* Movies in this set — the single place each movie's name/year/TMDB id is edited.
-                               Titles are assigned to these movies (via the Movie column and the per-disc
-                               selector below); each movie becomes its own library folder + TheDiscDB contribution. *@
-                            <div class="card mb-2">
-                                <div class="card-header d-flex justify-content-between align-items-center py-2">
-                                    <strong>Movies in this set</strong>
-                                    <span class="text-muted small">@release.Movies.Count movie@(release.Movies.Count == 1 ? "" : "s")</span>
-                                </div>
-                                <div class="card-body py-2">
-                                    <p class="text-muted small mb-2">
-                                        Each movie becomes its own library folder and its own TheDiscDB contribution.
-                                        Set the year and TMDB id here once.
-                                    </p>
-                                    @if (release.Movies.Count > 0)
-                                    {
-                                        <table class="table table-sm align-middle mb-2" style="max-width: 44rem;">
-                                            <thead>
-                                                <tr>
-                                                    <th>Movie</th>
-                                                    <th style="width:6rem;">Year</th>
-                                                    <th style="width:11rem;">TMDB id</th>
-                                                    <th style="width:8rem;">Ready</th>
-                                                    <th style="width:2.5rem;"></th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                @foreach (var movie in release.Movies)
-                                                {
-                                                    var r = MovieReadiness(movie);
-                                                    <tr @key="movie.Id">
-                                                        <td>
-                                                            @* Typing suggests TMDB matches; pick one to fill this movie's id + year. *@
-                                                            @if (Tmdb.IsConfigured)
-                                                            {
-                                                                <div class="position-relative">
-                                                                    <input class="form-control form-control-sm" value="@movie.Name" autocomplete="off"
-                                                                           @oninput="e => OnMovieNameInputAsync(movie, e.Value?.ToString())"
-                                                                           placeholder="Movie title" />
-                                                                    @if (_searchKey == movie.Id)
-                                                                    {
-                                                                        @TmdbSuggestions(hit => SelectMovieHitAsync(movie, hit))
-                                                                    }
-                                                                </div>
-                                                            }
-                                                            else
-                                                            {
-                                                                <input class="form-control form-control-sm" @bind="movie.Name"
-                                                                       placeholder="Movie title" />
-                                                            }
-                                                        </td>
-                                                        <td>
-                                                            <input class="form-control form-control-sm" type="number" value="@movie.Year"
-                                                                   @onchange="e => movie.Year = ParseNullableInt(e.Value?.ToString())"
-                                                                   placeholder="—" title="Names this movie's library folder, e.g. Daddy's Home (2015). Auto-filled from the TMDB id." />
-                                                        </td>
-                                                        <td>
-                                                            <input class="form-control form-control-sm" value="@movie.TmdbId"
-                                                                   @onchange="e => OnMovieTmdbChangedAsync(movie, e.Value?.ToString())"
-                                                                   placeholder="e.g. 68734" title="This movie's TMDB id (or themoviedb.org URL) — each movie is its own contribution and needs its own id. Filling it auto-populates the year." />
-                                                        </td>
-                                                        <td><span class="badge bg-@r.Tone">@r.Text</span></td>
-                                                        <td>
-                                                            <button class="btn btn-sm btn-link text-danger p-0" type="button"
-                                                                    @onclick="() => RemoveMovie(release, movie)"
-                                                                    title="Remove this movie" aria-label="Remove movie">✕</button>
-                                                        </td>
-                                                    </tr>
-                                                }
-                                            </tbody>
-                                        </table>
-                                    }
-                                    else
-                                    {
-                                        <p class="text-muted small fst-italic mb-2">No movies yet — add each film in the set.</p>
-                                    }
-                                    <button class="btn btn-sm btn-outline-secondary" type="button" @onclick="() => AddMovie(release)">
-                                        + Add movie
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    }
-                }
-            </div>
-
-            @* Collapsed by default: the community naming rules (discussion #59 + how the existing
-               catalogue actually names things). *@
-            <details class="text-muted small mb-3">
-                <summary>TheDiscDB naming conventions</summary>
-                <ul class="mb-0 mt-1">
-                    <li><strong>Release slug:</strong> <code>year-format</code>, e.g. <code>2016-blu-ray</code> — becomes part of the release URL. Leave blank to use the suggested default.</li>
-                    <li><strong>Disc slug:</strong> the format token (<code>blu-ray</code>, <code>4k</code>, <code>dvd</code>), with <code>-2</code>, <code>-3</code> for further discs of the same format (<code>blu-ray</code>, <code>blu-ray-2</code>).</li>
-                    <li><strong>Multi-aspect DVD</strong> (widescreen on one side, fullscreen on the other): each side is its own disc, named <code>Side A Widescreen</code> / <code>Side B Fullscreen</code>, with the main feature bare-titled on both; the release is <code>Multi-Aspect DVD</code> (<code>2009-multi-aspect-dvd</code>). Riparr spots these from the scan and offers the names; in your library the versions get <code>{edition-Widescreen}</code> / <code>{edition-Fullscreen}</code>.</li>
-                    <li><strong>Format codes:</strong> <code>blu-ray</code> (Blu-ray), <code>4k</code> (4K UHD), <code>dvd</code>.</li>
-                    <li><strong>Main feature:</strong> the movie's exact title, e.g. <code>Blade Runner</code>. If the disc has more than one cut, append the cut in parentheses: <code>Kingdom of Heaven (Director's Cut)</code>, <code>… (Theatrical)</code>, <code>… (Extended Edition)</code>. This never leaks into your library filenames — when ripping a multi-cut disc, Riparr lifts the parenthetical into a Plex <code>{edition-…}</code> tag and keeps the movie title clean (e.g. <code>This Is 40 (2012) {edition-Unrated}.mkv</code>).</li>
-                    <li><strong>TV episode:</strong> just the episode's title, e.g. <code>Currahee</code> — no show name or SxxExx prefix; set the Season and Episode fields instead.</li>
-                    <li><strong>Extras:</strong> the name shown in the disc menu, in Title Case, e.g. <code>Introduction by Ridley Scott</code>, <code>Deleted &amp; Extended Scenes</code>, <code>Trailers &amp; TV Spots</code>.</li>
-                    <li>Details: <a href="https://github.com/orgs/TheDiscDb/discussions/59" target="_blank" rel="noopener">TheDiscDb discussion #59 ↗</a></li>
-                </ul>
-            </details>
-
-            @* What each option in the Type column means, per TheDiscDB's contribution guidelines. *@
-            <details class="text-muted small mb-3">
-                <summary>Title types — what to pick in the Type column</summary>
-                <ul class="mb-0 mt-1">
-                    <li><strong>Main Movie:</strong> the main feature on the disc. A disc can have more than one — several different movies, or several cuts/versions of the same movie (each gets its own Main Movie row).</li>
-                    <li><strong>Episode:</strong> episodic content, i.e. a TV show episode. Only Episodes carry Season and Episode numbers (the fields appear when the release is set to TV series).</li>
-                    <li><strong>Trailer:</strong> trailers or promotional TV spots.</li>
-                    <li><strong>Deleted Scene:</strong> deleted or extended scenes.</li>
-                    <li><strong>Extra:</strong> any supplemental feature that doesn't fit the categories above.</li>
-                    <li><strong>Featurette, Interview, Short, Scene, Music, Other:</strong> more specific labels for extras — a behind-the-scenes/making-of piece (Featurette), a cast or crew interview (Interview), a standalone short film (Short), an isolated scene (Scene), a music video or isolated musical number (Music), or anything else (Other). TheDiscDB treats these as extras; they just let you describe the bonus content more precisely.</li>
-                    <li>Definitions: <a href="https://github.com/TheDiscDb/data/wiki/Summary-File-Format" target="_blank" rel="noopener">TheDiscDb summary file format ↗</a></li>
-                </ul>
-            </details>
-
-            @if (Ai.Enabled)
-            {
-                <div class="ai-suggest mb-2" style="max-width: 48rem;">
-                    @if (Ai.StatusFor(release.Id) is { } aiStatus)
-                    {
-                        <span class="text-muted small"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> @aiStatus</span>
-                    }
-                    else if (_sheetsThenSend)
-                    {
-                        <span class="text-muted small"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Making contact sheets, then suggesting names…</span>
-                    }
-                    else if (_aiPreview is { } preview && _aiPreviewDisc is null)
-                    {
-                        @AiPreviewBox(release, preview)
-                    }
-                    else
-                    {
-                        <button class="btn btn-sm btn-outline-primary" @onclick="() => PreviewSuggestAsync(release)"
-                                title="Ask the AI to propose names and types from the contact sheets and the disc's own labels">
-                            Suggest names
-                        </button>
-                        @if (UnusedProposals(release) is > 0 and var unused)
-                        {
-                            <button class="btn btn-sm btn-link" @onclick="() => UseAllProposals(release)"
-                                    title="Fill every blank name with the AI's suggestion (you still review and Save)">
-                                Use @unused suggestion@(unused == 1 ? "" : "s")
-                            </button>
-                        }
-                        @if (_aiMessage is not null)
-                        {
-                            <span class="small ms-2 @(_aiMessageIsError ? "text-danger" : "text-success")">@_aiMessage</span>
-                        }
-                    }
                 </div>
             }
 
@@ -457,7 +577,7 @@
                name says its aspect. *@
             @if (MultiAspect.SideNames(release) is { } sideNames && sideNames.Keys.Any(d => AspectVariant.FromName(d.DiscName) is null))
             {
-                <div class="alert alert-info py-1 px-2 small mt-3 mb-0" style="max-width: 48rem;">
+                <div class="alert alert-info py-1 px-2 small mt-2 mb-0" style="max-width: 48rem;">
                     These look like the two sides of a multi-aspect DVD: the movie is widescreen on one and fullscreen
                     on the other. TheDiscDB names each side
                     @string.Join(" / ", sideNames.OrderBy(kv => kv.Key.DiscNumber).Select(kv => $"“{kv.Value}”"))
@@ -467,13 +587,48 @@
                 </div>
             }
 
-            @foreach (var disc in release.Discs.OrderBy(d => d.DiscNumber))
+            @* One disc at a time: a tab per disc (with how many of its titles still need a name). *@
+            @if (discs.Count > 1)
             {
-                <div class="d-flex align-items-center gap-2 mt-3 mb-1" style="max-width: 48rem;" @key="disc.ContentHash">
-                    <h6 class="mb-0 text-nowrap">Disc @disc.DiscNumber —</h6>
-                    <input class="form-control form-control-sm" style="max-width: 20rem;"
-                           @bind="disc.DiscName" placeholder="Disc name…" />
-                    <select class="form-select form-select-sm" style="max-width: 8rem;" @bind="disc.Format">
+                <div class="disc-tabs" role="tablist">
+                    @foreach (var d in discs)
+                    {
+                        var unnamed = UnnamedCount(d);
+                        <button type="button" role="tab" @key="d.ContentHash"
+                                class="disc-tab @(SelectedDisc(discs)?.ContentHash == d.ContentHash ? "active" : "")"
+                                aria-selected="@(SelectedDisc(discs)?.ContentHash == d.ContentHash)"
+                                title="@d.DiscName" @onclick="() => SelectDisc(d)">
+                            Disc @d.DiscNumber
+                            @if (unnamed > 0)
+                            {
+                                <span class="badge bg-warning text-dark ms-1" title="@unnamed title@(unnamed == 1 ? "" : "s") still to name">@unnamed</span>
+                            }
+                        </button>
+                    }
+                </div>
+            }
+
+            @if (SelectedDisc(discs) is { } disc)
+            {
+                <div class="disc-toolbar" @key="disc.ContentHash">
+                    @{ var discSuggestion = DiscNaming.Suggest(release, disc); }
+                    <div class="disc-field disc-name">
+                        <div class="d-flex align-items-center gap-1">
+                            <input class="form-control form-control-sm" @bind="disc.DiscName" placeholder="Disc name…"
+                                   title="The disc's name on TheDiscDB" />
+                            <button type="button" class="help-q" aria-label="How to name the disc" title="How to name the disc"
+                                    aria-expanded="@(_discHelp == "name")" @onclick="@(() => ToggleDiscHelp("name"))">ⓘ</button>
+                        </div>
+                        @if (discSuggestion is not null && disc.DiscName != discSuggestion.Name)
+                        {
+                            <button type="button" class="ai-hint" title="TheDiscDB's convention for this disc: click to use it"
+                                    @onclick="() => disc.DiscName = discSuggestion.Name">
+                                <span class="badge bg-secondary">Suggested</span>
+                                <span class="ai-hint-name">@discSuggestion.Name</span>
+                            </button>
+                        }
+                    </div>
+                    <select class="form-select form-select-sm disc-format align-self-start" @bind="disc.Format" title="Disc format">
                         @if (disc.Format is not ("Blu-ray" or "4K UHD" or "DVD"))
                         {
                             <option value="@disc.Format">@disc.Format</option>
@@ -482,65 +637,139 @@
                         <option value="4K UHD">4K UHD</option>
                         <option value="DVD">DVD</option>
                     </select>
-                    <input class="form-control form-control-sm @(ContributionPlanBuilder.IsConventionDiscSlug(disc.Slug) ? "" : "border-warning")"
-                           style="max-width: 8rem;" @bind="disc.Slug"
-                           placeholder="@DiscSlugDefault(release, disc)"
-                           title="TheDiscDB disc slug (e.g. blu-ray, or blu-ray-2 for a second disc). Leave blank to use the suggested default." />
-                    @if (!ContributionPlanBuilder.IsConventionDiscSlug(disc.Slug))
-                    {
-                        <span class="text-warning" title="Unusual slug — convention is blu-ray / 4k / dvd, with -2, -3 for further discs of the same format">⚠</span>
-                    }
-                    @if (DiscBadge(disc) is { } b) { <span class="badge bg-@b.Color">@b.Text</span> }
-                    <div class="ms-auto d-flex align-items-center gap-2">
-                        @if (Splits.ProgressFor(release.Id) is null && Splits.Enabled && isSeries && release.PromotedAt is null
-                                 && disc.Titles.Any(t => t.RipStatus == RipJobStatus.Completed && !t.IsSplit && t.ChapterStarts is null && t.OutputPath is not null))
+                    <div class="disc-field disc-slug">
+                        <div class="d-flex align-items-center gap-1">
+                            <input class="form-control form-control-sm @(ContributionPlanBuilder.IsConventionDiscSlug(disc.Slug) ? "" : "border-warning")"
+                                   @bind="disc.Slug" placeholder="@DiscSlugDefault(release, disc)"
+                                   title="TheDiscDB disc slug. Leave blank to use the suggestion shown in the box." />
+                            <button type="button" class="help-q" aria-label="What the disc slug is" title="What the disc slug is"
+                                    aria-expanded="@(_discHelp == "slug")" @onclick="@(() => ToggleDiscHelp("slug"))">ⓘ</button>
+                            @if (!ContributionPlanBuilder.IsConventionDiscSlug(disc.Slug))
+                            {
+                                <span class="text-warning" title="Unusual slug: see the ⓘ next to it for the convention">⚠</span>
+                            }
+                        </div>
+                        @if (discSuggestion is not null && !string.IsNullOrWhiteSpace(disc.Slug) && ContributionPlanBuilder.Slugify(disc.Slug) != discSuggestion.Slug)
                         {
-                            <button class="btn btn-sm btn-outline-secondary text-nowrap" @onclick="() => FindJoinedEpisodesAsync(release)"
-                                    title="@(Ai.Enabled ? "Check the long titles for several episodes joined together and propose where to split them. Pictures of the likeliest chapter marks go to the AI provider." : "Check the long titles for several episodes joined together, and propose where to split them")">
-                                Find joined episodes
+                            <button type="button" class="ai-hint" title="TheDiscDB's convention for this disc: click to use it"
+                                    @onclick="() => disc.Slug = discSuggestion.Slug">
+                                <span class="badge bg-secondary">Suggested</span>
+                                <span class="ai-hint-name">@discSuggestion.Slug</span>
                             </button>
                         }
+                    </div>
+                    @if (DiscBadge(disc) is { } b) { <span class="badge bg-@b.Color">@b.Text</span> }
+                    <div class="ms-auto d-flex align-items-center gap-2">
                         @if (Sheets.ProgressFor(release.Id) is { } sheetsProgress)
                         {
                             <span class="text-muted small text-nowrap">
                                 <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> @sheetsProgress…
                             </span>
                         }
-                        else if (Opts.CurrentValue.Features.ContactSheets && release.PromotedAt is null
-                                 && disc.Titles.Any(t => t.RipStatus == RipJobStatus.Completed && !t.HasContactSheet && t.OutputPath is not null))
-                        {
-                            <button class="btn btn-sm btn-outline-secondary text-nowrap" @onclick="() => MakeSheetsAsync(release)"
-                                    title="Grab nine frames from each ripped title so you can tell them apart without playing them">
-                                Make contact sheets
-                            </button>
-                        }
-                        @if (Ai.Enabled && release.Discs.Count > 1 && Ai.StatusFor(release.Id) is null
+                        @if (Ai.Enabled && discs.Count > 1 && Ai.StatusFor(release.Id) is null
                              && disc.Titles.Any(t => t.RipStatus == RipJobStatus.Completed))
                         {
-                            <button class="btn btn-sm btn-outline-primary text-nowrap" @onclick="() => PreviewSuggestAsync(release, disc.DiscNumber)"
+                            <button class="btn btn-sm btn-outline-primary text-nowrap" type="button" @onclick="() => PreviewSuggestAsync(release, disc.DiscNumber)"
                                     title="Suggest names for this disc's titles only (other discs' suggestions are kept)">
-                                Suggest names
+                                <WandIcon /> Suggest names
                             </button>
                         }
-                        @if (!release.Identified && release.PromotedAt is null)
-                        {
-                            <button class="btn btn-sm btn-outline-secondary text-nowrap" @onclick="() => OpenMoveAsync(release, disc)"
-                                    title="This disc belongs to another release (the &quot;part of a set&quot; tick was missed): move it and its ripped files there">
-                                Move to…
-                            </button>
-                        }
-                        <button class="btn btn-sm btn-outline-danger text-nowrap"
-                                @onclick="() => RemoveDiscAsync(release, disc)"
-                                title="Delete this disc from the contribution and remove its ripped files from disk">
-                            Remove disc
-                        </button>
+                        <div class="position-relative">
+                            <button class="btn btn-sm btn-outline-secondary" type="button" aria-label="More disc actions"
+                                    aria-expanded="@(_discMenu == disc.ContentHash)"
+                                    @onclick="() => _discMenu = _discMenu == disc.ContentHash ? null : disc.ContentHash">⋯</button>
+                            @if (_discMenu == disc.ContentHash)
+                            {
+                                <div class="dropdown-menu dropdown-menu-end show disc-menu">
+                                    @if (Splits.ProgressFor(release.Id) is null && Splits.Enabled && isSeries && release.PromotedAt is null
+                                         && disc.Titles.Any(t => t.RipStatus == RipJobStatus.Completed && !t.IsSplit && t.ChapterStarts is null && t.OutputPath is not null))
+                                    {
+                                        <button class="dropdown-item" type="button" @onclick="() => { _discMenu = null; return FindJoinedEpisodesAsync(release); }"
+                                                title="@(Ai.Enabled ? "Check the long titles for several episodes joined together and propose where to split them. Pictures of the likeliest chapter marks go to the AI provider." : "Check the long titles for several episodes joined together, and propose where to split them")">
+                                            Find joined episodes
+                                        </button>
+                                    }
+                                    @if (Sheets.ProgressFor(release.Id) is null && Opts.CurrentValue.Features.ContactSheets && release.PromotedAt is null
+                                         && disc.Titles.Any(t => t.RipStatus == RipJobStatus.Completed && !t.HasContactSheet && t.OutputPath is not null))
+                                    {
+                                        <button class="dropdown-item" type="button" @onclick="() => { _discMenu = null; return MakeSheetsAsync(release); }"
+                                                title="Grab nine frames from each ripped title so you can tell them apart without playing them">
+                                            Make contact sheets
+                                        </button>
+                                    }
+                                    @if (!release.Identified && release.PromotedAt is null)
+                                    {
+                                        <button class="dropdown-item" type="button" @onclick="() => { _discMenu = null; return OpenMoveAsync(release, disc); }"
+                                                title="This disc belongs to another release (the &quot;part of a set&quot; tick was missed): move it and its ripped files there">
+                                            Move to another release…
+                                        </button>
+                                    }
+                                    <button class="dropdown-item text-danger" type="button" @onclick="() => { _discMenu = null; return RemoveDiscAsync(release, disc); }"
+                                            title="Delete this disc from the contribution and remove its ripped files from disk">
+                                        Remove disc
+                                    </button>
+                                </div>
+                            }
+                        </div>
                     </div>
                 </div>
+                @if (_discHelp is { } discHelp)
+                {
+                    var suggestion = DiscNaming.Suggest(release, disc);
+                    <div class="help-panel mb-2">
+                        <div class="d-flex">
+                            <strong class="small">@(discHelp == "name" ? "Disc name" : "Disc slug")</strong>
+                            <button class="btn btn-sm btn-link p-0 ms-auto" type="button" @onclick="() => _discHelp = null">Close</button>
+                        </div>
+                        @if (discHelp == "name")
+                        {
+                            <div>
+                                How TheDiscDB lists this disc within the release. Riparr starts from the disc's own label, which is
+                                usually in capitals and worth tidying.
+                                @if (isSeries)
+                                {
+                                    <span>A one-season set's discs are <code>Disc 1</code>, <code>Disc 2</code>…; a set spanning seasons uses <code>Season 1 Disc 2</code>.</span>
+                                }
+                                else
+                                {
+                                    <span>A movie's discs are named by format: <code>Blu-ray</code>, <code>4K</code>, <code>DVD</code>, or what's printed on a bonus disc (<code>Bonus Disc</code>). A flipper DVD's sides are <code>Side A Widescreen</code> / <code>Side B Fullscreen</code>.</span>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <div>
+                                The disc's short id in its TheDiscDB address, lowercase with dashes, unique within the release. Leave it
+                                blank to use the suggestion shown in the box.
+                                @if (isSeries)
+                                {
+                                    <span>A one-season set uses <code>disc-1</code>, <code>disc-2</code>…; a set spanning seasons uses <code>s01d02</code>.</span>
+                                }
+                                else
+                                {
+                                    <span>A movie's discs use the format: <code>blu-ray</code>, <code>4k</code>, <code>dvd</code>, with <code>-2</code>, <code>-3</code> for more discs of the same format.</span>
+                                }
+                            </div>
+                        }
+                        @if (suggestion is not null && (disc.DiscName != suggestion.Name || ContributionPlanBuilder.Slugify(disc.Slug) != suggestion.Slug))
+                        {
+                            <div class="mt-1">
+                                For this disc: <code>@suggestion.Name</code> · <code>@suggestion.Slug</code>
+                                <button class="btn btn-sm btn-link p-0 align-baseline ms-1" type="button" @onclick="() => UseDiscSuggestion(release, disc)">Use it</button>
+                                @if (discs.Count > 1)
+                                {
+                                    <span class="text-muted mx-1">·</span>
+                                    <button class="btn btn-sm btn-link p-0 align-baseline" type="button" @onclick="() => UseDiscSuggestions(release)">Use for all @discs.Count discs</button>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
                 @if (Opts.CurrentValue.Features.DiscHints && UnreadTitles.Check(disc.DiscInfo, disc.Hints?.Dvd) is { } unread)
                 {
                     <div class="text-warning small mb-1" style="max-width: 48rem;">⚠ @unread.Message</div>
                 }
-                @* Its own line: the disc header's inputs would otherwise be squeezed by the text. *@
+                @* Its own line: the disc toolbar would otherwise be squeezed by the text. *@
                 @if (Splits.ProgressFor(release.Id) is { } splitProgress)
                 {
                     <div class="text-muted small mb-1">
@@ -591,263 +820,104 @@
                     </div>
                 }
 
+                @if (_helpNaming)
+                {
+                    <div class="help-panel mb-2">
+                        <div class="d-flex"><strong class="small">Naming titles</strong><button class="btn btn-sm btn-link p-0 ms-auto" type="button" @onclick="() => _helpNaming = false">Close</button></div>
+                        <ul class="mb-0">
+                            <li><strong>Main feature:</strong> the movie's exact title, e.g. <code>Blade Runner</code>. If the disc has more than one cut, append the cut in parentheses: <code>Kingdom of Heaven (Director's Cut)</code>, <code>… (Theatrical)</code>, <code>… (Extended Edition)</code>. This never leaks into your library filenames: Riparr lifts the parenthetical into a Plex <code>{edition-…}</code> tag (e.g. <code>This Is 40 (2012) {edition-Unrated}.mkv</code>).</li>
+                            <li><strong>TV episode:</strong> just the episode's title, e.g. <code>Currahee</code> — no show name or SxxExx prefix; set the season and episode instead.</li>
+                            <li><strong>Extras:</strong> the name shown in the disc menu, in Title Case, e.g. <code>Introduction by Ridley Scott</code>, <code>Deleted &amp; Extended Scenes</code>, <code>Trailers &amp; TV Spots</code>.</li>
+                            <li>Menus, logos and warning screens aren't listed on TheDiscDB: leave them out (untick Keep).</li>
+                        </ul>
+                    </div>
+                }
+                @if (_helpTypes)
+                {
+                    <div class="help-panel mb-2">
+                        <div class="d-flex"><strong class="small">Title types</strong><button class="btn btn-sm btn-link p-0 ms-auto" type="button" @onclick="() => _helpTypes = false">Close</button></div>
+                        <ul class="mb-0">
+                            <li><strong>Main Movie:</strong> the main feature on the disc. A disc can have more than one — several different movies, or several cuts/versions of the same movie (each gets its own Main Movie row).</li>
+                            <li><strong>Episode:</strong> a TV show episode. Only Episodes carry season and episode numbers (they appear when the release is a TV series).</li>
+                            <li><strong>Trailer:</strong> trailers or promotional TV spots.</li>
+                            <li><strong>Deleted Scene:</strong> deleted or extended scenes.</li>
+                            <li><strong>Extra:</strong> any supplemental feature that doesn't fit the categories above.</li>
+                            <li><strong>Featurette, Interview, Short, Scene, Music, Other:</strong> more specific labels for extras — a behind-the-scenes/making-of piece (Featurette), a cast or crew interview (Interview), a standalone short film (Short), an isolated scene (Scene), a music video or isolated musical number (Music), or anything else (Other). TheDiscDB treats these as extras.</li>
+                            <li>Definitions: <a href="https://github.com/TheDiscDb/data/wiki/Summary-File-Format" target="_blank" rel="noopener">TheDiscDb summary file format ↗</a></li>
+                        </ul>
+                    </div>
+                }
+
+                var groups = TitleGroups(disc);
+                var leftOut = disc.Titles.Where(t => !t.Included).OrderBy(t => t.Index).ToList();
+                var showLeftOut = _showLeftOut.Contains(disc.ContentHash);
+                var columns = GridColumns(release, isSeries);
                 <div class="table-responsive">
                 <table class="table table-sm align-middle mb-2 naming-grid">
                     <thead>
                         <tr>
-                            <th style="width:3rem;">#</th>
-                            <th style="width:11rem;">Ripped file</th>
-                            <th style="width:4rem;" class="text-center" title="Play or copy the stream URL">Play</th>
-                            <th style="width:5rem;">Duration</th>
-                            <th style="width:5rem;">Size</th>
-                            <th style="min-width:15rem;">Name</th>
-                            <th style="width:10rem;">Type</th>
+                            <th style="width:7.5rem;"></th>
+                            <th style="min-width:15rem;">
+                                Name <button type="button" class="help-q" aria-label="How to name titles" title="How to name titles"
+                                             @onclick="() => _helpNaming = !_helpNaming">ⓘ</button>
+                            </th>
+                            <th style="width:11.5rem;">
+                                Type <button type="button" class="help-q" aria-label="What each type means" title="What each type means"
+                                             @onclick="() => _helpTypes = !_helpTypes">ⓘ</button>
+                            </th>
                             @if (isSeries)
                             {
-                                <th style="width:5rem;">Season</th>
-                                <th style="width:5rem;">Episode</th>
+                                <th style="width:8rem;" title="Season and episode">Season · ep</th>
                             }
                             @if (release.IsBoxset && !isSeries)
                             {
                                 <th style="width:11rem;"
-                                    title="Which movie of the set this title belongs to — pick from the movies listed in the panel above. Drives its library folder and contribution.">
+                                    title="Which movie of the set this title belongs to — pick from the movies listed in Release details. Drives its library folder and contribution.">
                                     Movie
                                 </th>
                             }
-                            <th style="width:6rem;" class="text-center"
-                                title="Include this title in the TheDiscDB contribution. Unchecking excludes it entirely — it won't be submitted or promoted.">
-                                Contribute
-                            </th>
-                            <th style="width:5rem;" class="text-center"
-                                title="Copy this title's ripped file into your media library when you promote. Uncheck to identify/contribute the title without copying it (its staged file is cleaned up on promote).">
-                                Library
+                            <th style="width:5.5rem;">Length</th>
+                            <th style="width:13rem;"
+                                title="TheDiscDB: part of the contribution (switch it off to leave the title out entirely). Library: also copied into your media library on promote.">
+                                Include in
                             </th>
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach (var title in disc.Titles.OrderBy(t => t.Index))
+                        @foreach (var (label, titles) in groups)
                         {
-                            <tr @key="title.Index" class="@(!title.Included ? "text-muted" : string.IsNullOrWhiteSpace(title.DiscDbName) ? "needs-name" : "")">
-                                <td>@title.Index</td>
-                                <td class="text-muted small">
-                                    @if (title.OutputPath is { } path)
-                                    {
-                                        <span class="d-block text-truncate" style="max-width:10.5rem;" title="@path">@System.IO.Path.GetFileName(path)</span>
-                                        @if (title.IsSplit && release.PromotedAt is null)
-                                        {
-                                            <button type="button" class="btn btn-link btn-sm p-0 small" @onclick="() => UnsplitAsync(release, disc, title)"
-                                                    title="Delete the episode files and keep this title whole">Undo split</button>
-                                        }
-                                        else if (CanOfferSplit(release, title, isSeries) && !SplitStripVisible(disc, title))
-                                        {
-                                            <button type="button" class="btn btn-link btn-sm p-0 small" @onclick="() => OpenSplitEditor(disc, title)"
-                                                    title="This title holds several episodes: split it at the chapters where they start">Split by chapter…</button>
-                                        }
-                                        @* Sheets are only kept until the release is promoted (then the cleanup removes them). *@
-                                        @if (title.HasContactSheet && release.PromotedAt is null && Opts.CurrentValue.Features.ContactSheets)
-                                        {
-                                            var sheetUrl = $"api/media/{release.Id}/{disc.DiscNumber}/{title.Index}/sheet.jpg";
-                                            <a class="d-block mt-1" href="@sheetUrl" target="_blank" title="Open the contact sheet full size">
-                                                <img class="contact-sheet-thumb" src="@sheetUrl" alt="Frames from title @title.Index" loading="lazy" />
-                                            </a>
-                                        }
-                                    }
-                                    else
-                                    {
-                                        <span>@title.SourceFile <em>(not yet ripped)</em></span>
-                                    }
-                                </td>
-                                <td class="text-center text-nowrap">
-                                    @if (title.OutputPath is { } playPath)
-                                    {
-                                        <MediaLinks ReleaseId="release.Id" DiscNumber="disc.DiscNumber" TitleIndex="title.Index" OutputPath="@playPath" />
-                                    }
-                                </td>
-                                <td class="text-nowrap">@title.Duration</td>
-                                <td class="text-nowrap">@title.DisplaySize</td>
-                                <td>
-                                    <input class="form-control form-control-sm" @bind="title.DiscDbName"
-                                           title="@(title.IsSplit ? "Named after its episodes below: TheDiscDB keeps the whole title as one item" : NameHint(title))"
-                                           placeholder="@(title.IsSplit ? "Name the episodes below" : "")"
-                                           disabled="@(!title.Included || title.IsSplit)" />
-                                    @if (title.Proposal is { } proposal)
-                                    {
-                                        @* One line: confidence chip + the suggested name (truncated); click to use it.
-                                           Once it's the name, only the chip stays (hover for the reason). *@
-                                        var applied = string.Equals(proposal.Name, title.DiscDbName, StringComparison.Ordinal);
-                                        @* A left-out title (menu, logo, warning) keeps its suggestion clickable: using it
-                                           puts the title back in the contribution. *@
-                                        <button type="button" class="ai-hint" disabled="@(applied || (!title.Included && proposal.Contribute))"
-                                                title="@(applied ? ProposalTooltip(proposal) : $"Use \"{proposal.Name}\": {ProposalTooltip(proposal)}")"
-                                                @onclick="() => UseProposal(title, proposal)">
-                                            <span class="badge @ConfidenceCss(proposal.Confidence)">AI @proposal.Confidence.ToString("P0")</span>
-                                            @if (!applied)
-                                            {
-                                                <span class="ai-hint-name">@proposal.Name</span>
-                                            }
-                                        </button>
-                                    }
-                                </td>
-                                <td>
-                                    @* Options mirror the itemType vocabulary the DiscDB catalogue actually uses;
-                                       Episode is only offered on TV releases. *@
-                                    <select class="form-select form-select-sm" style="min-width:8.5rem;" @bind="title.Type" disabled="@(!title.Included || title.IsSplit)">
-                                        @if (title.Type is not ("MainMovie" or "Episode" or "Extra" or "Trailer" or "DeletedScene" or "Featurette" or "Interview" or "Short" or "Scene" or "Music" or "Other"))
-                                        {
-                                            <option value="@title.Type">@title.Type</option>
-                                        }
-                                        <option value="MainMovie">Main Movie</option>
-                                        @if (isSeries || title.Type == "Episode")
-                                        {
-                                            <option value="Episode">Episode</option>
-                                        }
-                                        <option value="Extra">Extra</option>
-                                        <option value="Trailer">Trailer</option>
-                                        <option value="DeletedScene">Deleted Scene</option>
-                                        <option value="Featurette">Featurette</option>
-                                        <option value="Interview">Interview</option>
-                                        <option value="Short">Short</option>
-                                        <option value="Scene">Scene</option>
-                                        <option value="Music">Music</option>
-                                        <option value="Other">Other</option>
-                                    </select>
-                                </td>
-                                @if (isSeries)
-                                {
-                                    <td>
-                                        <input class="form-control form-control-sm" type="number" value="@title.Season"
-                                               @onchange="e => title.Season = ParseNullableInt(e.Value?.ToString())" placeholder="—"
-                                               disabled="@(!title.Included || title.IsSplit)" />
-                                    </td>
-                                    <td>
-                                        <input class="form-control form-control-sm" type="number" value="@title.Episode"
-                                               @onchange="e => title.Episode = ParseNullableInt(e.Value?.ToString())" placeholder="—"
-                                               disabled="@(!title.Included || title.IsSplit)" />
-                                    </td>
-                                }
-                                @if (release.IsBoxset && !isSeries)
-                                {
-                                    <td>
-                                        @* Every title — main feature or extra — picks its movie here; the panel
-                                           above defines the options. Unassigned promotes to the set-level folder. *@
-                                        <select class="form-select form-select-sm" value="@(title.MovieId?.ToString() ?? "")"
-                                                @onchange="e => SetTitleMovie(title, e.Value?.ToString())"
-                                                disabled="@(!title.Included)">
-                                            <option value="">(unassigned)</option>
-                                            @foreach (var m in release.Movies)
-                                            {
-                                                <option value="@m.Id">@(string.IsNullOrWhiteSpace(m.Name) ? "(unnamed movie)" : m.Name)</option>
-                                            }
-                                        </select>
-                                    </td>
-                                }
-                                <td class="text-center">
-                                    <input class="form-check-input" type="checkbox" checked="@title.Included"
-                                           @onchange="e => SetIncluded(title, (bool)(e.Value ?? false))"
-                                           title="@(title.Included ? "In the contribution — uncheck to exclude this title" : "Excluded — check to include it in the contribution")" />
-                                </td>
-                                <td class="text-center">
-                                    @* An excluded title never reaches the library, so it shows unticked whatever its flag says.
-                                       A split title's episodes each have their own box below. *@
-                                    @if (!title.IsSplit)
-                                    {
-                                        <input class="form-check-input" type="checkbox" checked="@(title.Included && title.PromoteToLibrary)"
-                                               @onchange="e => title.PromoteToLibrary = e.Value is true"
-                                               disabled="@(!title.Included)"
-                                               title="@(title.Included ? "Copy this title into the media library on promote" : "Excluded titles aren't promoted")" />
-                                    }
+                            <tr class="group-row" @key="GroupKey(label)"><td colspan="@columns">@label · @titles.Count</td></tr>
+                            @foreach (var title in titles)
+                            {
+                                @TitleRows(release, disc, title, isSeries)
+                            }
+                        }
+                        @if (leftOut.Count > 0)
+                        {
+                            <tr class="group-row left-out" @key="GroupKey(null)">
+                                <td colspan="@columns">
+                                    <button type="button" class="left-out-toggle" aria-expanded="@showLeftOut" @onclick="() => ToggleLeftOut(disc)"
+                                            title="@(showLeftOut ? "Hide the titles left out of TheDiscDB" : "Show the titles left out of TheDiscDB (play-alls, menus, warning screens…)")">
+                                        <span class="chevron" aria-hidden="true">@(showLeftOut ? "▾" : "▸")</span>
+                                        Left out
+                                        <span class="count">@leftOut.Count</span>
+                                    </button>
                                 </td>
                             </tr>
-                            @if (SplitStripVisible(disc, title) && release.PromotedAt is null)
+                            @if (showLeftOut)
                             {
-                                <tr @key="SplitKey(title)" class="split-row">
-                                    <td></td>
-                                    <td colspan="@(GridColumns(release, isSeries) - 1)">@SplitStrip(release, disc, title)</td>
-                                </tr>
-                            }
-                            @foreach (var part in title.Parts.OrderBy(p => p.Number))
-                            {
-                                <tr @key="PartKey(title, part)" class="split-part @(string.IsNullOrWhiteSpace(part.Name) && title.Included ? "needs-name" : "")">
-                                    <td class="text-muted small text-nowrap">@title.Index.@part.Number</td>
-                                    <td class="text-muted small">
-                                        <span class="d-block text-truncate" style="max-width:10.5rem;" title="@part.OutputPath">↳ @System.IO.Path.GetFileName(part.OutputPath)</span>
-                                        <span class="d-block">chapters @part.FirstChapter–@part.LastChapter</span>
-                                        @if (part.HasContactSheet && release.PromotedAt is null && Opts.CurrentValue.Features.ContactSheets)
-                                        {
-                                            var partSheetUrl = $"api/media/{release.Id}/{disc.DiscNumber}/{title.Index}/part/{part.Number}/sheet.jpg";
-                                            <a class="d-block mt-1" href="@partSheetUrl" target="_blank" title="Open the contact sheet full size">
-                                                <img class="contact-sheet-thumb" src="@partSheetUrl" alt="Frames from episode @part.Number of title @title.Index" loading="lazy" />
-                                            </a>
-                                        }
-                                    </td>
-                                    <td class="text-center text-nowrap">
-                                        @if (part.OutputPath is { } partPath)
-                                        {
-                                            <MediaLinks ReleaseId="release.Id" DiscNumber="disc.DiscNumber" TitleIndex="title.Index" Part="part.Number" OutputPath="@partPath" />
-                                        }
-                                    </td>
-                                    <td class="text-nowrap">@part.Duration</td>
-                                    <td></td>
-                                    <td>
-                                        <input class="form-control form-control-sm" @bind="part.Name" @bind:after="() => TitleSplit.SyncTitle(title)"
-                                               placeholder="Episode name…" disabled="@(!title.Included)" />
-                                        @if (part.Proposal is { } partProposal)
-                                        {
-                                            var partApplied = string.Equals(partProposal.Name, part.Name, StringComparison.Ordinal);
-                                            <button type="button" class="ai-hint" disabled="@(partApplied || !title.Included)"
-                                                    title="@(partApplied ? ProposalTooltip(partProposal) : $"Use \"{partProposal.Name}\": {ProposalTooltip(partProposal)}")"
-                                                    @onclick="() => UsePartProposal(title, part, partProposal)">
-                                                <span class="badge @ConfidenceCss(partProposal.Confidence)">AI @partProposal.Confidence.ToString("P0")</span>
-                                                @if (!partApplied)
-                                                {
-                                                    <span class="ai-hint-name">@partProposal.Name</span>
-                                                }
-                                            </button>
-                                        }
-                                    </td>
-                                    <td>
-                                        <select class="form-select form-select-sm" style="min-width:8.5rem;" @bind="part.Type" @bind:after="() => TitleSplit.SyncTitle(title)"
-                                                disabled="@(!title.Included)">
-                                            <option value="Episode">Episode</option>
-                                            <option value="Extra">Extra</option>
-                                            <option value="Featurette">Featurette</option>
-                                            <option value="Other">Other</option>
-                                        </select>
-                                    </td>
-                                    @if (isSeries)
-                                    {
-                                        <td>
-                                            <input class="form-control form-control-sm" type="number" value="@part.Season"
-                                                   @onchange="e => SetPartNumber(title, part, season: e.Value?.ToString())"
-                                                   placeholder="—" disabled="@(!title.Included)" />
-                                        </td>
-                                        <td>
-                                            <input class="form-control form-control-sm" type="number" value="@part.Episode"
-                                                   @onchange="e => SetPartNumber(title, part, episode: e.Value?.ToString())"
-                                                   placeholder="—" disabled="@(!title.Included)" />
-                                        </td>
-                                    }
-                                    @if (release.IsBoxset && !isSeries)
-                                    {
-                                        <td></td>
-                                    }
-                                    <td class="text-center text-muted small" title="TheDiscDB keeps the whole title as one item: its Contribute box covers the episodes">—</td>
-                                    <td class="text-center">
-                                        <input class="form-check-input" type="checkbox" checked="@(title.Included && part.PromoteToLibrary)"
-                                               @onchange="e => part.PromoteToLibrary = e.Value is true"
-                                               disabled="@(!title.Included)"
-                                               title="Copy this episode into the media library on promote" />
-                                    </td>
-                                </tr>
+                                @foreach (var title in leftOut)
+                                {
+                                    @TitleRows(release, disc, title, isSeries)
+                                }
                             }
                         }
                     </tbody>
                 </table>
                 </div>
 
-                @* Submit affordances stay per-disc (the guided hand-off is one disc at a time); the single
-                   Save button below the discs covers all the release + disc + title edits at once. Hidden
-                   entirely when the user opted out of contributing. *@
+                @* Submit affordances stay per-disc in guided mode (the hand-off is one disc at a time); auto mode
+                   uses the one release-level submit in the action bar. Hidden when the user opted out. *@
                 @if (!release.ContributionSkipped)
                 {
                     <div class="d-flex gap-2 mb-2">
@@ -859,14 +929,12 @@
                         }
                         else if (!DiscTitlesNamed(disc))
                         {
-                            <span class="text-muted small align-self-center">Name all titles to enable submit.</span>
+                            <span class="text-muted small align-self-center">Name all of this disc's kept titles to submit it.</span>
                         }
                         else if (!Session.CanSubmitAutomatically)
                         {
-                            @* Guided per-disc hand-off (no session cookie); auto mode uses the one
-                               release-level submit button below instead. *@
                             var discMissing = ContributionRequirements.Missing(release);
-                            <button class="btn btn-sm btn-success" disabled="@(discMissing.Count > 0)"
+                            <button class="btn btn-sm btn-primary" disabled="@(discMissing.Count > 0)"
                                     @onclick="() => SubmitDiscAsync(release, disc.ContentHash)">
                                 Submit disc @disc.DiscNumber to TheDiscDB
                             </button>
@@ -881,58 +949,91 @@
                 }
             }
 
-            @* One Save button for the whole editor — release fields, every disc, and every title in one go. *@
-            <div class="d-flex gap-2 mb-2">
-                <button class="btn btn-sm btn-primary" @onclick="() => SaveReleaseAsync(release)">Save</button>
-            </div>
-
-            @if (release.ContributionSkipped)
+            @* The action bar: the save state (edits save as you go), Promote, and the release-wide submit. *@
             {
-                <div class="text-muted small mb-2">
-                    Not being contributed to TheDiscDB — use <strong>Contribute after all</strong> above to reopen it.
-                </div>
-            }
-
-            @* Auto mode: one button submits the whole release (one contribution, all discs). *@
-            @if (!release.ContributionSkipped && Session.CanSubmitAutomatically && ReleaseReadyDiscs(release) is { Count: > 0 } readyDiscs)
-            {
+                var plan = BuildPlan(release);
+                var busy = Promoting;
+                var readyDiscs = ReleaseReadyDiscs(release);
                 var unsubmitted = readyDiscs.Count(d => !d.ContributeSubmitted);
-                <div class="d-flex gap-2 align-items-center mb-2">
-                    @if (unsubmitted > 0)
-                    {
-                        @* Hidden once every ready disc is submitted/imported — resubmit only via Reset. Disabled
-                           until the release details TheDiscDB requires are filled in. *@
-                        var missing = ContributionRequirements.Missing(release);
-                        <button class="btn btn-sm btn-success" disabled="@(missing.Count > 0)" @onclick="() => SubmitReleaseAsync(release)">
-                            Submit release to TheDiscDB (@readyDiscs.Count disc@(readyDiscs.Count == 1 ? "" : "s"))
-                        </button>
-                        @if (missing.Count > 0)
+                var autoSubmit = !release.ContributionSkipped && Session.CanSubmitAutomatically && readyDiscs.Count > 0;
+                <div class="editor-actions">
+                    <span class="save-state @(_saveError is not null ? "text-danger" : "text-muted")" role="status">
+                        @if (_saveError is { } saveError)
                         {
-                            <span class="text-warning small">TheDiscDB needs: @ContributionRequirements.Describe(missing).</span>
+                            <span>Couldn't save: @saveError</span>
+                            <button class="btn btn-sm btn-link p-0 align-baseline" type="button" @onclick="() => SaveChangesAsync(release)">Retry</button>
                         }
-                    }
-                    else
+                        else if (_saving)
+                        {
+                            <span>Saving…</span>
+                        }
+                        else
+                        {
+                            <span>✓ Changes save as you go</span>
+                        }
+                    </span>
+                    @if (release.PromotedAt is null)
                     {
-                        <span class="text-success small align-self-center">
-                            @(release.AllImported ? "Imported into TheDiscDB ✓" : "All discs submitted ✓")
-                        </span>
+                        <button class="btn btn-sm btn-outline-primary" type="button" disabled="@(!plan.CanPromote || busy)"
+                                title="@(plan.CanPromote ? $"Move {plan.Moves.Count} file(s) out of staging into {plan.DestinationDirectory}" : string.Join(" ", plan.Problems))"
+                                @onclick="() => PromoteAsync(release)">
+                            @if (busy)
+                            {
+                                <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                            }
+                            Promote to library
+                        </button>
                     }
-                    @if (release.Discs.Any(d => d.ContributeSubmitted))
+                    @if (autoSubmit && unsubmitted > 0)
                     {
-                        <button class="btn btn-sm btn-outline-danger"
+                        <button class="btn btn-sm btn-primary" type="button" disabled="@(missingDetails.Count > 0)" @onclick="() => SubmitReleaseAsync(release)">
+                            Submit to TheDiscDB (@readyDiscs.Count disc@(readyDiscs.Count == 1 ? "" : "s"))
+                        </button>
+                    }
+                    else if (autoSubmit)
+                    {
+                        <span class="text-success small">@(release.AllImported ? "Imported into TheDiscDB ✓" : "All discs submitted ✓")</span>
+                    }
+                    @if (!release.ContributionSkipped && Session.CanSubmitAutomatically && release.Discs.Any(d => d.ContributeSubmitted))
+                    {
+                        <button class="btn btn-sm btn-link text-danger" type="button"
                                 @onclick="() => ResetReleaseSubmissionAsync(release)"
                                 title="Clear the submitted flag and stored TheDiscDB contribution ids on all discs so the release can be submitted again.">
                             Reset submission
                         </button>
                     }
+                    <span class="text-muted small ms-auto">
+                        @if (busy)
+                        {
+                            @PromoteStatus
+                        }
+                        else if (release.PromotedAt is null && plan.CanPromote)
+                        {
+                            <span>@plan.Moves.Count file(s) → <code>@plan.DestinationDirectory</code></span>
+                        }
+                    </span>
                 </div>
+                @if (release.PromotedAt is null && !plan.CanPromote && !busy)
+                {
+                    <div class="form-text mt-1 mb-0">@string.Join(" ", plan.Problems)</div>
+                }
+                @if (autoSubmit && unsubmitted > 0 && missingDetails.Count > 0)
+                {
+                    <div class="form-text text-warning mt-1 mb-0">TheDiscDB needs: @ContributionRequirements.Describe(missingDetails).</div>
+                }
+                @if (release.ContributionSkipped)
+                {
+                    <div class="form-text mt-1 mb-0">
+                        Not being contributed to TheDiscDB — use <strong>Contribute after all</strong> above to reopen it.
+                    </div>
+                }
             }
             }
 
             @* Promote is independent of TheDiscDB submission: once the ripped titles are named, the staged
                files can move into the library whether or not the user contributes. A release the background
                re-check found in TheDiscDB is read-only, but its files still sit in staging until promoted. *@
-            @if (release.PromotedAt is null && (canEdit || release.ReidentifiedAt is not null))
+            @if (release.PromotedAt is null && !canEdit && release.ReidentifiedAt is not null)
             {
                 var plan = BuildPlan(release);
                 var busy = Promoting;
@@ -1006,90 +1107,158 @@
 
     private Task NotifyChangedAsync() => OnChanged.InvokeAsync();
 
+    // Save as you go: every second, the fields that changed since the last save are written onto the freshest
+    // stored copy — only those, so a value a background job wrote meanwhile (an AI name, a rip result) isn't
+    // put back by this page's older copy. Actions that work from the store (promote, submit, split, move) save
+    // first, then let the host page reload.
+    private System.Threading.Timer? _autoSave;
+    private Release? _tracked;
+    private Dictionary<string, string?> _saved = [];
+    private bool _saving;
+    private string? _saveError;
+    private bool _disposed;
+
     private async Task SaveReleaseAsync(Release release)
     {
         _error = null;
-        try
+        await SaveChangesAsync(release);
+        if (_saveError is not null)
         {
-            // Copy only the user-editable fields onto the freshest stored copy, so worker-written rip
-            // fields (RipStatus/OutputPath) on discs aren't clobbered by this page's stale in-memory copy.
-            await ReleaseStore.UpdateAsync(release.Id, fresh => MergeUserEdits(fresh, release));
-            await NotifyChangedAsync();
+            _error = $"Save failed: {_saveError}";
+            return;
         }
-        catch (Exception ex) { _error = $"Save failed: {ex.Message}"; }
+        await NotifyChangedAsync();
     }
 
-    // Apply the grid's editable fields (release title/year/upc/asin/slug; per-disc name/format/slug; per-title
-    // DiscDbName/Type/Season/Episode/Included/PromoteToLibrary, matched by disc content hash + title index) onto the
-    // persisted aggregate. Slugs persist only what the user typed (normalized); blank means "derive the
-    // convention default at contribution time".
-    private static void MergeUserEdits(Release fresh, Release edited)
+    /// <summary>Write the fields edited since the last save; returns whether anything was written.</summary>
+    private async Task<bool> SaveChangesAsync(Release release)
     {
-        fresh.MediaTitle = edited.MediaTitle;
-        fresh.Year = edited.Year;
-        fresh.Upc = edited.Upc;
-        // A blank field left over from a suppressed synthetic ASIN keeps the sentinel (edited.Asin is the
-        // untouched in-memory value); a typed value replaces it, a cleared field nulls it.
-        fresh.Asin = edited.Asin;
-        // Box cover: whatever the editor shows — a hand-pasted URL, an upload, or a cleared field.
-        fresh.CoverUrl = string.IsNullOrWhiteSpace(edited.CoverUrl) ? null : edited.CoverUrl.Trim();
-        fresh.MediaType = edited.MediaType;
-        fresh.IsBoxset = edited.IsBoxset;
-        // The box set's movie list (names/years/TMDB ids the panel edits). Workers never touch it, so the
-        // in-memory copy is authoritative; titles reference these entries by the MovieId copied below.
-        fresh.Movies = edited.Movies;
-        // This disc's release date (yyyy-MM-dd from the date picker); blank clears it.
-        fresh.ReleaseDate = string.IsNullOrWhiteSpace(edited.ReleaseDate) ? null : edited.ReleaseDate.Trim();
-        // TMDB id: blank clears it; an id or themoviedb.org URL is normalized to the bare id (a URL also
-        // sets movie/series). Unparseable junk is ignored so we never store a bad externalId.
-        if (string.IsNullOrWhiteSpace(edited.TmdbId))
-            fresh.TmdbId = null;
-        else if (TmdbReference.TryParse(edited.TmdbId, out var tmdbId, out var tmdbKind))
+        if (!ReferenceEquals(release, _tracked)) Track(release);
+        var current = EditEntries(release).ToList();
+        var changed = current.Where(e => !_saved.TryGetValue(e.Key, out var was) || was != e.Value).ToList();
+        if (changed.Count == 0) return false;
+        _saving = true;
+        try
         {
-            fresh.TmdbId = tmdbId;
-            if (tmdbKind is not null) fresh.MediaType = tmdbKind;
-        }
-        fresh.ReleaseSlug = string.IsNullOrWhiteSpace(edited.ReleaseSlug)
-            ? null
-            : ContributionPlanBuilder.Slugify(edited.ReleaseSlug);
-        foreach (var editedDisc in edited.Discs)
-        {
-            var freshDisc = fresh.FindDisc(editedDisc.ContentHash);
-            if (freshDisc is null) continue;
-            freshDisc.DiscName = editedDisc.DiscName;
-            freshDisc.Format = editedDisc.Format;
-            freshDisc.Slug = ContributionPlanBuilder.Slugify(editedDisc.Slug);
-            foreach (var editedTitle in editedDisc.Titles)
+            await ReleaseStore.UpdateAsync(release.Id, fresh =>
             {
-                var freshTitle = freshDisc.Titles.FirstOrDefault(t => t.Index == editedTitle.Index);
-                if (freshTitle is null) continue;
-                freshTitle.DiscDbName = editedTitle.DiscDbName;
-                freshTitle.Type = editedTitle.Type;
-                freshTitle.Season = editedTitle.Season;
-                freshTitle.Episode = editedTitle.Episode;
-                freshTitle.Included = editedTitle.Included;
-                freshTitle.PromoteToLibrary = editedTitle.PromoteToLibrary;
-                // The same suggestion run (not a newer one that landed since): keep whether it was used.
-                if (editedTitle.Proposal is { } ep && freshTitle.Proposal is { } fp && fp.CreatedAt == ep.CreatedAt)
-                    fp.Applied = ep.Applied;
-                // Box set: which movie (in fresh.Movies) this title belongs to.
-                freshTitle.MovieId = editedTitle.MovieId;
-                // A split title's episodes, matched by part number; the title's own name follows them.
-                foreach (var editedPart in editedTitle.Parts)
+                foreach (var entry in changed) entry.Apply(fresh);
+                foreach (var title in fresh.Discs.SelectMany(d => d.Titles)) TitleSplit.SyncTitle(title);
+            });
+            foreach (var entry in changed) _saved[entry.Key] = entry.Value;
+            _saveError = null;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _saveError = ex.Message;
+            return false;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // Start tracking a release object (the host page hands a fresh one after each reload): what it holds now
+    // counts as saved.
+    private void Track(Release release)
+    {
+        _tracked = release;
+        _saved = EditEntries(release).ToDictionary(e => e.Key, e => e.Value);
+    }
+
+    private async Task AutoSaveTickAsync()
+    {
+        if (_disposed || !_open || _saving || Release is not { } release || release.Identified || release.AllImported) return;
+        if (await SaveChangesAsync(release)) StateHasChanged();
+    }
+
+    /// <summary>One editable value: a stable key, its value as text (for spotting changes), and how to copy it onto
+    /// the stored release.</summary>
+    private sealed record EditEntry(string Key, string? Value, Action<Release> Apply);
+
+    // Every field the editor lets the user change, and how each is written: the release's details, each disc's
+    // name/format/slug (matched by content hash), each title's naming and inclusion (by index), and each split
+    // episode's (by part number). Slugs store only what was typed, normalized; blank means "use the default".
+    private static IEnumerable<EditEntry> EditEntries(Release e)
+    {
+        yield return new("title", e.MediaTitle, f => f.MediaTitle = e.MediaTitle);
+        yield return new("year", e.Year?.ToString(), f => f.Year = e.Year);
+        yield return new("upc", e.Upc, f => f.Upc = e.Upc);
+        // A blank field left over from a suppressed synthetic ASIN keeps the sentinel (e.Asin is the untouched
+        // in-memory value); a typed value replaces it, a cleared field nulls it.
+        yield return new("asin", e.Asin, f => f.Asin = e.Asin);
+        yield return new("cover", e.CoverUrl, f => f.CoverUrl = string.IsNullOrWhiteSpace(e.CoverUrl) ? null : e.CoverUrl.Trim());
+        yield return new("type", e.MediaType, f => f.MediaType = e.MediaType);
+        yield return new("boxset", e.IsBoxset.ToString(), f => f.IsBoxset = e.IsBoxset);
+        // The box set's movie list: workers never touch it, so the edited copy is authoritative.
+        yield return new("movies", System.Text.Json.JsonSerializer.Serialize(e.Movies), f => f.Movies = e.Movies);
+        yield return new("release-date", e.ReleaseDate, f => f.ReleaseDate = string.IsNullOrWhiteSpace(e.ReleaseDate) ? null : e.ReleaseDate.Trim());
+        yield return new("release-title", e.ReleaseTitle, f => f.ReleaseTitle = e.ReleaseTitle);
+        // TMDB id: blank clears it; an id or themoviedb.org URL is stored as the bare id (a URL also sets movie or
+        // series). Unparseable text is ignored, so a bad externalId is never stored.
+        yield return new("tmdb", e.TmdbId, f =>
+        {
+            if (string.IsNullOrWhiteSpace(e.TmdbId)) f.TmdbId = null;
+            else if (TmdbReference.TryParse(e.TmdbId, out var id, out var kind))
+            {
+                f.TmdbId = id;
+                if (kind is not null) f.MediaType = kind;
+            }
+        });
+        yield return new("release-slug", e.ReleaseSlug,
+            f => f.ReleaseSlug = string.IsNullOrWhiteSpace(e.ReleaseSlug) ? null : ContributionPlanBuilder.Slugify(e.ReleaseSlug));
+
+        foreach (var disc in e.Discs)
+        {
+            var hash = disc.ContentHash;
+            ReleaseDisc? D(Release f) => f.FindDisc(hash);
+            yield return new($"{hash}/name", disc.DiscName, f => { if (D(f) is { } d) d.DiscName = disc.DiscName; });
+            yield return new($"{hash}/format", disc.Format, f => { if (D(f) is { } d) d.Format = disc.Format; });
+            yield return new($"{hash}/slug", disc.Slug, f => { if (D(f) is { } d) d.Slug = ContributionPlanBuilder.Slugify(disc.Slug); });
+
+            foreach (var title in disc.Titles)
+            {
+                var key = $"{hash}/{title.Index}";
+                ReleaseTitle? T(Release f) => D(f)?.Titles.FirstOrDefault(t => t.Index == title.Index);
+                yield return new($"{key}/name", title.DiscDbName, f => { if (T(f) is { } t) t.DiscDbName = title.DiscDbName; });
+                yield return new($"{key}/type", title.Type, f => { if (T(f) is { } t) t.Type = title.Type; });
+                yield return new($"{key}/season", title.Season?.ToString(), f => { if (T(f) is { } t) t.Season = title.Season; });
+                yield return new($"{key}/episode", title.Episode?.ToString(), f => { if (T(f) is { } t) t.Episode = title.Episode; });
+                yield return new($"{key}/included", title.Included.ToString(), f => { if (T(f) is { } t) t.Included = title.Included; });
+                yield return new($"{key}/library", title.PromoteToLibrary.ToString(), f => { if (T(f) is { } t) t.PromoteToLibrary = title.PromoteToLibrary; });
+                yield return new($"{key}/movie", title.MovieId?.ToString(), f => { if (T(f) is { } t) t.MovieId = title.MovieId; });
+                // Whether a suggestion was used — only onto the same suggestion run, not a newer one.
+                if (title.Proposal is { } proposal)
+                    yield return new($"{key}/proposal/{proposal.CreatedAt:O}", proposal.Applied.ToString(),
+                        f => { if (T(f)?.Proposal is { } fp && fp.CreatedAt == proposal.CreatedAt) fp.Applied = proposal.Applied; });
+
+                foreach (var part in title.Parts)
                 {
-                    if (freshTitle.Parts.FirstOrDefault(p => p.Number == editedPart.Number) is not { } freshPart) continue;
-                    if (editedPart.Proposal is { } epp && freshPart.Proposal is { } fpp && fpp.CreatedAt == epp.CreatedAt)
-                        fpp.Applied = epp.Applied;
-                    freshPart.Name = string.IsNullOrWhiteSpace(editedPart.Name) ? null : editedPart.Name.Trim();
-                    freshPart.Type = editedPart.Type;
-                    freshPart.Season = editedPart.Season;
-                    freshPart.Episode = editedPart.Episode;
-                    freshPart.PromoteToLibrary = editedPart.PromoteToLibrary;
+                    var pkey = $"{key}/part{part.Number}";
+                    TitlePart? P(Release f) => T(f)?.Parts.FirstOrDefault(x => x.Number == part.Number);
+                    yield return new($"{pkey}/name", part.Name,
+                        f => { if (P(f) is { } x) x.Name = string.IsNullOrWhiteSpace(part.Name) ? null : part.Name.Trim(); });
+                    yield return new($"{pkey}/type", part.Type, f => { if (P(f) is { } x) x.Type = part.Type; });
+                    yield return new($"{pkey}/season", part.Season?.ToString(), f => { if (P(f) is { } x) x.Season = part.Season; });
+                    yield return new($"{pkey}/episode", part.Episode?.ToString(), f => { if (P(f) is { } x) x.Episode = part.Episode; });
+                    yield return new($"{pkey}/library", part.PromoteToLibrary.ToString(), f => { if (P(f) is { } x) x.PromoteToLibrary = part.PromoteToLibrary; });
+                    if (part.Proposal is { } pp)
+                        yield return new($"{pkey}/proposal/{pp.CreatedAt:O}", pp.Applied.ToString(),
+                            f => { if (P(f)?.Proposal is { } fp && fp.CreatedAt == pp.CreatedAt) fp.Applied = pp.Applied; });
                 }
-                TitleSplit.SyncTitle(freshTitle);
             }
         }
     }
+
+    // The release title as the form shows it: the synthetic "LABEL (Label)" placeholder a disc-label release
+    // starts with reads as blank.
+    private static string ReleaseTitleInput(Release release) =>
+        LabelRelease.IsSyntheticTitle(release.ReleaseTitle) ? "" : release.ReleaseTitle ?? "";
+
+    private static void SetReleaseTitle(Release release, string? value) =>
+        release.ReleaseTitle = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     // Pure plan (stubbed file probe — no I/O) recomputed each render: gates the Promote button, feeds the
     // disabled-state tooltip, and live-previews the destination folder as the user edits Title/Year/Type.
@@ -1152,7 +1321,517 @@
         Ai.Changed += OnAiChanged;
         Splits.Changed += OnSplitsChanged;
         _wasPromoting = Promoting;
+        _autoSave = new System.Threading.Timer(_ => _ = InvokeAsync(AutoSaveTickAsync), null,
+            TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
     }
+
+    // The host page hands a fresh release object after each reload: save anything still pending on the old
+    // one, then take the new one's values as the saved baseline.
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ReferenceEquals(Release, _tracked)) return;
+        if (_tracked is { } old && old.Id == Release.Id) await SaveChangesAsync(old);
+        Track(Release);
+    }
+
+    // ---- Editor layout: release details, disc tabs, grouped titles ----
+
+    // Release details panel: null until the user toggles it, then their choice. By default it's open while
+    // something TheDiscDB needs is missing, and closed once the details are complete.
+    private bool? _detailsOpen;
+    private bool _helpConventions;
+    private bool _helpNaming;
+    private bool _helpTypes;
+    // The disc whose tab is showing (content hash); the first disc when unset or gone.
+    private string? _discTab;
+    // The disc whose "⋯" menu is open.
+    private string? _discMenu;
+    // ---- Why a title is left out ----
+
+    /// <summary>A short line under a title's name: a badge and a sentence.</summary>
+    private sealed record TitleNoteInfo(string Label, string Text, string Css);
+
+    // The disc's playlist graph (play-alls, duplicates, region variants, alternate cuts, decoys), worked out
+    // from the scan MakeMKV already did, cached per disc for the life of the editor.
+    private readonly Dictionary<string, IReadOnlyDictionary<int, Riparr.Core.Evidence.TitleRole>> _roles = [];
+
+    private Riparr.Core.Evidence.TitleRole? RoleOf(ReleaseDisc disc, ReleaseTitle title)
+    {
+        if (!Opts.CurrentValue.Features.PlaylistGraph || disc.DiscInfo.Titles.Count < 2) return null;
+        if (!_roles.TryGetValue(disc.ContentHash, out var roles))
+        {
+            var preferred = Riparr.Core.Tracks.TrackSelector.ParseLanguages(Opts.CurrentValue.Tracks.PreferredAudioLanguages);
+            _roles[disc.ContentHash] = roles = Riparr.Core.Evidence.PlaylistGraph.Classify(disc.DiscInfo.Titles, preferred);
+        }
+        return roles.GetValueOrDefault(title.Index);
+    }
+
+    // A related title as the user sees it: its name, else the AI's suggested name, else its length.
+    private static string TitleRef(ReleaseDisc disc, int index) =>
+        disc.Titles.FirstOrDefault(t => t.Index == index) is { } t
+            ? !string.IsNullOrWhiteSpace(t.DiscDbName) ? $"\"{t.DiscDbName}\""
+              : !string.IsNullOrWhiteSpace(t.Proposal?.Name) ? $"\"{t.Proposal.Name}\""
+              : $"the {t.Duration} title"
+            : $"title {index}";
+
+    private static string TitleRefs(ReleaseDisc disc, IReadOnlyList<int> indexes)
+    {
+        var refs = indexes.Select(i => TitleRef(disc, i)).ToList();
+        return refs.Count switch
+        {
+            0 => "other titles",
+            1 => refs[0],
+            <= 4 => string.Join(", ", refs[..^1]) + " and " + refs[^1],
+            _ => $"{refs.Count} other titles",
+        };
+    }
+
+    private TitleNoteInfo? TitleNote(ReleaseDisc disc, ReleaseTitle title)
+    {
+        var role = RoleOf(disc, title);
+        var kind = role?.Kind ?? Riparr.Core.Evidence.TitleRoleKind.Distinct;
+        var related = role?.Related ?? [];
+        var note = kind switch
+        {
+            Riparr.Core.Evidence.TitleRoleKind.PlayAll =>
+                new TitleNoteInfo("Play all", $"Plays {TitleRefs(disc, related)} back to back", "bg-secondary"),
+            Riparr.Core.Evidence.TitleRoleKind.Duplicate =>
+                new TitleNoteInfo("Duplicate", $"Same video as {TitleRefs(disc, related)}", "bg-secondary"),
+            Riparr.Core.Evidence.TitleRoleKind.RegionVariant =>
+                new TitleNoteInfo("Region variant", $"Same as {TitleRefs(disc, related)} with a different intro", "bg-secondary"),
+            Riparr.Core.Evidence.TitleRoleKind.BranchCut =>
+                new TitleNoteInfo("Alternate cut", $"Shares most of its video with {TitleRefs(disc, related)}", "bg-info text-dark"),
+            Riparr.Core.Evidence.TitleRoleKind.Decoy =>
+                new TitleNoteInfo("Possible decoy", $"Same length and clips as {TitleRefs(disc, related)} in a different order: copy protection", "bg-warning text-dark"),
+            _ => null,
+        };
+        if (note is not null) return note;
+        if (title.Included) return null;
+
+        // Left out for no playlist reason: the AI said so, or it was unticked.
+        if (title.Proposal is { Contribute: false } p)
+            return new TitleNoteInfo("Left out", string.IsNullOrWhiteSpace(p.Reason) ? "Not worth contributing" : p.Reason, "bg-secondary");
+        return title.OutputPath is null
+            ? new TitleNoteInfo("Not ripped", "Unticked when the disc was ripped", "bg-secondary")
+            : new TitleNoteInfo("Left out", "You unticked it", "bg-secondary");
+    }
+
+    // Discs whose left-out titles are expanded.
+    private readonly HashSet<string> _showLeftOut = [];
+
+    private bool DetailsOpen(Release release) =>
+        _detailsOpen ?? (string.IsNullOrWhiteSpace(release.MediaTitle)
+                         || (!release.ContributionSkipped && ContributionRequirements.Missing(release).Count > 0));
+
+    private void ToggleDetails(Release release) => _detailsOpen = !DetailsOpen(release);
+
+    private ReleaseDisc? SelectedDisc(List<ReleaseDisc> discs) =>
+        discs.FirstOrDefault(d => d.ContentHash == _discTab) ?? discs.FirstOrDefault();
+
+    private void SelectDisc(ReleaseDisc disc)
+    {
+        _discTab = disc.ContentHash;
+        _discMenu = null;
+    }
+
+    private void ToggleLeftOut(ReleaseDisc disc)
+    {
+        if (!_showLeftOut.Remove(disc.ContentHash)) _showLeftOut.Add(disc.ContentHash);
+    }
+
+    private static string GroupKey(string? label) => $"group-{label ?? "left-out"}";
+
+    // Kept titles (and split-off episodes) on a disc that still need a name: the tab's badge.
+    private static int UnnamedCount(ReleaseDisc disc) => disc.Titles
+        .Where(t => t.Included)
+        .Sum(t => t.IsSplit
+            ? t.Parts.Count(p => string.IsNullOrWhiteSpace(p.Name))
+            : string.IsNullOrWhiteSpace(t.DiscDbName) ? 1 : 0);
+
+    // A disc's kept titles in groups by what they are: main features, episodes, then extras. Grouping
+    // follows the Type, so a title moves group when its type changes.
+    private static List<(string Label, List<ReleaseTitle> Titles)> TitleGroups(ReleaseDisc disc)
+    {
+        var kept = disc.Titles.Where(t => t.Included).OrderBy(t => t.Index).ToList();
+        var groups = new List<(string, List<ReleaseTitle>)>();
+        void Add(string label, Func<ReleaseTitle, bool> belongs)
+        {
+            var titles = kept.Where(belongs).ToList();
+            if (titles.Count > 0) groups.Add((label, titles));
+        }
+        Add("Main feature", t => t.Type == "MainMovie");
+        Add("Episodes", t => t.Type == "Episode");
+        Add("Extras", t => t.Type is not ("MainMovie" or "Episode"));
+        return groups;
+    }
+
+    // Titles whose MakeMKV details row is open ("{content hash}/{title index}").
+    private readonly HashSet<string> _titleDetails = [];
+
+    private bool DetailsShown(ReleaseDisc disc, ReleaseTitle title) => _titleDetails.Contains($"{disc.ContentHash}/{title.Index}");
+
+    private void ToggleTitleDetails(ReleaseDisc disc, ReleaseTitle title)
+    {
+        var key = $"{disc.ContentHash}/{title.Index}";
+        if (!_titleDetails.Remove(key)) _titleDetails.Add(key);
+    }
+
+    private static string DetailsKey(ReleaseTitle title) => $"details-{title.Index}";
+
+    // "English · Dolby Digital 5.1 · commentary": one stream, as MakeMKV reported it.
+    private static string DescribeTrack(LocalTrack t)
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(t.LangName)) parts.Add(t.LangName);
+        else if (!string.IsNullOrWhiteSpace(t.LangCode)) parts.Add(t.LangCode);
+        var codec = !string.IsNullOrWhiteSpace(t.CodecLong) ? t.CodecLong : t.CodecShort;
+        if (!string.IsNullOrWhiteSpace(codec)) parts.Add(codec);
+        if (t.Type == TrackType.Audio && !string.IsNullOrWhiteSpace(t.ChannelLayout)) parts.Add(t.ChannelLayout);
+        else if (t.Type == TrackType.Audio && t.Channels is int ch) parts.Add($"{ch} ch");
+        if (t.Type == TrackType.Video)
+        {
+            if (!string.IsNullOrWhiteSpace(t.VideoSize)) parts.Add(t.VideoSize);
+            if (!string.IsNullOrWhiteSpace(t.AspectRatio)) parts.Add(t.AspectRatio);
+        }
+        if (t.IsCommentary) parts.Add("commentary");
+        if (t.IsDescriptiveAudio) parts.Add("audio description");
+        if (t.IsForcedSubtitle) parts.Add("forced");
+        if (!string.IsNullOrWhiteSpace(t.Name) && !parts.Contains(t.Name, StringComparer.OrdinalIgnoreCase)) parts.Add(t.Name);
+        return parts.Count > 0 ? string.Join(" · ", parts) : $"Stream {t.Index}";
+    }
+
+    // The MakeMKV details row: where the file is, what the disc says about the title, and its streams.
+    private RenderFragment TitleDetails(ReleaseDisc disc, ReleaseTitle title) => __builder =>
+    {
+        var local = disc.DiscInfo.Titles.FirstOrDefault(t => t.Index == title.Index);
+        var tracks = local?.Tracks ?? [];
+                                        <div class="mkv-details">
+                                            <dl>
+                                                <dt>Title</dt><dd>#@title.Index@(local?.OriginalTitleId is { Length: > 0 } dvdTitle ? $" (disc title {dvdTitle})" : "")</dd>
+                                                <dt>Ripped file</dt>
+                                                <dd>
+                                                    @if (title.OutputPath is { } p)
+                                                    {
+                                                        <span>@System.IO.Path.GetFileName(p)</span>
+                                                        <code class="d-block">@System.IO.Path.GetDirectoryName(p)</code>
+                                                    }
+                                                    else
+                                                    {
+                                                        <span class="text-muted">not ripped</span>
+                                                    }
+                                                </dd>
+                                                @if (!string.IsNullOrWhiteSpace(title.SourceFile))
+                                                {
+                                                    <dt>Source</dt><dd>@title.SourceFile</dd>
+                                                }
+                                                <dt>Length</dt><dd>@title.Duration · @title.DisplaySize</dd>
+                                                <dt>Chapters</dt><dd>@title.Chapters</dd>
+                                                <dt>Segments</dt><dd>@(string.IsNullOrWhiteSpace(title.SegmentMap) ? "—" : title.SegmentMap)</dd>
+                                                @* A DVD's "comment" is just its internal id (B1, F1); a Blu-ray's is the authoring label. *@
+                                                @if (local is { Comment.Length: > 0 } && disc.Format != "DVD")
+                                                {
+                                                    <dt>Authoring label</dt><dd>@local.Comment</dd>
+                                                }
+                                                @if (local is { SourceDescription.Length: > 0 })
+                                                {
+                                                    <dt>MakeMKV says</dt><dd>@local.SourceDescription</dd>
+                                                }
+                                                @if (!string.IsNullOrWhiteSpace(title.TrackSummary))
+                                                {
+                                                    <dt>Rip kept</dt><dd>@title.TrackSummary</dd>
+                                                }
+                                            </dl>
+                                            @if (tracks.Count > 0)
+                                            {
+                                                <div class="mkv-tracks">
+                                                    @foreach (var (kind, label) in new[] { (TrackType.Video, "Video"), (TrackType.Audio, "Audio"), (TrackType.Subtitles, "Subtitles") })
+                                                    {
+                                                        var ofKind = tracks.Where(t => t.Type == kind).ToList();
+                                                        if (ofKind.Count == 0) continue;
+                                                        <div>
+                                                            <div class="mkv-tracks-head">@label · @ofKind.Count</div>
+                                                            <ul>
+                                                                @foreach (var t in ofKind)
+                                                                {
+                                                                    <li>@DescribeTrack(t)</li>
+                                                                }
+                                                            </ul>
+                                                        </div>
+                                                    }
+                                                </div>
+                                            }
+                                        </div>
+    };
+
+    // One title's rows: the title itself, its split proposal strip, and its split-off episodes.
+    private RenderFragment TitleRows(Release release, ReleaseDisc disc, ReleaseTitle title, bool isSeries) => __builder =>
+    {
+                            <tr @key="title.Index" class="@(!title.Included ? "left-out-row" : string.IsNullOrWhiteSpace(title.DiscDbName) && !title.IsSplit ? "needs-name" : "")">
+                                <td class="title-cell">
+                                    @if (title.OutputPath is { } path)
+                                    {
+                                        @* Sheets are only kept until the release is promoted (then the cleanup removes them). *@
+                                        @if (title.HasContactSheet && release.PromotedAt is null && Opts.CurrentValue.Features.ContactSheets)
+                                        {
+                                            var sheetUrl = $"api/media/{release.Id}/{disc.DiscNumber}/{title.Index}/sheet.jpg";
+                                            <a class="d-block" href="@sheetUrl" target="_blank" title="Open the contact sheet full size">
+                                                <img class="contact-sheet-thumb" src="@sheetUrl" alt="Frames from title @title.Index" loading="lazy" />
+                                            </a>
+                                        }
+                                        <button type="button" class="details-toggle" aria-expanded="@DetailsShown(disc, title)"
+                                                title="@path" @onclick="() => ToggleTitleDetails(disc, title)">
+                                            <span aria-hidden="true">@(DetailsShown(disc, title) ? "▾" : "▸")</span> MakeMKV details
+                                        </button>
+                                        @if (title.IsSplit && release.PromotedAt is null)
+                                        {
+                                            <button type="button" class="btn btn-link btn-sm p-0 small" @onclick="() => UnsplitAsync(release, disc, title)"
+                                                    title="Delete the episode files and keep this title whole">Undo split</button>
+                                        }
+                                        else if (CanOfferSplit(release, title, isSeries) && !SplitStripVisible(disc, title))
+                                        {
+                                            <button type="button" class="btn btn-link btn-sm p-0 small" @onclick="() => OpenSplitEditor(disc, title)"
+                                                    title="This title holds several episodes: split it at the chapters where they start">Split by chapter…</button>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <span class="title-file">Not ripped</span>
+                                        <button type="button" class="details-toggle" aria-expanded="@DetailsShown(disc, title)"
+                                                @onclick="() => ToggleTitleDetails(disc, title)">
+                                            <span aria-hidden="true">@(DetailsShown(disc, title) ? "▾" : "▸")</span> MakeMKV details
+                                        </button>
+                                    }
+                                </td>
+                                <td>
+                                    <div class="name-cell">
+                                    <div class="media-stack">
+                                        @if (title.OutputPath is { } playPath)
+                                        {
+                                            <MediaLinks ReleaseId="release.Id" DiscNumber="disc.DiscNumber" TitleIndex="title.Index" OutputPath="@playPath" Stacked="true" />
+                                        }
+                                    </div>
+                                    <div class="name-fields">
+                                    <input class="form-control form-control-sm quiet" @bind="title.DiscDbName"
+                                           title="@(title.IsSplit ? "Named after its episodes below: TheDiscDB keeps the whole title as one item" : NameHint(title))"
+                                           placeholder="@(title.IsSplit ? "Name the episodes below" : "Name…")"
+                                           disabled="@(!title.Included || title.IsSplit)" />
+                                    @if (title.Proposal is { } proposal)
+                                    {
+                                        @* One line: confidence chip + the suggested name (truncated); click to use it.
+                                           Once it's the name, only the chip stays (hover for the reason). *@
+                                        var applied = string.Equals(proposal.Name, title.DiscDbName, StringComparison.Ordinal);
+                                        @* A left-out title (menu, logo, warning) keeps its suggestion clickable: using it
+                                           puts the title back in the contribution. *@
+                                        <button type="button" class="ai-hint" disabled="@(applied || (!title.Included && proposal.Contribute))"
+                                                title="@(applied ? ProposalTooltip(proposal) : $"Use \"{proposal.Name}\": {ProposalTooltip(proposal)}")"
+                                                @onclick="() => UseProposal(title, proposal)">
+                                            <span class="badge @ConfidenceCss(proposal.Confidence)">AI @proposal.Confidence.ToString("P0")</span>
+                                            @if (!applied)
+                                            {
+                                                <span class="ai-hint-name">@proposal.Name</span>
+                                            }
+                                        </button>
+                                    }
+                                    @if (TitleNote(disc, title) is { } note)
+                                    {
+                                        @* Why the title is left out (play-all, duplicate…), or what's unusual about a kept one. *@
+                                        <div class="title-note" title="@note.Text">
+                                            <span class="badge @note.Css">@note.Label</span>
+                                            <span class="title-note-text">@note.Text</span>
+                                        </div>
+                                    }
+                                    </div>
+                                    </div>
+                                </td>
+                                <td>
+                                    @* Options mirror the itemType vocabulary the DiscDB catalogue actually uses;
+                                       Episode is only offered on TV releases. *@
+                                    <select class="form-select form-select-sm quiet" @bind="title.Type" disabled="@(!title.Included || title.IsSplit)">
+                                        @if (title.Type is not ("MainMovie" or "Episode" or "Extra" or "Trailer" or "DeletedScene" or "Featurette" or "Interview" or "Short" or "Scene" or "Music" or "Other"))
+                                        {
+                                            <option value="@title.Type">@title.Type</option>
+                                        }
+                                        <option value="MainMovie">Main Movie</option>
+                                        @if (isSeries || title.Type == "Episode")
+                                        {
+                                            <option value="Episode">Episode</option>
+                                        }
+                                        <option value="Extra">Extra</option>
+                                        <option value="Trailer">Trailer</option>
+                                        <option value="DeletedScene">Deleted Scene</option>
+                                        <option value="Featurette">Featurette</option>
+                                        <option value="Interview">Interview</option>
+                                        <option value="Short">Short</option>
+                                        <option value="Scene">Scene</option>
+                                        <option value="Music">Music</option>
+                                        <option value="Other">Other</option>
+                                    </select>
+                                </td>
+                                @if (isSeries)
+                                {
+                                    <td>
+                                        @if (title.Type == "Episode")
+                                        {
+                                            <div class="season-ep">
+                                                <input class="form-control form-control-sm quiet" type="number" value="@title.Season" aria-label="Season"
+                                                       @onchange="e => title.Season = ParseNullableInt(e.Value?.ToString())" placeholder="S"
+                                                       disabled="@(!title.Included || title.IsSplit)" />
+                                                <input class="form-control form-control-sm quiet" type="number" value="@title.Episode" aria-label="Episode"
+                                                       @onchange="e => title.Episode = ParseNullableInt(e.Value?.ToString())" placeholder="E"
+                                                       disabled="@(!title.Included || title.IsSplit)" />
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            @* Not an episode: a dash under both the season and the episode. *@
+                                            <div class="season-ep" aria-label="No season or episode">
+                                                <span class="se-dash">—</span>
+                                                <span class="se-dash">—</span>
+                                            </div>
+                                        }
+                                    </td>
+                                }
+                                @if (release.IsBoxset && !isSeries)
+                                {
+                                    <td>
+                                        @* Every title — main feature or extra — picks its movie here; the movies panel
+                                           defines the options. Unassigned promotes to the set-level folder. *@
+                                        <select class="form-select form-select-sm quiet" value="@(title.MovieId?.ToString() ?? "")"
+                                                @onchange="e => SetTitleMovie(title, e.Value?.ToString())"
+                                                disabled="@(!title.Included)">
+                                            <option value="">(unassigned)</option>
+                                            @foreach (var m in release.Movies)
+                                            {
+                                                <option value="@m.Id">@(string.IsNullOrWhiteSpace(m.Name) ? "(unnamed movie)" : m.Name)</option>
+                                            }
+                                        </select>
+                                    </td>
+                                }
+                                <td class="text-nowrap">
+                                    <span>@title.Duration</span>
+                                    <span class="d-block text-muted small">@title.DisplaySize</span>
+                                </td>
+                                <td>
+                                    <div class="include-pills">
+                                        <button type="button" class="include-pill @(title.Included ? "on" : "")" aria-pressed="@title.Included"
+                                                @onclick="() => SetIncluded(title, !title.Included)"
+                                                title="@(title.Included ? "Part of the TheDiscDB contribution: click to leave this title out" : "Left out of TheDiscDB: click to put it back")">
+                                            @(title.Included ? "✓ " : "")TheDiscDB
+                                        </button>
+                                        @* A split title's episodes each have their own Library pill below. *@
+                                        @if (title.IsSplit)
+                                        {
+                                            <span class="include-note" title="Each episode below has its own Library pill">Library per episode</span>
+                                        }
+                                        else
+                                        {
+                                            var inLibrary = title.Included && title.PromoteToLibrary;
+                                            <button type="button" class="include-pill @(inLibrary ? "on" : "")" aria-pressed="@inLibrary"
+                                                    disabled="@(!title.Included)"
+                                                    @onclick="() => title.PromoteToLibrary = !title.PromoteToLibrary"
+                                                    title="@(!title.Included ? "Left out of TheDiscDB, so not in the library either" : inLibrary ? "Copied into your media library on promote: click to only contribute it" : "Only contributed: click to also copy it into your media library")">
+                                                @(inLibrary ? "✓ " : "")Library
+                                            </button>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                            @if (DetailsShown(disc, title))
+                            {
+                                <tr @key="DetailsKey(title)" class="mkv-details-row">
+                                    <td></td>
+                                    <td colspan="@(GridColumns(release, isSeries) - 1)">@TitleDetails(disc, title)</td>
+                                </tr>
+                            }
+                            @if (SplitStripVisible(disc, title) && release.PromotedAt is null)
+                            {
+                                <tr @key="SplitKey(title)" class="split-row">
+                                    <td></td>
+                                    <td colspan="@(GridColumns(release, isSeries) - 1)">@SplitStrip(release, disc, title)</td>
+                                </tr>
+                            }
+                            @foreach (var part in title.Parts.OrderBy(p => p.Number))
+                            {
+                                <tr @key="PartKey(title, part)" class="split-part @(string.IsNullOrWhiteSpace(part.Name) && title.Included ? "needs-name" : "")">
+                                    <td class="title-cell">
+                                        @if (part.HasContactSheet && release.PromotedAt is null && Opts.CurrentValue.Features.ContactSheets)
+                                        {
+                                            var partSheetUrl = $"api/media/{release.Id}/{disc.DiscNumber}/{title.Index}/part/{part.Number}/sheet.jpg";
+                                            <a class="d-block" href="@partSheetUrl" target="_blank" title="Open the contact sheet full size">
+                                                <img class="contact-sheet-thumb" src="@partSheetUrl" alt="Frames from episode @part.Number of title @title.Index" loading="lazy" />
+                                            </a>
+                                        }
+                                        <span class="title-file" title="@part.OutputPath">↳ #@title.Index.@part.Number · chapters @part.FirstChapter–@part.LastChapter</span>
+                                    </td>
+                                    <td>
+                                        <div class="name-cell">
+                                        <div class="media-stack">
+                                            @if (part.OutputPath is { } partPath)
+                                            {
+                                                <MediaLinks ReleaseId="release.Id" DiscNumber="disc.DiscNumber" TitleIndex="title.Index" Part="part.Number" OutputPath="@partPath" Stacked="true" />
+                                            }
+                                        </div>
+                                        <div class="name-fields">
+                                        <input class="form-control form-control-sm quiet" @bind="part.Name" @bind:after="() => TitleSplit.SyncTitle(title)"
+                                               placeholder="Episode name…" disabled="@(!title.Included)" />
+                                        @if (part.Proposal is { } partProposal)
+                                        {
+                                            var partApplied = string.Equals(partProposal.Name, part.Name, StringComparison.Ordinal);
+                                            <button type="button" class="ai-hint" disabled="@(partApplied || !title.Included)"
+                                                    title="@(partApplied ? ProposalTooltip(partProposal) : $"Use \"{partProposal.Name}\": {ProposalTooltip(partProposal)}")"
+                                                    @onclick="() => UsePartProposal(title, part, partProposal)">
+                                                <span class="badge @ConfidenceCss(partProposal.Confidence)">AI @partProposal.Confidence.ToString("P0")</span>
+                                                @if (!partApplied)
+                                                {
+                                                    <span class="ai-hint-name">@partProposal.Name</span>
+                                                }
+                                            </button>
+                                        }
+                                        </div>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <select class="form-select form-select-sm quiet" @bind="part.Type" @bind:after="() => TitleSplit.SyncTitle(title)"
+                                                disabled="@(!title.Included)">
+                                            <option value="Episode">Episode</option>
+                                            <option value="Extra">Extra</option>
+                                            <option value="Featurette">Featurette</option>
+                                            <option value="Other">Other</option>
+                                        </select>
+                                    </td>
+                                    @if (isSeries)
+                                    {
+                                        <td>
+                                            <div class="season-ep">
+                                                <input class="form-control form-control-sm quiet" type="number" value="@part.Season" aria-label="Season"
+                                                       @onchange="e => SetPartNumber(title, part, season: e.Value?.ToString())"
+                                                       placeholder="S" disabled="@(!title.Included)" />
+                                                <input class="form-control form-control-sm quiet" type="number" value="@part.Episode" aria-label="Episode"
+                                                       @onchange="e => SetPartNumber(title, part, episode: e.Value?.ToString())"
+                                                       placeholder="E" disabled="@(!title.Included)" />
+                                            </div>
+                                        </td>
+                                    }
+                                    @if (release.IsBoxset && !isSeries)
+                                    {
+                                        <td></td>
+                                    }
+                                    <td class="text-nowrap">@part.Duration</td>
+                                    <td>
+                                        <div class="include-pills">
+                                            <span class="include-note" title="TheDiscDB keeps the whole title as one item: the title's TheDiscDB pill covers its episodes">with title</span>
+                                            @{ var partInLibrary = title.Included && part.PromoteToLibrary; }
+                                            <button type="button" class="include-pill @(partInLibrary ? "on" : "")" aria-pressed="@partInLibrary"
+                                                    disabled="@(!title.Included)"
+                                                    @onclick="() => part.PromoteToLibrary = !part.PromoteToLibrary"
+                                                    title="@(partInLibrary ? "Copied into your media library on promote: click to leave this episode out of it" : "Not copied into your library: click to include it")">
+                                                @(partInLibrary ? "✓ " : "")Library
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+    };
 
     // ---- Episode splitting ----
 
@@ -1167,7 +1846,7 @@
 
     // Columns of the naming grid, for the full-width proposal row.
     private static int GridColumns(Release release, bool isSeries) =>
-        9 + (isSeries ? 2 : 0) + (release.IsBoxset && !isSeries ? 1 : 0);
+        5 + (isSeries ? 1 : 0) + (release.IsBoxset && !isSeries ? 1 : 0);
 
     // A ripped title of a TV-shaped release, long enough for two of its episodes, with chapters to split
     // at and not split yet (or one Riparr already proposed splitting).
@@ -1295,7 +1974,7 @@
         try
         {
             // Unsaved names on the grid go to the store first: the parts take the title's season and episode.
-            await ReleaseStore.UpdateAsync(release.Id, fresh => MergeUserEdits(fresh, release));
+            await SaveChangesAsync(release);
             var (ok, error) = await Splits.SplitAsync(release.Id, disc.DiscNumber, title.Index, startChapters);
             if (!ok)
             {
@@ -1564,7 +2243,7 @@
         }
         var (filled, leftOut) = ProposalApplier.ApplyCounts(release);
         _aiMessage = $"Suggested {result.Proposals.Count} title(s), filled {filled} blank name(s){LeftOutNote(leftOut)}: " +
-                     $"review them, then Save. ({result.Requests} requests, {result.TotalTokens:N0} tokens)";
+                     $"review them. ({result.Requests} requests, {result.TotalTokens:N0} tokens)";
     }
 
     // Blank, included titles whose suggestion hasn't been applied yet.
@@ -1577,7 +2256,7 @@
     {
         var (filled, leftOut) = ProposalApplier.ApplyCounts(release);
         _aiMessageIsError = false;
-        _aiMessage = $"Filled {filled} name(s){LeftOutNote(leftOut)}: review them, then Save.";
+        _aiMessage = $"Filled {filled} name(s){LeftOutNote(leftOut)}: review them.";
     }
 
     private static string LeftOutNote(int leftOut) => leftOut switch
@@ -1682,6 +2361,8 @@
         Sheets.Changed -= OnSheetsChanged;
         Ai.Changed -= OnAiChanged;
         Splits.Changed -= OnSplitsChanged;
+        _disposed = true;
+        _autoSave?.Dispose();
         _debounceCts?.Cancel();
         _debounceCts?.Dispose();
     }
@@ -1915,7 +2596,7 @@
     }
 
     // Commit a chosen hit onto the single release: adopt the canonical title, set the id + media type, and
-    // fill a blank year. Persisted on Save with the rest of the editor. Returns a completed task so it
+    // fill a blank year. Saved with the rest of the editor as you go. Returns a completed task so it
     // shares the suggestions fragment's Func<TmdbHit, Task> shape with the async movie handler.
     private Task SelectReleaseHitAsync(Release release, TmdbHit hit)
     {
@@ -2088,13 +2769,6 @@
         catch (Exception ex) { _error = $"Reset failed: {ex.Message}"; }
     }
 
-    private void AddDisc(Release release)
-    {
-        // Scanning happens on the Scan page, so this one does navigate there.
-        Session.PrepareAddDiscToSet(release);
-        Nav.NavigateTo("/");
-    }
-
     // Per-disc contribution badge: reflects the last-known TheDiscDB review status once submitted.
     private static (string Text, string Color)? DiscBadge(ReleaseDisc d) =>
         !d.ContributeSubmitted ? null
@@ -2131,7 +2805,7 @@
 
     // Upload path for when the user has no URL to paste: read the picked image and
     // inline it as a data URI on CoverUrl. Self-contained (no file paths to manage), previews immediately,
-    // and round-trips through the store like any other cover; persisted on Save.
+    // and round-trips through the store like any other cover; saved as you go.
     private async Task OnCoverFileSelectedAsync(InputFileChangeEventArgs e)
     {
         var file = e.File;
@@ -2159,7 +2833,7 @@
             var base64 = Convert.ToBase64String(buffer.ToArray());
             Release.CoverUrl = $"data:{file.ContentType};base64,{base64}";
             _coverMessageIsError = false;
-            _coverMessage = "Image added — Save to keep it.";
+            _coverMessage = "Image added.";
         }
         catch (Exception ex)
         {
@@ -2183,8 +2857,193 @@
     private static string ReleaseSlugDefault(Release release) =>
         ContributionPlanBuilder.DefaultReleaseSlug(release, release.Discs.FirstOrDefault()?.Format);
 
+    // A TV disc defaults to its place in the set (disc-2, s01d02); a movie disc to its format (blu-ray, dvd-2).
     private static string DiscSlugDefault(Release release, ReleaseDisc disc) =>
-        ContributionPlanBuilder.BuildDiscSlug(disc.Format, ContributionPlanBuilder.SameFormatOrdinal(release, disc));
+        DiscNaming.Suggest(release, disc)?.Slug
+        ?? ContributionPlanBuilder.BuildDiscSlug(disc.Format, ContributionPlanBuilder.SameFormatOrdinal(release, disc));
+
+    // ---- Check release details (AI) ----
+
+    private bool _checking;
+    private ReleaseCheckResult? _check;
+
+    private async Task CheckReleaseAsync(Release release)
+    {
+        _checking = true;
+        _check = null;
+        try
+        {
+            // The form as it is now, unsaved edits included.
+            _check = await Checker.CheckAsync(release);
+        }
+        finally
+        {
+            _checking = false;
+        }
+    }
+
+    private static string FieldName(string field) => field switch
+    {
+        "title" => "Title",
+        "year" => "Year",
+        "type" => "Type",
+        "tmdb_id" => "TMDB id",
+        "release_date" => "Release date",
+        "upc" => "UPC",
+        "asin" => "ASIN",
+        "release_title" => "Release title",
+        "release_slug" => "Release slug",
+        "cover" => "Cover",
+        "disc_name" => "Name",
+        "disc_slug" => "Slug",
+        "disc_format" => "Format",
+        _ => field,
+    };
+
+    private static string FindingLabel(Release release, ReleaseCheckFinding f) =>
+        f.Disc is int n ? $"{DiscLabel(FindingDisc(release, f), n)} {FieldName(f.Field).ToLowerInvariant()}" : FieldName(f.Field);
+
+    // A disc as the user knows it: the name they gave it, else its place in Riparr's list.
+    private static string DiscLabel(ReleaseDisc? disc, int number) =>
+        disc?.DiscName is { Length: > 0 } name ? name : $"Disc {number}";
+
+    // What the field holds now.
+    private static string? CurrentValue(Release release, ReleaseCheckFinding f)
+    {
+        var disc = FindingDisc(release, f);
+        var v = f.Field switch
+        {
+            "title" => release.MediaTitle,
+            "year" => release.Year?.ToString(),
+            "type" => release.IsSeries ? "TV series" : "Movie",
+            "tmdb_id" => release.TmdbId,
+            "release_date" => release.ReleaseDate,
+            "upc" => release.Upc,
+            "asin" => LabelRelease.IsSyntheticAsin(release.Asin) ? null : release.Asin,
+            "release_title" => ReleaseTitleInput(release),
+            "release_slug" => release.ReleaseSlug,
+            "disc_name" => disc?.DiscName,
+            "disc_slug" => disc?.Slug,
+            "disc_format" => disc?.Format,
+            _ => null,
+        };
+        return string.IsNullOrWhiteSpace(v) ? null : v;
+    }
+
+    // "current → suggested", or just the suggestion when the field is empty.
+    private RenderFragment CheckChange(Release release, ReleaseCheckFinding f) => __builder =>
+    {
+        if (f.Suggestion is not { } suggestion || !CanApply(f)) return;
+        var current = CurrentValue(release, f);
+        <div class="check-change">
+            @if (current is not null && current != suggestion)
+            {
+                <code class="was">@current</code>
+                <span class="arrow" aria-hidden="true">→</span>
+            }
+            <code class="now">@suggestion</code>
+        </div>
+    };
+
+    private RenderFragment CheckUse(Release release, ReleaseCheckFinding f) => __builder =>
+    {
+        if (f.Suggestion is null || !CanApply(f))
+        {
+            <span class="check-use"></span>
+        }
+        else if (FindingApplied(release, f))
+        {
+            <span class="check-use text-success small">✓ Used</span>
+        }
+        else
+        {
+            <span class="check-use">
+                <button class="btn btn-sm btn-outline-primary" type="button" @onclick="() => ApplyFinding(release, f)">Use</button>
+            </span>
+        }
+    };
+
+    private static bool CanApply(ReleaseCheckFinding f) => f.Field != "cover";
+
+    private static ReleaseDisc? FindingDisc(Release release, ReleaseCheckFinding f) =>
+        f.Disc is int n ? release.Discs.FirstOrDefault(d => d.DiscNumber == n) : null;
+
+    // Whether the form already holds the suggested value.
+    private static bool FindingApplied(Release release, ReleaseCheckFinding f)
+    {
+        var v = f.Suggestion;
+        if (v is null) return false;
+        var disc = FindingDisc(release, f);
+        return f.Field switch
+        {
+            "title" => release.MediaTitle == v,
+            "year" => release.Year?.ToString() == v,
+            "type" => (release.IsSeries ? "TV series" : "Movie").Equals(v, StringComparison.OrdinalIgnoreCase)
+                      || (release.IsSeries && v.Equals("Series", StringComparison.OrdinalIgnoreCase)),
+            "tmdb_id" => release.TmdbId == v,
+            "release_date" => release.ReleaseDate == v,
+            "upc" => release.Upc == v,
+            "asin" => release.Asin == v,
+            "release_title" => release.ReleaseTitle == v,
+            "release_slug" => release.ReleaseSlug == v,
+            "disc_name" => disc?.DiscName == v,
+            "disc_slug" => disc?.Slug == v,
+            "disc_format" => disc?.Format == NormalizeFormat(v),
+            _ => false,
+        };
+    }
+
+    private static string NormalizeFormat(string v) => v.Trim().ToLowerInvariant() switch
+    {
+        "dvd" => "DVD",
+        "blu-ray" or "bluray" or "bd" => "Blu-ray",
+        "4k" or "4k uhd" or "uhd" => "4K UHD",
+        _ => v.Trim(),
+    };
+
+    private static void ApplyFinding(Release release, ReleaseCheckFinding f)
+    {
+        if (f.Suggestion is not { } v) return;
+        var disc = FindingDisc(release, f);
+        switch (f.Field)
+        {
+            case "title": release.MediaTitle = v; break;
+            case "year" when int.TryParse(v, out var year): release.Year = year; break;
+            case "type": release.MediaType = v.Contains("series", StringComparison.OrdinalIgnoreCase) || v.Equals("TV", StringComparison.OrdinalIgnoreCase) ? "Series" : "Movie"; break;
+            case "tmdb_id": release.TmdbId = v; break;
+            case "release_date" when DateOnly.TryParse(v, System.Globalization.CultureInfo.InvariantCulture, out var date): release.ReleaseDate = date.ToString("yyyy-MM-dd"); break;
+            case "upc": release.Upc = v; break;
+            case "asin": release.Asin = v; break;
+            case "release_title": release.ReleaseTitle = v; break;
+            case "release_slug": release.ReleaseSlug = v; break;
+            case "disc_name" when disc is not null: disc.DiscName = v; break;
+            case "disc_slug" when disc is not null: disc.Slug = v; break;
+            case "disc_format" when disc is not null: disc.Format = NormalizeFormat(v); break;
+        }
+    }
+
+    private void ApplyAllFindings(Release release)
+    {
+        foreach (var f in _check?.Findings ?? [])
+            if (f.Suggestion is not null && CanApply(f)) ApplyFinding(release, f);
+    }
+
+    // Which disc help note is open under the disc toolbar: "name", "slug", or none.
+    private string? _discHelp;
+
+    private void ToggleDiscHelp(string which) => _discHelp = _discHelp == which ? null : which;
+
+    private static void UseDiscSuggestion(Release release, ReleaseDisc disc)
+    {
+        if (DiscNaming.Suggest(release, disc) is not { } s) return;
+        disc.DiscName = s.Name;
+        disc.Slug = s.Slug;
+    }
+
+    private static void UseDiscSuggestions(Release release)
+    {
+        foreach (var disc in release.Discs) UseDiscSuggestion(release, disc);
+    }
 
     // Type-aware naming suggestion (placeholder) + rule (tooltip), matching how the DiscDB catalogue
     // names titles: exact movie title (+ cut in parens when a disc has several), bare episode title,

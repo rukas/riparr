@@ -304,3 +304,290 @@ h1:focus {
 .naming-grid tr.needs-name > td:first-child {
   box-shadow: inset 3px 0 0 var(--bs-warning);
 }
+
+/* ---- Release editor: toolbar, release details, disc tabs, grouped titles, action bar ---- */
+.editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  margin-bottom: .75rem;
+}
+.release-details {
+  border: 1px solid var(--bs-border-color);
+  border-radius: .5rem;
+  background: var(--bs-tertiary-bg);
+  padding: .75rem 1rem;
+  margin-bottom: 1rem;
+  max-width: 60rem;
+}
+.release-details .details-section {
+  font-size: .75rem;
+  font-weight: 600;
+  color: var(--bs-secondary-color);
+  margin: .75rem 0 .35rem;
+}
+.release-details .details-section:first-of-type { margin-top: .25rem; }
+.help-panel {
+  border: 1px solid var(--bs-border-color);
+  border-radius: .5rem;
+  background: var(--bs-tertiary-bg);
+  padding: .5rem .75rem;
+  font-size: .8rem;
+  color: var(--bs-secondary-color);
+  max-width: 60rem;
+}
+.help-panel ul { padding-left: 1.1rem; }
+.help-q {
+  border: 0;
+  background: none;
+  padding: 0 .15rem;
+  color: var(--bs-link-color);
+  font-size: .85rem;
+  line-height: 1;
+}
+.disc-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+  border-bottom: 1px solid var(--bs-border-color);
+  margin-bottom: .5rem;
+}
+.disc-tab {
+  border: 0;
+  background: none;
+  padding: .45rem .75rem;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  color: var(--bs-secondary-color);
+  font-size: .875rem;
+}
+.disc-tab:hover { color: var(--bs-body-color); }
+.disc-tab.active {
+  color: var(--bs-body-color);
+  border-bottom-color: var(--rip-accent);
+  font-weight: 500;
+}
+.disc-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  margin-bottom: .5rem;
+}
+.disc-toolbar .disc-name { max-width: 18rem; }
+.disc-toolbar .disc-format { max-width: 7.5rem; }
+.disc-toolbar .disc-slug { max-width: 7rem; }
+.disc-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + .25rem);
+  z-index: 20;
+  min-width: 14rem;
+}
+/* Titles table: plain until you point at a field, so the grid reads as a list rather than a form. */
+.naming-grid .quiet:not(:hover):not(:focus):not(:disabled) {
+  border-color: transparent;
+  background-color: transparent;
+}
+.naming-grid .quiet:disabled { border-color: transparent; background-color: transparent; }
+.naming-grid select.quiet:not(:hover):not(:focus) { background-image: none; }
+.naming-grid tr.group-row > td {
+  background: var(--bs-tertiary-bg);
+  font-size: .75rem;
+  font-weight: 600;
+  color: var(--bs-secondary-color);
+  padding-top: .35rem;
+  padding-bottom: .35rem;
+}
+.naming-grid tr.group-row.left-out > td { font-weight: 400; }
+.naming-grid tr.left-out-row > td { color: var(--bs-secondary-color); }
+.naming-grid .title-cell { width: 7.5rem; }
+.naming-grid .title-file {
+  display: block;
+  font-size: .7rem;
+  color: var(--bs-secondary-color);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 7rem;
+  margin-top: .15rem;
+}
+.naming-grid .season-ep { display: flex; gap: .25rem; }
+.naming-grid .season-ep input { width: 3.5rem; }
+.naming-grid .library-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  margin-top: .25rem;
+  font-size: .7rem;
+  color: var(--bs-secondary-color);
+  cursor: pointer;
+}
+.editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  border-top: 1px solid var(--bs-border-color);
+  margin-top: 1rem;
+  padding-top: .75rem;
+}
+.naming-grid > thead > tr > th {
+  --bs-table-bg: transparent;
+  color: var(--bs-secondary-color);
+  font-size: .8rem;
+  font-weight: 600;
+}
+/* Naming grid: play and copy-link stacked beside the name; TheDiscDB / Library as toggle pills. */
+.naming-grid .name-cell { display: flex; align-items: flex-start; gap: .5rem; }
+.naming-grid .name-fields { flex: 1; min-width: 0; }
+.naming-grid .media-stack { width: 1.25rem; flex: none; padding-top: .2rem; }
+.media-links.stacked { display: flex; flex-direction: column; align-items: center; gap: .3rem; }
+.media-links.stacked > * { margin-left: 0 !important; }
+.include-pills { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.include-pill {
+  border: 1px solid var(--bs-border-color);
+  background: transparent;
+  color: var(--bs-secondary-color);
+  border-radius: 999px;
+  padding: .1rem .6rem;
+  font-size: .75rem;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.include-pill:hover:not(:disabled) { border-color: var(--rip-accent); color: var(--bs-body-color); }
+.include-pill.on {
+  background: var(--rip-accent-subtle);
+  border-color: transparent;
+  color: var(--rip-accent);
+  font-weight: 500;
+}
+.include-pill:disabled { opacity: .45; cursor: default; }
+.include-note { font-size: .7rem; color: var(--bs-secondary-color); }
+.left-out-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  border: 1px solid var(--bs-border-color);
+  background: var(--bs-body-bg);
+  color: var(--bs-secondary-color);
+  border-radius: 999px;
+  padding: .15rem .65rem;
+  font-size: .75rem;
+  font-weight: 500;
+}
+.left-out-toggle:hover { color: var(--bs-body-color); border-color: var(--rip-accent); }
+.left-out-toggle .chevron { font-size: .65rem; }
+.left-out-toggle .count {
+  background: var(--bs-tertiary-bg);
+  border-radius: 999px;
+  padding: 0 .45rem;
+  color: var(--bs-body-color);
+}
+/* Lines up with the season and episode boxes' text (same width and padding as a small input). */
+.naming-grid .season-ep .se-dash {
+  width: 3.5rem;
+  padding-left: calc(.5rem + 1px);
+  color: var(--bs-secondary-color);
+}
+.naming-grid .include-pills { flex-wrap: nowrap; }
+/* "MakeMKV details" under each thumbnail, and the row it opens. */
+.naming-grid .details-toggle {
+  display: block;
+  border: 0;
+  background: none;
+  padding: .15rem 0 0;
+  font-size: .7rem;
+  color: var(--bs-secondary-color);
+  white-space: nowrap;
+}
+.naming-grid .details-toggle:hover { color: var(--bs-link-color); }
+.naming-grid tr.mkv-details-row > td { border-top: 0; padding-top: 0; }
+.mkv-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem 2rem;
+  background: var(--bs-tertiary-bg);
+  border-radius: .5rem;
+  padding: .6rem .85rem;
+  font-size: .8rem;
+}
+.mkv-details dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: .2rem .9rem;
+  margin: 0;
+  min-width: 18rem;
+  flex: 1 1 22rem;
+}
+.mkv-details dt { font-weight: 500; color: var(--bs-secondary-color); }
+.mkv-details dd { margin: 0; overflow-wrap: anywhere; }
+.mkv-details code { font-size: .75rem; }
+.mkv-tracks { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; flex: 1 1 20rem; }
+.mkv-tracks ul { list-style: none; padding: 0; margin: .15rem 0 0; }
+.mkv-tracks li { white-space: nowrap; }
+.mkv-tracks-head { font-weight: 500; color: var(--bs-secondary-color); }
+/* A type dropdown keeps room for its arrow only while you're on it, so "Deleted Scene" fits. */
+.naming-grid select.quiet:not(:hover):not(:focus) { padding-right: .5rem; }
+/* Disc name / slug with a suggestion chip under the box. */
+.disc-toolbar { align-items: flex-start; }
+.disc-toolbar .disc-field.disc-name { width: 18rem; }
+.disc-toolbar .disc-field.disc-slug { width: 9rem; }
+.disc-toolbar .disc-field .ai-hint { margin-top: .2rem; }
+/* "Check release details" findings. */
+.check-panel {
+  border: 1px solid var(--bs-border-color);
+  border-radius: .5rem;
+  background: var(--bs-tertiary-bg);
+  padding: .5rem .75rem;
+  max-width: 60rem;
+}
+.check-head { display: flex; align-items: center; gap: .5rem; }
+.check-head .wand-icon { color: var(--bs-primary); }
+.check-count { font-size: .75rem; font-weight: 600; padding: .05rem .5rem; border-radius: 1rem; }
+.check-count.error { background: rgba(var(--bs-danger-rgb), .15); color: var(--bs-danger-text-emphasis); }
+.check-count.warning { background: rgba(var(--bs-warning-rgb), .18); color: var(--bs-warning-text-emphasis); }
+.check-summary { font-size: .85rem; color: var(--bs-secondary-color); margin: .25rem 0 .5rem; }
+.check-group-label { font-size: .7rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bs-secondary-color); margin: .6rem 0 .25rem; }
+.check-list { display: flex; flex-direction: column; gap: .4rem; }
+.check-item { display: grid; grid-template-columns: .6rem 7.5rem 1fr auto; gap: .6rem; align-items: start; font-size: .85rem; }
+.check-sev { width: .55rem; height: .55rem; border-radius: 50%; margin-top: .4rem; }
+.check-sev.error { background: var(--bs-danger); }
+.check-sev.warning { background: var(--bs-warning); }
+.check-field { font-weight: 600; padding-top: .1rem; }
+.check-change { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin: .1rem 0; }
+.check-change code { font-size: .8rem; padding: .05rem .35rem; border-radius: .25rem; background: var(--bs-body-bg); border: 1px solid var(--bs-border-color); color: var(--bs-body-color); }
+.check-change code.was { text-decoration: line-through; color: var(--bs-secondary-color); }
+.check-change .arrow { color: var(--bs-secondary-color); }
+.check-use { min-width: 3.5rem; text-align: right; }
+.check-disc { border: 1px solid var(--bs-border-color); border-radius: .4rem; background: var(--bs-body-bg); padding: .4rem .6rem; display: flex; flex-direction: column; gap: .35rem; }
+.check-disc-head { display: flex; align-items: center; gap: .5rem; }
+.check-disc-name { font-weight: 600; }
+.check-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-top: .6rem; }
+.wand-icon { width: 1em; height: 1em; vertical-align: -.125em; flex: none; }
+.btn .wand-icon { margin-right: .3rem; }
+.save-state { font-size: .8rem; }
+
+/* Why a title is left out (play-all, duplicate…), under its name like the AI hint. */
+.title-note { display: flex; align-items: center; gap: .35rem; max-width: 100%; margin-top: .25rem; font-size: .78rem; color: var(--bs-secondary-color); }
+.title-note .badge { font-weight: 600; flex: none; }
+.title-note-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Review: which release the disc goes into. */
+.release-card { display: flex; align-items: center; gap: .75rem; padding: .6rem .75rem; border: 1px solid var(--bs-border-color); border-radius: .5rem; background: var(--bs-tertiary-bg); transition: box-shadow .4s, border-color .4s; }
+.release-card.linked { border-color: rgba(var(--bs-primary-rgb), .55); }
+.release-card.just-joined { box-shadow: 0 0 0 3px rgba(var(--bs-primary-rgb), .35); }
+.release-card-cover { width: 2.6rem; height: 3.6rem; object-fit: cover; border-radius: .25rem; flex: none; }
+.release-card-body { flex: 1; min-width: 0; }
+.release-card-title { font-weight: 600; }
+.release-card-meta { font-size: .8rem; color: var(--bs-secondary-color); }
+.release-card-why { font-size: .8rem; color: var(--bs-success-text-emphasis); margin-top: .1rem; }
+.release-card-actions { display: flex; flex-direction: column; align-items: flex-end; gap: .15rem; flex: none; }
+.release-offer { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .5rem; font-size: .85rem; }
+.release-picker { margin-top: .5rem; padding: .5rem; border: 1px solid var(--bs-border-color); border-radius: .5rem; display: flex; flex-direction: column; gap: .25rem; max-height: 22rem; overflow-y: auto; }
+.release-choice { display: grid; grid-template-columns: 1.8rem 1fr; grid-template-rows: auto auto; column-gap: .6rem; align-items: center; text-align: left; padding: .35rem .5rem; border: 1px solid transparent; border-radius: .4rem; background: none; color: inherit; }
+.release-choice:hover:not(:disabled) { background: var(--bs-tertiary-bg); border-color: rgba(var(--bs-primary-rgb), .5); }
+.release-choice img, .release-choice-blank { grid-row: 1 / 3; width: 1.8rem; height: 2.5rem; object-fit: cover; border-radius: .2rem; background: var(--bs-secondary-bg); }
+.release-choice-name { font-weight: 600; font-size: .9rem; }
+.release-choice-meta { font-size: .78rem; color: var(--bs-secondary-color); }

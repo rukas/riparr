@@ -155,6 +155,7 @@ public sealed class SessionState
         // A new disc: its own same-UPC lookup, and no earlier choice to keep it separate.
         SameUpcRelease = null;
         _keepSeparate = false;
+        _pickedReleaseId = null;
         try
         {
             await AdoptAsync(result, carryHint: CurrentRelease, carriedBefore: CurrentRelease);
@@ -183,6 +184,37 @@ public sealed class SessionState
 
     /// <summary>The disc under review was added to <see cref="SameUpcRelease"/> (not kept separate).</summary>
     public bool JoinedSameUpcRelease => SameUpcRelease is { } r && CurrentRelease?.Id == r.Id;
+
+    /// <summary>How the disc under review came to be in <see cref="CurrentRelease"/>.</summary>
+    public enum ReleaseLinkKind
+    {
+        /// <summary>It starts a release of its own.</summary>
+        New,
+        /// <summary>It was already one of the release's discs (a re-scan or re-rip).</summary>
+        KnownDisc,
+        /// <summary>Added because it has the release's UPC.</summary>
+        SameUpc,
+        /// <summary>The next disc of the set this session was ripping.</summary>
+        ContinuingSet,
+        /// <summary>The user picked the release.</summary>
+        Picked,
+    }
+
+    public ReleaseLinkKind ReleaseLink =>
+        CurrentRelease is not { } current || _adoption is null || _adoption.CreatedRelease ? ReleaseLinkKind.New
+        : JoinedSameUpcRelease ? ReleaseLinkKind.SameUpc
+        : _pickedReleaseId == current.Id ? ReleaseLinkKind.Picked
+        : _adoption is { AppendedDisc: true, CarriedBefore: { } carried } && carried.Id == current.Id ? ReleaseLinkKind.ContinuingSet
+        : _adoption.AppendedDisc ? ReleaseLinkKind.Picked
+        : ReleaseLinkKind.KnownDisc;
+
+    /// <summary>The unidentified set this session was ripping, when the disc under review isn't in it:
+    /// offered as "add it to that set".</summary>
+    public Release? CarriedSet =>
+        _adoption?.CarriedBefore is { Identified: false } carried && CurrentRelease?.Id != carried.Id ? carried : null;
+
+    // The release the user added the disc under review to.
+    private Guid? _pickedReleaseId;
 
     // The user chose to keep the disc under review out of the same-UPC release.
     private bool _keepSeparate;
@@ -286,6 +318,15 @@ public sealed class SessionState
         CurrentRelease = updated;
         CurrentDisc = affected ?? updated.FindDisc(hash);
         return (false, appended);
+    }
+
+    /// <summary>A disc starting a release of its own: whether more discs of the set will follow, so they all
+    /// rip into one set folder.</summary>
+    public void SetStartsSet(bool startsSet)
+    {
+        if (ReleaseLink != ReleaseLinkKind.New) return;
+        PartOfSet = startsSet;
+        Notify();
     }
 
     /// <summary>
@@ -1116,7 +1157,7 @@ public sealed class SessionState
     {
         var own = _adoption is { CreatedRelease: true } a ? a.ReleaseId : (Guid?)null;
         return (await _releases.GetAllAsync())
-            .Where(r => r.Id != own && r.PromotedAt is null && r.Discs.Count > 0
+            .Where(r => r.Id != own && r.Id != CurrentRelease?.Id && r.PromotedAt is null && r.Discs.Count > 0
                         && (!r.Identified || r.CatalogDiscCount is int c && c > r.Discs.Count))
             .Take(20)
             .ToList();
@@ -1148,6 +1189,7 @@ public sealed class SessionState
         var carried = _adoption?.CarriedBefore;
         await UndoAdoptionAsync();
         await AdoptAsync(result, carryHint: target, carriedBefore: carried);
+        _pickedReleaseId = CurrentRelease?.Id;
         PartOfSet = true;
         SetFolderName = CurrentRelease?.MediaFolder ?? result.MediaFolder;
         Notify();
@@ -1155,10 +1197,15 @@ public sealed class SessionState
     }
 
     /// <summary>The user's override of a same-UPC join: the disc under review becomes a release of its own.</summary>
-    public async Task KeepSeparateAsync()
+    public Task KeepSeparateAsync() => JoinedSameUpcRelease ? MakeSeparateAsync() : Task.CompletedTask;
+
+    /// <summary>Take the disc under review out of the release it was added to (by UPC, as the next disc of
+    /// the set, or by the user) into a release of its own. A disc that was already in the release stays.</summary>
+    public async Task MakeSeparateAsync()
     {
-        if (Result is not { } result || !JoinedSameUpcRelease) return;
+        if (Result is not { } result || ReleaseLink is ReleaseLinkKind.New or ReleaseLinkKind.KnownDisc) return;
         _keepSeparate = true;
+        _pickedReleaseId = null;
         var carried = _adoption?.CarriedBefore;
         await UndoAdoptionAsync();
         await AdoptAsync(result, carryHint: null, carriedBefore: carried);
