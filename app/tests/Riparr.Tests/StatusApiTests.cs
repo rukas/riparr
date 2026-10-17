@@ -264,6 +264,94 @@ public class StatusApiTests
         Assert.NotNull(release.Discs[0].RippedAt);
     }
 
+    // ---- busy and release tasks ----
+
+    private static RiparrStatus StatusWith(
+        IReadOnlyList<DriveStatus>? drives = null, IReadOnlyList<RipJob>? jobs = null, IReadOnlyList<StatusTask>? tasks = null) =>
+        StatusComposer.Compose("1.0.0", new StatusHealth(true, true), [], drives ?? [], jobs ?? [],
+            new StatusReleaseCounts(0, 0, 0, 0), Now, tasks: tasks);
+
+    [Fact]
+    public void BusyCountsRipsDiscReadsAndReleaseTasks()
+    {
+        Assert.False(StatusWith(drives: [Drive(0, DriveDiscState.NoDisc), Drive(1, DriveDiscState.Scanned)]).Busy);
+        Assert.True(StatusWith(drives: [Drive(0, DriveDiscState.Scanning)]).Busy);
+        Assert.True(StatusWith(jobs: [Job(titles: [(RipJobStatus.Queued, 0)])]).Busy);
+        Assert.True(StatusWith(tasks: [new StatusTask(Guid.NewGuid(), "Heat (1995)", "promote", "Copying file 1 of 3")]).Busy);
+    }
+
+    private sealed class FakeTaskSource(string kind) : IReleaseTaskSource
+    {
+        public Dictionary<Guid, string> Running { get; } = [];
+        public string TaskKind => kind;
+        public IReadOnlyDictionary<Guid, string> RunningTasks => Running.ToDictionary();
+        public event Action<Guid>? Changed;
+        public void Raise(Guid id) => Changed?.Invoke(id);
+    }
+
+    [Fact]
+    public async Task SnapshotListsRunningTasksWithTheirReleaseNames()
+    {
+        var hub = new RiparrEventHub();
+        var heat = new Release { MediaTitle = "Heat", Year = 1995 };
+        var ai = new FakeTaskSource("ai_identify");
+        ai.Running[heat.Id] = "Asking the AI (1 of 3)";
+        var (provider, options) = MockTestHelpers.ProviderFor(MockTestHelpers.SampleFixture());
+        options.Output.MoviesPath = options.Output.SeriesPath = "invalid path";
+        var monitorOptions = TestOptionsMonitor.Of(options);
+        var jobs = new InMemoryRipJobStore();
+        var monitor = new DriveMonitor(new MockDriveService(provider), new MockDiscDbClient(provider), jobs,
+            new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), monitorOptions,
+            NullLogger<DriveMonitor>.Instance);
+        var snapshots = new StatusSnapshotService(monitor, jobs, new ListReleaseStore(heat),
+            new MockMakeMkvClient(provider, monitorOptions), monitorOptions, hub, [ai]);
+
+        var status = await snapshots.GetAsync();
+
+        var task = Assert.Single(status.Tasks);
+        Assert.Equal(("Heat (1995)", "ai_identify", "Asking the AI (1 of 3)"), (task.Release, task.Kind, task.Progress));
+        Assert.True(status.Busy);
+    }
+
+    [Fact]
+    public async Task BridgePublishesTaskStartedAndFinishedOnce()
+    {
+        var hub = new RiparrEventHub();
+        using var sub = hub.Subscribe();
+        var heat = new Release { MediaTitle = "Heat", Year = 1995 };
+        var sheets = new FakeTaskSource("contact_sheets");
+        var (provider, options) = MockTestHelpers.ProviderFor(MockTestHelpers.SampleFixture());
+        options.Output.MoviesPath = options.Output.SeriesPath = "invalid path";
+        var monitor = new DriveMonitor(new MockDriveService(provider), new MockDiscDbClient(provider), new InMemoryRipJobStore(),
+            new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), TestOptionsMonitor.Of(options),
+            NullLogger<DriveMonitor>.Instance);
+        var bridge = new StatusEventsBridge(monitor, hub, TestOptionsMonitor.Of(options), NullLogger<StatusEventsBridge>.Instance,
+            [sheets], new ListReleaseStore(heat));
+        await bridge.StartAsync(CancellationToken.None);
+        try
+        {
+            sheets.Running[heat.Id] = "Making contact sheets (1 of 3)";
+            sheets.Raise(heat.Id);
+            sheets.Running[heat.Id] = "Making contact sheets (2 of 3)";
+            sheets.Raise(heat.Id); // progress: no event
+            sheets.Running.Remove(heat.Id);
+            sheets.Raise(heat.Id);
+            await bridge.FlushTaskEventsAsync();
+        }
+        finally
+        {
+            await bridge.StopAsync(CancellationToken.None);
+        }
+
+        List<RiparrEvent> events = [];
+        while (sub.Reader.TryRead(out var e))
+            if (e is not null) events.Add(e);
+        Assert.Equal([RiparrEventTypes.TaskStarted, RiparrEventTypes.TaskFinished], events.Select(e => e.Type));
+        Assert.All(events, e => Assert.Equal("Heat (1995)", e.Data["release"]));
+        Assert.Equal("contact_sheets", events[1].Data["kind"]);
+        Assert.NotNull(events[1].Data["durationSeconds"]);
+    }
+
     // ---- drive events ----
 
     private static string[] Types(IReadOnlyList<DriveStatus> before, IReadOnlyList<DriveStatus> after) =>
@@ -370,12 +458,12 @@ public class StatusApiTests
 
     // ---- stream ----
 
-    private sealed class ListReleaseStore : IReleaseStore
+    private sealed class ListReleaseStore(params Release[] releases) : IReleaseStore
     {
         public Task UpsertAsync(Release release, CancellationToken ct = default) => Task.CompletedTask;
         public Task<Release?> UpdateAsync(Guid id, Action<Release> mutate, CancellationToken ct = default) => Task.FromResult<Release?>(null);
-        public Task<IReadOnlyList<Release>> GetAllAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Release>>([]);
-        public Task<Release?> GetAsync(Guid id, CancellationToken ct = default) => Task.FromResult<Release?>(null);
+        public Task<IReadOnlyList<Release>> GetAllAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Release>>(releases);
+        public Task<Release?> GetAsync(Guid id, CancellationToken ct = default) => Task.FromResult(releases.FirstOrDefault(r => r.Id == id));
         public Task<Release?> FindByReleaseAsync(string? upc, string? asin, CancellationToken ct = default) => Task.FromResult<Release?>(null);
         public Task<Release?> FindByContentHashAsync(string contentHash, CancellationToken ct = default) => Task.FromResult<Release?>(null);
         public Task DeleteAsync(Guid id, CancellationToken ct = default) => Task.CompletedTask;

@@ -141,6 +141,11 @@ public static class DependencyInjection
         // Status API for Home Assistant (/api/v1/status + the /api/v1/events stream): the hub fans events out
         // to open streams, the bridge turns drive-board changes into events, the worker publishes rip events.
         services.AddSingleton<RiparrEventHub>();
+        // The release background work the API reports as tasks (and counts toward "busy").
+        services.AddSingleton<IReleaseTaskSource>(sp => sp.GetRequiredService<AiIdentifyService>());
+        services.AddSingleton<IReleaseTaskSource>(sp => sp.GetRequiredService<ContactSheetService>());
+        services.AddSingleton<IReleaseTaskSource>(sp => sp.GetRequiredService<EpisodeSplitService>());
+        services.AddSingleton<IReleaseTaskSource>(sp => sp.GetRequiredService<PromotionService>());
         services.AddSingleton<StatusSnapshotService>();
         services.AddTransient<StatusStream>();
         services.AddHostedService<StatusEventsBridge>();

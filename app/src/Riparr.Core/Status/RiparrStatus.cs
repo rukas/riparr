@@ -15,7 +15,8 @@ public sealed record RiparrStatus(
     IReadOnlyList<StatusDrive> Drives,
     StatusQueue Queue,
     StatusLastRip? LastRip,
-    StatusReleaseCounts Releases)
+    StatusReleaseCounts Releases,
+    IReadOnlyList<StatusTask> Tasks)
 {
     /// <summary>The API contract's version: bumped when a field or enum value changes meaning or goes away, so
     /// the integration can tell an incompatible Riparr from a newer one. (<see cref="Version"/> is the app's
@@ -23,7 +24,20 @@ public sealed record RiparrStatus(
     public const int CurrentApiVersion = 1;
 
     public int ApiVersion => CurrentApiVersion;
+
+    /// <summary>Drive states that mean Riparr is reading a disc.</summary>
+    public static readonly IReadOnlySet<DriveDiscState> BusyDriveStates =
+        new HashSet<DriveDiscState> { DriveDiscState.Reading, DriveDiscState.Scanning, DriveDiscState.Ripping };
+
+    /// <summary>Something would be cut short by a restart: a rip queued or running, a drive reading or
+    /// scanning a disc, or background work on a release (a promote mid-copy would leave a partial file).</summary>
+    public bool Busy => Queue.Queued > 0 || Queue.Running > 0 || Tasks.Count > 0
+                        || Drives.Any(d => BusyDriveStates.Contains(d.State));
 }
+
+/// <summary>Background work running on a release: <see cref="Kind"/> is <c>ai_identify</c>,
+/// <c>contact_sheets</c>, <c>episode_split</c> or <c>promote</c>; <see cref="Progress"/> is what it's doing now.</summary>
+public sealed record StatusTask(Guid ReleaseId, string? Release, string Kind, string? Progress);
 
 /// <summary>Whether the host can scan and rip: MakeMKV installed and at least one drive seen.</summary>
 public sealed record StatusHealth(bool MakeMkv, bool DriveAccess)

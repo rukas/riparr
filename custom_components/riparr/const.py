@@ -51,4 +51,14 @@ DRIVE_EVENT_TYPES: Final = [
 SERVER_EVENT_TYPES: Final = [
     "release_completed",
     "disk_space_low",
+    "task_started",
+    "task_finished",
 ]
+
+# Background work on a release, as the API names it.
+TASK_KINDS: Final = {
+    "ai_identify": "AI suggestions",
+    "contact_sheets": "Contact sheets",
+    "episode_split": "Episode splitting",
+    "promote": "Copying to library",
+}

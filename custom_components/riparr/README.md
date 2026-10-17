@@ -28,6 +28,8 @@ changes in Riparr, Home Assistant asks for the new one.
 | Movies free space, TV free space | Free space on each library's disk |
 | Movies space low, TV space low | On below Riparr's minimum free space (*Settings → Library*; never on while that's 0) |
 | Can't rip | On when MakeMKV is missing or Riparr sees no drive |
+| Busy | On while a restart would cut something short: a rip queued or running, a disc being read, or background work below |
+| Background tasks | How many release jobs are running: AI suggestions, contact sheets, episode splitting, copying to the library. The `tasks` attribute lists each with its progress; `summary` has one line per task |
 | Releases needing names / details, ready to submit / promote | Ripped releases waiting on you in Riparr |
 
 **Riparr drive E:** (one device per optical drive)
@@ -59,6 +61,7 @@ trigger**: in the automation editor pick *Device → Riparr drive E: → Rip com
 | `rip_failed` | drive | as above, plus `error` |
 | `release_completed` | server | every disc of a multi-disc release is ripped: `release`, `disc_count`, `cover_url` |
 | `disk_space_low` | server | `library`, `path`, `free_bytes`, `min_free_bytes` |
+| `task_started`, `task_finished` | server | `release_id`, `release`, `kind` (`ai_identify`, `contact_sheets`, `episode_split`, `promote`); finished adds `duration_seconds` |
 
 ## Example automations
 
@@ -142,4 +145,18 @@ actions:
   - action: notify.mobile_app_pixel_10_pro
     data:
       message: "{{ states('sensor.riparr_drive_e_disc') }} is waiting for review in Riparr."
+```
+
+A notification when AI suggestions are ready to review:
+
+```yaml
+alias: Riparr – AI suggestions ready
+triggers:
+  - trigger: event
+    event_type: riparr_event
+    event_data: { type: task_finished, kind: ai_identify }
+actions:
+  - action: notify.mobile_app_pixel_10_pro
+    data:
+      message: "AI suggestions are ready for {{ trigger.event.data.release }}."
 ```
