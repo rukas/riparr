@@ -5,6 +5,7 @@
    to exist on disk, so a moved/imported rip never shows a dead link. *@
 @if (_exists)
 {
+    <span class="media-links @(Stacked ? "stacked" : "")">
     @* `download` makes the browser fetch the playlist as a file rather than navigating to it — without
        it, the click is a full-page navigation that resets the scroll position before the download kicks in. *@
     <a class="text-decoration-none ms-1" data-enhance-nav="false" download
@@ -13,6 +14,7 @@
     <button type="button" class="btn btn-link btn-sm p-0 ms-1 text-decoration-none align-baseline"
             title="Copy stream URL — paste into VLC's Open Network Stream"
             @onclick="CopyAsync">@(_copied ? "✓" : "⧉")</button>
+    </span>
     @if (_fallbackUrl is not null)
     {
         <input class="form-control form-control-sm d-inline-block w-auto ms-1" readonly value="@_fallbackUrl"
@@ -25,6 +27,9 @@
     [Parameter, EditorRequired] public int DiscNumber { get; set; }
     [Parameter, EditorRequired] public int TitleIndex { get; set; }
     [Parameter] public string? OutputPath { get; set; }
+
+    /// <summary>Play above copy instead of side by side (the naming grid's narrow column).</summary>
+    [Parameter] public bool Stacked { get; set; }
 
     /// <summary>One episode of a split title, by its part number; null for the whole title.</summary>
     [Parameter] public int? Part { get; set; }

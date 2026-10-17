@@ -265,6 +265,7 @@ public class ContributionPlanBuilderTests
         };
         var release = SampleReleaseWith(disc); // film year 2012, release date 2016-11-01
         release.ReleaseSlug = null;
+        release.MediaType = "Movie";
 
         var plan = ContributionPlanBuilder.BuildFromRelease(release, disc, BaseUrl);
 
@@ -298,26 +299,28 @@ public class ContributionPlanBuilderTests
     [InlineData("BD-S01D01", true)]     // and case-insensitively
     [InlineData("bd-d02", true)]
     [InlineData("bd-s1d1", false)]      // #59 form zero-pads
-    [InlineData("disc-1", false)]
+    [InlineData("disc-1", true)]        // TV: a season set's disc
+    [InlineData("s01d01", true)]        // TV: a set spanning seasons
+    [InlineData("smallville-1", false)]
     public void IsConventionDiscSlugWarnsOnUnconventionalShapes(string? slug, bool expected) =>
         Assert.Equal(expected, ContributionPlanBuilder.IsConventionDiscSlug(slug));
 
     [Fact]
-    public void DiscSlugIsFormatBasedRegardlessOfMediaTypeOrSeason()
+    public void DiscSlugIsFormatBasedForMoviesAndPlaceBasedForTv()
     {
         var disc = new ReleaseDisc
         {
-            DiscNumber = 1, ContentHash = "X", Format = "Blu-ray", Slug = "",
+            DiscNumber = 1, ContentHash = "X", Format = "Blu-ray", Slug = "", DiscName = "SHOW SEASON 1 DISC 3",
             Titles = [new ReleaseTitle { Index = 0, DiscDbName = "Pilot", Included = true, Season = 1 }],
         };
         var release = SampleReleaseWith(disc);
 
-        // The catalogue slugs discs by format, not season — a TV disc is "blu-ray", never "blu-ray-s01d01".
-        foreach (var mediaType in new string?[] { "Movie", "Series", null })
-        {
-            release.MediaType = mediaType;
-            Assert.Equal("blu-ray", ContributionPlanBuilder.BuildFromRelease(release, disc, BaseUrl).DiscSlug);
-        }
+        // A movie disc goes by format. A TV disc goes by its place in the set, as most of the catalogue's TV
+        // discs do (a 2026-10 sample of 85: 74 by disc number - disc-1, s01d01, season-1-disc-1 - 11 by format).
+        release.MediaType = "Movie";
+        Assert.Equal("blu-ray", ContributionPlanBuilder.BuildFromRelease(release, disc, BaseUrl).DiscSlug);
+        release.MediaType = "Series";
+        Assert.Equal("disc-3", ContributionPlanBuilder.BuildFromRelease(release, disc, BaseUrl).DiscSlug);
     }
 
     [Fact]
