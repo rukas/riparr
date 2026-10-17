@@ -25,7 +25,8 @@ public sealed class DriveMonitor(
     IRipJobStore jobs,
     IServiceScopeFactory scopes,
     IOptionsMonitor<RiparrOptions> options,
-    ILogger<DriveMonitor> logger)
+    ILogger<DriveMonitor> logger,
+    IDriveAliasStore? aliases = null)
 {
     private readonly object _lock = new();
     private readonly Dictionary<int, Slot> _slots = [];
@@ -59,6 +60,7 @@ public sealed class DriveMonitor(
     /// <summary>The current drive board, ordered by drive index.</summary>
     public IReadOnlyList<DriveStatus> GetStatuses()
     {
+        var names = aliases?.GetAll() ?? new Dictionary<string, string>();
         lock (_lock)
         {
             return _slots.Values
@@ -66,9 +68,28 @@ public sealed class DriveMonitor(
                 .Select(s => new DriveStatus(
                     s.Drive.Index, s.Drive.Name, s.Drive.Description, s.State, s.MatchLabel, s.Scan, s.Error,
                     MatchedByUpc: s.UnmatchedScan is not null && !s.MatchedBySuggestion,
-                    MatchedBySuggestion: s.UnmatchedScan is not null && s.MatchedBySuggestion))
+                    MatchedBySuggestion: s.UnmatchedScan is not null && s.MatchedBySuggestion,
+                    HardwareId: s.Drive.HardwareId,
+                    Alias: s.Drive.HardwareId is { } id ? names.GetValueOrDefault(id) : null,
+                    Hardware: s.Drive.Hardware))
                 .ToList();
         }
+    }
+
+    /// <summary>
+    /// Name the drive at <paramref name="driveIndex"/> (a null or blank alias clears it). The alias is
+    /// stored against the drive's hardware id, so it follows the drive when its letter or node changes.
+    /// False when the drive is gone or reported no hardware id to key it by.
+    /// </summary>
+    public bool SetAlias(int driveIndex, string? alias)
+    {
+        if (aliases is null) return false;
+        string? hardwareId;
+        lock (_lock) hardwareId = _slots.GetValueOrDefault(driveIndex)?.Drive.HardwareId;
+        if (hardwareId is null) return false;
+        aliases.Set(hardwareId, alias);
+        Notify();
+        return true;
     }
 
     /// <summary>
