@@ -17,3 +17,6 @@ app/PROGRESS.md
 [Dd]ebug/
 [Rr]elease/
 *.user
+# Python (Home Assistant integration tests)
+__pycache__/
+.pytest_cache/

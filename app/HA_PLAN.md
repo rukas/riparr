@@ -132,7 +132,18 @@ and shows the key once. The Blazor UI stays unauthenticated as it is today.
 - Endpoint tests via `WebApplicationFactory`: 404 with no key set, 401 for a wrong key, 200 + shape
   for the right key; SSE sends a `status` event on connect.
 
-## Part 2 — HACS integration (`custom_components/riparr`)
+## Part 2 — HACS integration (`custom_components/riparr`) (built)
+
+Built as designed below, except zeroconf discovery (2.1, optional) was left out. Usage and example
+automations: `custom_components/riparr/README.md`. Tests: `ha_tests/` (15, pytest-homeassistant-custom-component).
+- **Run them on Linux** (Home Assistant doesn't run on Windows):
+  `pip install -r ha_tests/requirements.txt && pytest ha_tests` from the repo root.
+- **On this Windows machine** they ran against HA 2026.2 (the newest that supports Python 3.13), using
+  local-only stubs for `fcntl`/`resource` and a pytest plugin that skips HA's socket block. None of
+  that is in the repo. HA 2026.8 itself was not tested.
+- **Checked live:** the client against a mock Riparr (auth error, status, SSE parsing). The drive-event
+  bridge is covered by `DriveMonitorTests.Status_bridge_publishes_insert_identify_scan_and_removal`,
+  because the mock drive can't eject.
 
 Lives in this repo at the root (`custom_components/riparr/` + `hacs.json`) so the API and the
 integration change together; it can move to its own repo later if HACS validation pushes for it.
