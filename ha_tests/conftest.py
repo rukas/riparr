@@ -74,6 +74,10 @@ STATUS: dict[str, Any] = {
         "error": None,
     },
     "releases": {"needsNaming": 2, "needsDetails": 0, "readyToSubmit": 1, "readyToPromote": 0},
+    "tasks": [
+        {"releaseId": "b2", "release": "MYSTERY_TEAM", "kind": "ai_identify", "progress": "Asking the AI (1 of 3)"},
+    ],
+    "busy": True,
 }
 
 

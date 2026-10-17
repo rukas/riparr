@@ -62,6 +62,11 @@ async def test_setup_creates_server_and_drive_entities(
     assert float(_state(hass, config_entry, "sensor", "movies_free_space").state) == 500  # bytes shown as GB
     assert _state(hass, config_entry, "binary_sensor", "movies_low_space").state == "off"
     assert _state(hass, config_entry, "binary_sensor", "host_problem").state == "off"
+    assert _state(hass, config_entry, "binary_sensor", "busy").state == "on"
+    tasks = _state(hass, config_entry, "sensor", "background_tasks")
+    assert tasks.state == "1"
+    assert tasks.attributes["tasks"][0]["task"] == "AI suggestions"
+    assert tasks.attributes["summary"] == "MYSTERY_TEAM: Asking the AI (1 of 3)"
     assert _state(hass, config_entry, "image", "last_rip_cover") is not None
 
     # Each drive is its own device, under the server.
@@ -138,7 +143,7 @@ async def test_device_triggers(
         if t["domain"] == DOMAIN
     }
     assert {"disc_inserted", "rip_completed", "scan_ready"} <= drive_types
-    assert server_types == {"release_completed", "disk_space_low"}
+    assert server_types == {"release_completed", "disk_space_low", "task_started", "task_finished"}
 
 
 async def test_device_trigger_runs_an_automation(

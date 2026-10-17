@@ -30,6 +30,8 @@ public static class RiparrEventTypes
     public const string RipCanceled = "rip_canceled";
     public const string ReleaseCompleted = "release_completed";
     public const string DiskSpaceLow = "disk_space_low";
+    public const string TaskStarted = "task_started";
+    public const string TaskFinished = "task_finished";
 }
 
 /// <summary>Builds <see cref="RiparrEvent"/>s from drive-board transitions and rip-job outcomes.</summary>

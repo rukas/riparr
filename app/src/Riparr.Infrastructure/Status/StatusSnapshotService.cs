@@ -31,7 +31,8 @@ public sealed class StatusSnapshotService
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private (bool Available, DateTimeOffset At)? _makeMkvCache;
-    private (StatusReleaseCounts Counts, StatusLastRip? LastRip, DateTimeOffset At)? _releaseCache;
+    private readonly IReadOnlyList<IReleaseTaskSource> _tasks;
+    private (StatusReleaseCounts Counts, StatusLastRip? LastRip, IReadOnlyDictionary<Guid, string> Names, DateTimeOffset At)? _releaseCache;
 
     public StatusSnapshotService(
         DriveMonitor monitor,
@@ -39,8 +40,10 @@ public sealed class StatusSnapshotService
         IReleaseStore releases,
         IMakeMkvClient makeMkv,
         IOptionsMonitor<RiparrOptions> options,
-        RiparrEventHub hub)
+        RiparrEventHub hub,
+        IEnumerable<IReleaseTaskSource>? tasks = null)
     {
+        _tasks = tasks?.ToList() ?? [];
         _monitor = monitor;
         _jobs = jobs;
         _releases = releases;
@@ -49,10 +52,17 @@ public sealed class StatusSnapshotService
         // A finished rip changes the release counts: don't wait out the cache.
         hub.Published += e =>
         {
-            if (e.Type is RiparrEventTypes.RipCompleted or RiparrEventTypes.RipFailed or RiparrEventTypes.RipCanceled)
+            if (e.Type is RiparrEventTypes.RipCompleted or RiparrEventTypes.RipFailed or RiparrEventTypes.RipCanceled
+                or RiparrEventTypes.TaskFinished)
                 _releaseCache = null;
         };
     }
+
+    /// <summary>Every release task running now, named from the release list.</summary>
+    public IReadOnlyList<StatusTask> RunningTasks(IReadOnlyDictionary<Guid, string> names) =>
+        [.. _tasks.SelectMany(source => source.RunningTasks.Select(t =>
+                new StatusTask(t.Key, names.GetValueOrDefault(t.Key), source.TaskKind, t.Value)))
+            .OrderBy(t => t.Release).ThenBy(t => t.Kind)];
 
     /// <summary>Riparr's version (the informational version without its "+commit" suffix).</summary>
     public static string Version { get; } = ReadVersion();
@@ -65,6 +75,7 @@ public sealed class StatusSnapshotService
         bool makeMkv;
         StatusReleaseCounts releases;
         StatusLastRip? historyLastRip;
+        IReadOnlyDictionary<Guid, string> names;
         await _gate.WaitAsync(ct);
         try
         {
@@ -75,10 +86,12 @@ public sealed class StatusSnapshotService
             if (_releaseCache is not { } r || now - r.At > ReleaseTtl)
             {
                 var all = await _releases.GetAllAsync(ct);
-                _releaseCache = r = (StatusComposer.CountReleases(all), StatusComposer.LastRipFromHistory(all, DiscFileTime), now);
+                _releaseCache = r = (StatusComposer.CountReleases(all), StatusComposer.LastRipFromHistory(all, DiscFileTime),
+                    all.ToDictionary(x => x.Id, StatusComposer.DisplayName), now);
             }
             releases = r.Counts;
             historyLastRip = r.LastRip;
+            names = r.Names;
         }
         finally
         {
@@ -93,7 +106,8 @@ public sealed class StatusSnapshotService
             _jobs.GetAll(),
             releases,
             now,
-            historyLastRip);
+            historyLastRip,
+            RunningTasks(names));
     }
 
     // Discs ripped before ReleaseDisc.RippedAt existed: when the last title's file was written. One file per disc

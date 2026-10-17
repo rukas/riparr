@@ -5,6 +5,7 @@ using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
 using Riparr.Core.Models;
 using Riparr.Core.Releases;
+using Riparr.Infrastructure.Status;
 
 namespace Riparr.Infrastructure.Evidence;
 
@@ -19,7 +20,7 @@ public sealed class ContactSheetService(
     IFrameExtractor frames,
     IOptionsMonitor<RiparrOptions> options,
     ILogger<ContactSheetService> logger,
-    ISpeechTranscriber? speech = null)
+    ISpeechTranscriber? speech = null) : IReleaseTaskSource
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     // Releases being worked on, with what's happening now ("Making contact sheets (3 of 30)").
@@ -27,6 +28,10 @@ public sealed class ContactSheetService(
 
     /// <summary>Raised when a release starts, progresses or finishes generating (UI refresh).</summary>
     public event Action<Guid>? Changed;
+
+    public string TaskKind => "contact_sheets";
+
+    public IReadOnlyDictionary<Guid, string> RunningTasks => _running.ToDictionary();
 
     public string EvidenceRoot => Path.Combine(Path.GetFullPath(options.CurrentValue.DataPath), "evidence");
 

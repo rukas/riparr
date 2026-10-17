@@ -27,7 +27,8 @@ public static class StatusComposer
         IReadOnlyList<RipJob> jobs,
         StatusReleaseCounts releases,
         DateTimeOffset now,
-        StatusLastRip? historyLastRip = null)
+        StatusLastRip? historyLastRip = null,
+        IReadOnlyList<StatusTask>? tasks = null)
     {
         var active = jobs.Where(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running).ToList();
 
@@ -50,7 +51,8 @@ public static class StatusComposer
             // Jobs live in memory, so they cover rips since Riparr started; release history covers the ones before.
             last is null ? historyLastRip : new StatusLastRip(
                 last.Id, ReleaseName(last), last.DiscNumber, last.Status, last.CompletedAt!.Value, last.CoverUrl, JobError(last)),
-            releases);
+            releases,
+            tasks ?? []);
     }
 
     /// <summary>Counts of ripped releases by <see cref="ReleaseAttention"/>, plus re-identified ones still in staging.</summary>
@@ -86,18 +88,23 @@ public static class StatusComposer
         if (latest.Release is not { } release) return null;
 
         var disc = latest.Disc;
-        var name = release.MediaTitle is { Length: > 0 } title
-            ? release.Year is int year ? $"{title} ({year})" : title
-            : release.ReleaseTitle ?? (release.MediaFolder is { Length: > 0 } folder ? folder : disc.DiscName);
         return new StatusLastRip(
             release.Id,
-            name,
+            DisplayName(release),
             release.DiscCount > 1 ? disc.DiscNumber : null,
             disc.RipState == RipDiscState.Ripped ? RipJobStatus.Completed : RipJobStatus.Failed,
             latest.At,
             release.CoverUrl,
             disc.Titles.FirstOrDefault(t => t.Included && t.RipStatus == RipJobStatus.Failed)?.Error);
     }
+
+    /// <summary>A release's name as Riparr shows it: "Title (Year)", else its release title, media folder or first
+    /// disc's name.</summary>
+    public static string DisplayName(Release release) =>
+        release.MediaTitle is { Length: > 0 } title
+            ? release.Year is int year ? $"{title} ({year})" : title
+            : release.ReleaseTitle
+              ?? (release.MediaFolder is { Length: > 0 } folder ? folder : release.Discs.FirstOrDefault()?.DiscName ?? "");
 
     /// <summary>The contribution step a ripped release is at; <see cref="ReleaseAttention.None"/> when it's
     /// not ripped yet, already in TheDiscDB, submitted, or the user chose not to contribute it.</summary>
