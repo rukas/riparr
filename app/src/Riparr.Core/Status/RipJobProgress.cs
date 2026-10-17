@@ -38,8 +38,14 @@ public static class RipJobProgress
         return Clamp(job.Titles.Sum(Share) / job.Titles.Count);
     }
 
-    /// <summary><see cref="Fraction"/> as a whole percentage.</summary>
-    public static int Percent(RipJob job) => (int)Math.Round(Fraction(job) * 100);
+    /// <summary><see cref="Fraction"/> as a whole percentage. 100 only once the job has completed: size weighting
+    /// otherwise rounds a disc with only small titles left (extras after a 30 GB feature) up to 100% while it's
+    /// still ripping.</summary>
+    public static int Percent(RipJob job)
+    {
+        var percent = (int)Math.Round(Fraction(job) * 100);
+        return job.Status == RipJobStatus.Completed ? percent : Math.Min(percent, 99);
+    }
 
     /// <summary>Seconds left, extrapolated from the time spent so far; <c>null</c> when the job isn't running,
     /// hasn't started, or is too early to tell.</summary>
