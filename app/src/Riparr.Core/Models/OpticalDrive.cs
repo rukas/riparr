@@ -8,6 +8,11 @@ namespace Riparr.Core.Models;
 /// (CIM <c>MediaLoaded</c> on Windows, the <c>CDROM_DRIVE_STATUS</c> ioctl on Linux) — it drives
 /// insertion detection without spinning the disc up for a read. <see cref="Responding"/> is false when
 /// the drive didn't answer in time (stuck on a disc it can't read); <see cref="HasMedia"/> is then the
-/// last known value.
+/// last known value. <see cref="HardwareId"/> identifies the physical drive across reboots, replugs and
+/// drive-letter changes (model + serial where the drive reports one), so a user's alias for it sticks;
+/// null when the platform couldn't read one. <see cref="Hardware"/> is the rest of what the platform
+/// reports about the drive (make, firmware, serial, connection), shown in the drive dialog.
 /// </summary>
-public sealed record OpticalDrive(int Index, string Name, string? Description = null, bool HasMedia = false, bool Responding = true);
+public sealed record OpticalDrive(
+    int Index, string Name, string? Description = null, bool HasMedia = false, bool Responding = true,
+    string? HardwareId = null, DriveHardwareInfo? Hardware = null);

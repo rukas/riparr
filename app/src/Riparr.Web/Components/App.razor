@@ -53,6 +53,13 @@
             }
         };
 
+        // Native <dialog> as a modal: showModal() puts it in the browser's top layer, so it sits above
+        // everything even when rendered inside a sticky container (the drive rail), which would trap a
+        // fixed-position overlay's z-index.
+        window.riparrDialog = {
+            show: el => { if (el && !el.open) el.showModal(); }
+        };
+
         // Background scroll lock for the settings modal. Compensates for the scrollbar's width so
         // locking doesn't shift the page sideways under the overlay.
         (function () {

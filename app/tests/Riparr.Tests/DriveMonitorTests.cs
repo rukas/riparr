@@ -21,8 +21,11 @@ public class DriveMonitorTests
         /// <summary>False: the drive is stuck (Windows didn't get an answer from it in time).</summary>
         public bool Responding { get; set; } = true;
 
+        /// <summary>Set: the drive shows up under another letter/node (replugged, drives added).</summary>
+        public string? Name { get; set; }
+
         public async Task<IReadOnlyList<OpticalDrive>> ListDrivesAsync(CancellationToken ct = default) =>
-            [.. (await inner.ListDrivesAsync(ct)).Select(d => d with { HasMedia = HasMedia, Responding = Responding })];
+            [.. (await inner.ListDrivesAsync(ct)).Select(d => d with { HasMedia = HasMedia, Responding = Responding, Name = Name ?? d.Name })];
 
         public Task<DiscStructure?> ReadDiscStructureAsync(int driveIndex, CancellationToken ct = default) =>
             HasMedia ? inner.ReadDiscStructureAsync(driveIndex, ct) : Task.FromResult<DiscStructure?>(null);
@@ -48,7 +51,19 @@ public class DriveMonitorTests
             Task.FromResult<ReleaseResult?>(null);
     }
 
-    private static Harness Build(bool matchEnabled = true, bool autoScan = true, string? upcOnly = null)
+    private sealed class InMemoryAliasStore : IDriveAliasStore
+    {
+        private readonly Dictionary<string, string> _aliases = new(StringComparer.OrdinalIgnoreCase);
+        public IReadOnlyDictionary<string, string> GetAll() => new Dictionary<string, string>(_aliases);
+        public void Set(string hardwareId, string? alias)
+        {
+            if (string.IsNullOrWhiteSpace(alias)) _aliases.Remove(hardwareId);
+            else _aliases[hardwareId] = alias.Trim();
+        }
+    }
+
+    private static Harness Build(
+        bool matchEnabled = true, bool autoScan = true, string? upcOnly = null, IDriveAliasStore? aliases = null)
     {
         var (provider, options) = MockTestHelpers.ProviderFor(MockTestHelpers.SampleFixture(matchEnabled));
         options.Monitor.AutoScan = autoScan;
@@ -70,7 +85,7 @@ public class DriveMonitorTests
 
         var monitor = new DriveMonitor(
             tray, discDb, jobs, scopeFactory, TestOptionsMonitor.Of(options),
-            NullLogger<DriveMonitor>.Instance)
+            NullLogger<DriveMonitor>.Instance, aliases)
         {
             SettleDelay = TimeSpan.Zero,
         };
@@ -249,5 +264,43 @@ public class DriveMonitorTests
         var status = Assert.Single(h.Monitor.GetStatuses(), s => s.Index == 0);
         Assert.False(status.MatchedByUpc);
         Assert.Same(scanned.Scan, status.Scan);
+    }
+
+    [Fact]
+    public async Task An_alias_follows_the_drive_by_hardware_id_not_its_letter()
+    {
+        var aliases = new InMemoryAliasStore();
+        var h = Build(autoScan: false, aliases: aliases);
+        await h.Monitor.PollOnceAsync();
+        var before = h.Monitor.GetStatuses()[0];
+        Assert.Null(before.Alias);
+        Assert.Equal(before.Name, before.DisplayName);
+
+        Assert.True(h.Monitor.SetAlias(0, "  Top bay  "));
+        var named = h.Monitor.GetStatuses()[0];
+        Assert.Equal("Top bay", named.Alias);
+        Assert.Equal("Top bay", named.DisplayName);
+        Assert.Equal("Top bay", aliases.GetAll()[named.HardwareId!]);
+
+        // Same drive, new letter: the alias stays with it.
+        h.Tray.Name = "Z:";
+        await h.Monitor.PollOnceAsync();
+        var moved = h.Monitor.GetStatuses()[0];
+        Assert.Equal("Z:", moved.Name);
+        Assert.Equal("Top bay", moved.DisplayName);
+
+        // A blank alias goes back to the platform name.
+        Assert.True(h.Monitor.SetAlias(0, " "));
+        Assert.Equal("Z:", h.Monitor.GetStatuses()[0].DisplayName);
+        Assert.Empty(aliases.GetAll());
+    }
+
+    [Fact]
+    public async Task Naming_a_drive_that_isnt_there_does_nothing()
+    {
+        var h = Build(aliases: new InMemoryAliasStore());
+        Assert.False(h.Monitor.SetAlias(0, "Nowhere"));   // not seen yet
+        await h.Monitor.PollOnceAsync();
+        Assert.False(h.Monitor.SetAlias(5, "Nowhere"));   // no such drive
     }
 }
