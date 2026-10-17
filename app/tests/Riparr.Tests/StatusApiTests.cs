@@ -76,6 +76,19 @@ public class StatusApiTests
         Assert.Equal(50, RipJobProgress.Percent(job));
     }
 
+    // Seen on a real rip: 17 of 18 titles done, the last small one at 20%, read "100%".
+    [Fact]
+    public void NeverReads100UntilTheRipHasCompleted()
+    {
+        var job = Job(titles: [(RipJobStatus.Completed, 31_400), (RipJobStatus.Running, 10)]);
+        job.Status = RipJobStatus.Running;
+        job.Progress = new RipProgress(20, 20, "Saving to MKV file", "Saving to MKV file");
+        Assert.Equal(99, RipJobProgress.Percent(job));
+
+        job.Status = RipJobStatus.Completed;
+        Assert.Equal(100, RipJobProgress.Percent(job));
+    }
+
     [Fact]
     public void PerTitleIsWeightedBySizeWhenEverySizeIsKnown()
     {
