@@ -1,0 +1,351 @@
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Riparr.Core.Abstractions;
+using Riparr.Core.Models;
+using Riparr.Core.Releases;
+using Riparr.Core.Status;
+using Riparr.Infrastructure.Jobs;
+using Riparr.Infrastructure.Mock;
+using Riparr.Infrastructure.Services;
+using Riparr.Infrastructure.Status;
+
+namespace Riparr.Tests;
+
+// The status API behind the Home Assistant integration: progress/ETA math, the snapshot mapping, the
+// drive-board event diff, the API key check, the JSON contract, and the event stream loop.
+public class StatusApiTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 10, 16, 20, 0, 0, TimeSpan.Zero);
+
+    private static RipJob Job(int drive = 0, bool onePass = false, params (RipJobStatus Status, long Size)[] titles) => new()
+    {
+        DriveIndex = drive,
+        DiscName = "HEAT_DISC_1",
+        ReleaseTitle = "Heat (1995)",
+        OutputDirectory = "out",
+        Titles = [.. titles.Select((t, i) => new RipJobTitle { TitleIndex = i, OutputFileName = $"t{i}", Status = t.Status, Size = t.Size })],
+        OnePass = onePass,
+    };
+
+    private static DriveStatus Drive(int index, DriveDiscState state, string? label = null, string? error = null) =>
+        new(index, $"Drive {index}", null, state, label, Error: error);
+
+    // ---- progress / ETA ----
+
+    [Fact]
+    public void OnePassIsZeroUntilSavingThenUsesMakeMkvsTotal()
+    {
+        var job = Job(onePass: true, titles: [(RipJobStatus.Running, 0), (RipJobStatus.Running, 0)]);
+        job.Status = RipJobStatus.Running;
+
+        job.Progress = new RipProgress(80, 80, "Opening", "Opening Blu-ray disc");
+        Assert.Equal(0, RipJobProgress.Percent(job));
+
+        job.Progress = new RipProgress(10, 37, "Saving", "Saving all titles to MKV files");
+        Assert.Equal(37, RipJobProgress.Percent(job));
+    }
+
+    [Fact]
+    public void PerTitleCountsFinishedTitlesPlusTheRunningOne()
+    {
+        // Sizes unknown: every title weighs the same.
+        var job = Job(titles: [(RipJobStatus.Completed, 0), (RipJobStatus.Running, 0), (RipJobStatus.Queued, 0), (RipJobStatus.Queued, 0)]);
+        job.Status = RipJobStatus.Running;
+        job.Progress = new RipProgress(50, 0, "Saving", "Saving to MKV file");
+
+        Assert.Equal(38, RipJobProgress.Percent(job)); // (1 + 0.5) / 4
+    }
+
+    [Fact]
+    public void PerTitleIsWeightedBySizeWhenEverySizeIsKnown()
+    {
+        // A 30 GB feature done and a 10 GB extra half done: (30 + 5) / 40.
+        var job = Job(titles: [(RipJobStatus.Completed, 30_000), (RipJobStatus.Running, 10_000)]);
+        job.Status = RipJobStatus.Running;
+        job.Progress = new RipProgress(50, 0, "Saving", "Saving to MKV file");
+
+        Assert.Equal(88, RipJobProgress.Percent(job));
+    }
+
+    [Fact]
+    public void EtaExtrapolatesFromElapsedTime()
+    {
+        var job = Job(onePass: true, titles: [(RipJobStatus.Running, 0)]);
+        job.Status = RipJobStatus.Running;
+        job.StartedAt = Now.AddMinutes(-10);
+        job.Progress = new RipProgress(0, 25, "Saving", "Saving all titles to MKV files");
+
+        Assert.Equal(30 * 60, RipJobProgress.EtaSeconds(job, Now)); // 10 min for 25% → 30 min left
+    }
+
+    [Fact]
+    public void EtaIsNullWhenTooEarlyOrNotRunning()
+    {
+        var job = Job(onePass: true, titles: [(RipJobStatus.Running, 0)]);
+        job.Status = RipJobStatus.Running;
+        job.StartedAt = Now.AddMinutes(-1);
+        job.Progress = new RipProgress(0, 2, "Saving", "Saving all titles to MKV files");
+        Assert.Null(RipJobProgress.EtaSeconds(job, Now));
+
+        job.Status = RipJobStatus.Queued;
+        job.Progress = new RipProgress(0, 50, "Saving", "Saving all titles to MKV files");
+        Assert.Null(RipJobProgress.EtaSeconds(job, Now));
+    }
+
+    // ---- snapshot ----
+
+    [Fact]
+    public void ComposeAttachesEachDrivesActiveJobAndCountsTheQueue()
+    {
+        var running = Job(drive: 0, titles: [(RipJobStatus.Running, 0)]);
+        running.Status = RipJobStatus.Running;
+        var queued = Job(drive: 1, titles: [(RipJobStatus.Queued, 0)]);
+        var done = Job(drive: 0, titles: [(RipJobStatus.Completed, 0)]);
+        done.Status = RipJobStatus.Completed;
+        done.CompletedAt = Now.AddMinutes(-5);
+
+        var status = StatusComposer.Compose(
+            "1.0.0", new StatusHealth(true, true), [],
+            [Drive(0, DriveDiscState.Ripping, "Heat (1995)"), Drive(1, DriveDiscState.Scanned), Drive(2, DriveDiscState.NoDisc)],
+            [running, queued, done], new StatusReleaseCounts(0, 0, 0, 0), Now);
+
+        Assert.Equal(running.Id, status.Drives[0].Job?.Id);
+        Assert.Equal(queued.Id, status.Drives[1].Job?.Id);
+        Assert.Null(status.Drives[2].Job);
+        Assert.Equal(new StatusQueue(1, 1), status.Queue);
+        Assert.Equal(done.Id, status.LastRip?.Id);
+        Assert.Equal("Heat (1995)", status.LastRip?.Release);
+        Assert.True(status.Drives[0].Identified);
+        Assert.Equal("disc_hash", status.Drives[0].MatchedBy);
+        Assert.False(status.Drives[1].Identified);
+    }
+
+    [Fact]
+    public void LibraryIsLowOnlyBelowAConfiguredFloor()
+    {
+        Assert.False(new StatusLibrary("movies", "m", 10, 0).Low);
+        Assert.False(new StatusLibrary("movies", "m", null, 100).Low);
+        Assert.True(new StatusLibrary("movies", "m", 10, 100).Low);
+        Assert.False(new StatusLibrary("movies", "m", 200, 100).Low);
+    }
+
+    [Fact]
+    public void ReleaseAttentionFollowsTheContributionWorkflow()
+    {
+        Release Ripped(string? name) => new()
+        {
+            Status = ReleaseStatus.Ripped,
+            Discs = [new ReleaseDisc { Titles = [new ReleaseTitle { DiscDbName = name }] }],
+        };
+
+        Assert.Equal(ReleaseAttention.NeedsNaming, StatusComposer.AttentionOf(Ripped(null)));
+        Assert.NotEqual(ReleaseAttention.NeedsNaming, StatusComposer.AttentionOf(Ripped("Heat")));
+
+        var notRipped = Ripped(null);
+        notRipped.Status = ReleaseStatus.Scanned;
+        Assert.Equal(ReleaseAttention.None, StatusComposer.AttentionOf(notRipped));
+
+        var identified = Ripped(null);
+        identified.Identified = true;
+        Assert.Equal(ReleaseAttention.None, StatusComposer.AttentionOf(identified));
+
+        var skipped = Ripped(null);
+        skipped.ContributionSkipped = true;
+        Assert.Equal(ReleaseAttention.None, StatusComposer.AttentionOf(skipped));
+
+        Assert.Equal(1, StatusComposer.CountReleases([Ripped(null), identified, skipped]).NeedsNaming);
+    }
+
+    // ---- drive events ----
+
+    private static string[] Types(IReadOnlyList<DriveStatus> before, IReadOnlyList<DriveStatus> after) =>
+        [.. RiparrEvents.ForDrives(before, after, Now).Select(e => e.Type)];
+
+    [Fact]
+    public void DriveTransitionsBecomeEvents()
+    {
+        Assert.Equal([RiparrEventTypes.DiscInserted],
+            Types([Drive(0, DriveDiscState.NoDisc)], [Drive(0, DriveDiscState.Reading)]));
+        Assert.Equal([RiparrEventTypes.DiscIdentified],
+            Types([Drive(0, DriveDiscState.Reading)], [Drive(0, DriveDiscState.Reading, "Heat (1995)")]));
+        Assert.Equal([RiparrEventTypes.ScanReady],
+            Types([Drive(0, DriveDiscState.Scanning, "Heat (1995)")], [Drive(0, DriveDiscState.Scanned, "Heat (1995)")]));
+        Assert.Equal([RiparrEventTypes.ScanFailed],
+            Types([Drive(0, DriveDiscState.Scanning)], [Drive(0, DriveDiscState.ScanFailed, error: "unreadable")]));
+        Assert.Equal([RiparrEventTypes.DriveNotResponding],
+            Types([Drive(0, DriveDiscState.Reading)], [Drive(0, DriveDiscState.NotResponding)]));
+        Assert.Equal([RiparrEventTypes.DiscRemoved],
+            Types([Drive(0, DriveDiscState.Scanned)], [Drive(0, DriveDiscState.NoDisc)]));
+    }
+
+    [Fact]
+    public void ScanReadyIsNotRepeatedWhenARipEndsWithTheDiscStillIn()
+    {
+        Assert.Empty(Types([Drive(0, DriveDiscState.Ripping, "Heat (1995)")], [Drive(0, DriveDiscState.Scanned, "Heat (1995)")]));
+    }
+
+    [Fact]
+    public void UnchangedBoardsAndNewDrivesRaiseNothing()
+    {
+        Assert.Empty(Types([Drive(0, DriveDiscState.Scanned, "Heat (1995)")], [Drive(0, DriveDiscState.Scanned, "Heat (1995)")]));
+        // A drive first seen with a disc in (startup, a USB drive plugged in) is a baseline.
+        Assert.Empty(Types([], [Drive(0, DriveDiscState.Reading)]));
+    }
+
+    [Fact]
+    public void JobEventsCarryTheOutcome()
+    {
+        var job = Job(titles: [(RipJobStatus.Completed, 0), (RipJobStatus.Failed, 0)]);
+        job.Titles[1].Error = "read error";
+        job.Status = RipJobStatus.Failed;
+        job.StartedAt = Now.AddMinutes(-20);
+        job.CompletedAt = Now;
+
+        var e = RiparrEvents.ForJob(RiparrEvents.TerminalType(job.Status), job, Now);
+
+        Assert.Equal(RiparrEventTypes.RipFailed, e.Type);
+        Assert.Equal("Heat (1995)", e.Data["release"]);
+        Assert.Equal(1, e.Data["titlesCompleted"]);
+        Assert.Equal(20 * 60, e.Data["durationSeconds"]);
+        Assert.Equal("read error", e.Data["error"]);
+    }
+
+    // ---- API key ----
+
+    [Fact]
+    public void ApiKeyCheck_DisabledDeniedAllowed()
+    {
+        Assert.Equal(ApiAccess.Disabled, ApiKeyCheck.Check(null, "x"));
+        Assert.Equal(ApiAccess.Disabled, ApiKeyCheck.Check("  ", "x"));
+        Assert.Equal(ApiAccess.Denied, ApiKeyCheck.Check("secret", null));
+        Assert.Equal(ApiAccess.Denied, ApiKeyCheck.Check("secret", "Secret"));
+        Assert.Equal(ApiAccess.Allowed, ApiKeyCheck.Check("secret", "secret"));
+    }
+
+    [Fact]
+    public void GeneratedKeysAreUrlSafeAndUnique()
+    {
+        var a = ApiKeyCheck.Generate();
+        Assert.Equal(43, a.Length);
+        Assert.Matches("^[A-Za-z0-9_-]+$", a);
+        Assert.NotEqual(a, ApiKeyCheck.Generate());
+    }
+
+    // ---- JSON contract ----
+
+    [Fact]
+    public void JsonUsesCamelCaseFieldsAndSnakeCaseEnums()
+    {
+        var status = StatusComposer.Compose(
+            "1.0.0", new StatusHealth(true, false), [new StatusLibrary("movies", "m", 5, 10)],
+            [Drive(0, DriveDiscState.ScanFailed)], [], new StatusReleaseCounts(1, 0, 0, 0), Now);
+
+        using var doc = JsonDocument.Parse(StatusJson.Serialize(status));
+        var root = doc.RootElement;
+        Assert.Equal(1, root.GetProperty("apiVersion").GetInt32());
+        Assert.Equal("scan_failed", root.GetProperty("drives")[0].GetProperty("state").GetString());
+        Assert.False(root.GetProperty("health").GetProperty("healthy").GetBoolean());
+        Assert.True(root.GetProperty("libraries")[0].GetProperty("low").GetBoolean());
+        Assert.Equal(1, root.GetProperty("releases").GetProperty("needsNaming").GetInt32());
+    }
+
+    [Fact]
+    public void EventJsonFlattensItsData()
+    {
+        var e = new RiparrEvent(RiparrEventTypes.DiscInserted, Now);
+        e.Data["driveIndex"] = 1;
+
+        using var doc = JsonDocument.Parse(StatusJson.Serialize(e));
+        Assert.Equal("disc_inserted", doc.RootElement.GetProperty("type").GetString());
+        Assert.Equal(1, doc.RootElement.GetProperty("driveIndex").GetInt32());
+    }
+
+    // ---- stream ----
+
+    private sealed class ListReleaseStore : IReleaseStore
+    {
+        public Task UpsertAsync(Release release, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<Release?> UpdateAsync(Guid id, Action<Release> mutate, CancellationToken ct = default) => Task.FromResult<Release?>(null);
+        public Task<IReadOnlyList<Release>> GetAllAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Release>>([]);
+        public Task<Release?> GetAsync(Guid id, CancellationToken ct = default) => Task.FromResult<Release?>(null);
+        public Task<Release?> FindByReleaseAsync(string? upc, string? asin, CancellationToken ct = default) => Task.FromResult<Release?>(null);
+        public Task<Release?> FindByContentHashAsync(string contentHash, CancellationToken ct = default) => Task.FromResult<Release?>(null);
+        public Task DeleteAsync(Guid id, CancellationToken ct = default) => Task.CompletedTask;
+    }
+
+    private static (StatusStream Stream, RiparrEventHub Hub, InMemoryRipJobStore Jobs) BuildStream()
+    {
+        var (provider, options) = MockTestHelpers.ProviderFor(MockTestHelpers.SampleFixture());
+        // Unresolvable library paths (free space null): real free space moves while tests run, which would
+        // change the status between polls.
+        options.Output.MoviesPath = options.Output.SeriesPath = "invalid path";
+        var monitorOptions = TestOptionsMonitor.Of(options);
+        var jobs = new InMemoryRipJobStore();
+        var scopes = new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+        var monitor = new DriveMonitor(
+            new MockDriveService(provider), new MockDiscDbClient(provider), jobs, scopes, monitorOptions,
+            NullLogger<DriveMonitor>.Instance);
+        var hub = new RiparrEventHub();
+        var snapshots = new StatusSnapshotService(
+            monitor, jobs, new ListReleaseStore(), new MockMakeMkvClient(provider, monitorOptions), monitorOptions, hub);
+        var stream = new StatusStream(snapshots, hub)
+        {
+            Throttle = TimeSpan.FromMilliseconds(50),
+            KeepAlive = TimeSpan.FromMilliseconds(300),
+        };
+        return (stream, hub, jobs);
+    }
+
+    [Fact]
+    public async Task StreamSendsStatusOnConnectThenEventsAndChangedStatus()
+    {
+        var (stream, hub, jobs) = BuildStream();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var items = stream.RunAsync(cts.Token).GetAsyncEnumerator(cts.Token);
+
+        Assert.True(await items.MoveNextAsync());
+        Assert.Equal(StreamItem.StatusEvent, items.Current.Event);
+        Assert.Equal(1, hub.SubscriberCount);
+
+        var e = new RiparrEvent(RiparrEventTypes.DiscInserted, Now);
+        e.Data["driveIndex"] = 0;
+        hub.Publish(e);
+        Assert.True(await items.MoveNextAsync());
+        Assert.Equal(RiparrEventTypes.DiscInserted, items.Current.Event);
+
+        // A queued job changes the status; MarkChanged prompts a recompose.
+        jobs.Add(Job(titles: [(RipJobStatus.Queued, 0)]));
+        hub.MarkChanged();
+        Assert.True(await items.MoveNextAsync());
+        Assert.Equal(StreamItem.StatusEvent, items.Current.Event);
+        using var doc = JsonDocument.Parse(items.Current.Json);
+        Assert.Equal(1, doc.RootElement.GetProperty("queue").GetProperty("queued").GetInt32());
+    }
+
+    [Fact]
+    public async Task QuietStreamSendsKeepAlivePings()
+    {
+        var (stream, hub, _) = BuildStream();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var items = stream.RunAsync(cts.Token).GetAsyncEnumerator(cts.Token);
+
+        Assert.True(await items.MoveNextAsync()); // status on connect
+        Assert.True(await items.MoveNextAsync());
+        Assert.Equal(StreamItem.PingEvent, items.Current.Event);
+    }
+
+    [Fact]
+    public async Task StreamUnsubscribesWhenTheClientGoes()
+    {
+        var (stream, hub, _) = BuildStream();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var items = stream.RunAsync(cts.Token).GetAsyncEnumerator(cts.Token);
+        Assert.True(await items.MoveNextAsync());
+
+        cts.Cancel();
+        Assert.False(await items.MoveNextAsync());
+        await items.DisposeAsync();
+        Assert.Equal(0, hub.SubscriberCount);
+    }
+}
