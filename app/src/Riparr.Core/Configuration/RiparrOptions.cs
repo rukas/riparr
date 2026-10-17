@@ -20,6 +20,7 @@ public sealed class RiparrOptions
     public ToolsOptions Tools { get; set; } = new();
     public AiOptions Ai { get; set; } = new();
     public FeaturesOptions Features { get; set; } = new();
+    public ApiOptions Api { get; set; } = new();
 
     /// <summary>
     /// Folder for app state (the SQLite job-history DB, the settings overrides file). Relative paths
@@ -306,4 +307,15 @@ public sealed class MockOptions
 
     /// <summary>Seconds the fake rip streams progress per title, so the progress bars are visible.</summary>
     public int RipSeconds { get; set; } = 3;
+}
+
+/// <summary>
+/// The status API (<c>/api/v1/*</c>) that the Home Assistant integration reads. Off until a key is set:
+/// with no <see cref="Key"/> the endpoints answer 404, so updating Riparr never opens an endpoint nobody
+/// asked for.
+/// </summary>
+public sealed class ApiOptions
+{
+    /// <summary>Shared secret sent in the <c>X-Api-Key</c> header. Blank disables the API.</summary>
+    public string? Key { get; set; }
 }
