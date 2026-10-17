@@ -25,24 +25,33 @@ public sealed class StatusEventsBridge(
     private IReadOnlyList<DriveStatus> _board = [];
     private readonly HashSet<string> _lowLibraries = [];
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    // Subscribed here rather than in ExecuteAsync, which .NET runs on a background thread: board changes
+    // between host start and that thread getting going would otherwise be missed.
+    public override Task StartAsync(CancellationToken cancellationToken)
     {
         lock (_lock) _board = monitor.GetStatuses();
         monitor.Changed += OnBoardChanged;
+        // The first pass is the baseline: a library already low at startup isn't news.
+        CheckDiskSpace(announce: false);
+        return base.StartAsync(cancellationToken);
+    }
+
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        monitor.Changed -= OnBoardChanged;
+        await base.StopAsync(cancellationToken);
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
         try
         {
-            // The first pass is the baseline: a library already low at startup isn't news.
-            CheckDiskSpace(announce: false);
             using var timer = new PeriodicTimer(DiskCheckInterval);
             while (await timer.WaitForNextTickAsync(stoppingToken))
                 CheckDiskSpace(announce: true);
         }
         catch (OperationCanceledException)
         {
-        }
-        finally
-        {
-            monitor.Changed -= OnBoardChanged;
         }
     }
 
