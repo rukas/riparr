@@ -213,6 +213,19 @@
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
 }
 
+/* On a phone the health icon sits mid-bar, so a panel hanging left from it runs off the screen's left
+   edge. Pin it to the viewport just under the bar instead (0.55rem + 2.4rem + 0.55rem tall), inset
+   by the page gutter. */
+@media (max-width: 560px) {
+    .flyout {
+        position: fixed;
+        top: 4rem;
+        left: var(--rip-page-pad, 1rem);
+        right: var(--rip-page-pad, 1rem);
+        width: auto;
+    }
+}
+
 .flyout-head {
     display: flex;
     align-items: baseline;
