@@ -37,7 +37,7 @@ RUN dotnet publish src/Riparr.Web/Riparr.Web.csproj -c Release -o /app/publish -
 # registration key is baked in — users supply their own via MAKEMKV_KEY, defaulting to the public beta.
 # ---------------------------------------------------------------------------
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS makemkv
-ARG MAKEMKV_VERSION=2.0.0
+ARG MAKEMKV_VERSION=1.18.4
 WORKDIR /tmp/makemkv
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential pkg-config wget ca-certificates \
