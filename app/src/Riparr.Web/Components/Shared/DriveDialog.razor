@@ -1,0 +1,129 @@
+@using Riparr.Core.Models
+@using Riparr.Infrastructure.Services
+@inject DriveMonitor Monitor
+@inject IJSRuntime JS
+
+@* One drive's settings and hardware details, opened from the gear on its drive-board card. The name is
+   stored against the drive's hardware id, so it follows the drive to a new letter or device node. *@
+
+@* The content fills the dialog box exactly, so a click that lands on the <dialog> itself is on its backdrop. *@
+<dialog class="drive-dialog" aria-labelledby="drive-dialog-title" @ref="_dialog" @onclick="Close" @onclose="Close">
+    <div @onclick:stopPropagation="true">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="drive-dialog-title">@Drive.DisplayName</h5>
+                <button type="button" class="btn-close" aria-label="Close" @onclick="Close"></button>
+            </div>
+            <div class="modal-body">
+                <label class="form-label small fw-semibold" for="drive-alias">Name</label>
+                @if (Drive.HardwareId is null)
+                {
+                    <input id="drive-alias" class="form-control form-control-sm" disabled placeholder="@Drive.Name" />
+                    <div class="form-text">
+                        This drive didn't report a serial number or device id, so a name couldn't follow it.
+                    </div>
+                }
+                else
+                {
+                    <input id="drive-alias" class="form-control form-control-sm" placeholder="@Drive.Name" maxlength="40"
+                           @bind="_alias" @bind:event="oninput" @onkeydown="OnKey" @ref="_aliasBox" />
+                    <div class="form-text">
+                        Shown on the drive board and the rips list. It sticks to this drive even if its
+                        @(IsLetter ? "drive letter" : "device node") changes. Leave blank to use @Drive.Name.
+                    </div>
+                }
+
+                <dl class="drive-facts mt-3 mb-0">
+                    <dt>@(IsLetter ? "Drive letter" : "Device")</dt>
+                    <dd>@Drive.Name</dd>
+                    @Fact("Make", Hardware?.Vendor)
+                    @Fact("Model", Hardware?.Model ?? Drive.Description)
+                    @Fact("Firmware", Hardware?.Firmware)
+                    @if (Hardware?.Serial is { } serial)
+                    {
+                        <dt>Serial number</dt>
+                        <dd>
+                            <code>@serial</code>
+                            @if (Hardware.SerialShared)
+                            {
+                                <div class="form-text mt-0">
+                                    Another drive reports this serial too, so it likely belongs to the USB
+                                    enclosure rather than the drive.
+                                </div>
+                            }
+                        </dd>
+                    }
+                    @Fact("Connection", Hardware?.Connection)
+                    @if (Hardware?.DevicePath is { } path)
+                    {
+                        <dt>Device path</dt>
+                        <dd><code class="text-break">@path</code></dd>
+                    }
+                    @if (Drive.HardwareId is { } id)
+                    {
+                        <dt>Hardware id</dt>
+                        <dd><code class="text-break">@id</code></dd>
+                    }
+                </dl>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" @onclick="Close">Cancel</button>
+                <button type="button" class="btn btn-primary btn-sm" @onclick="Save" disabled="@(Drive.HardwareId is null)">Save</button>
+            </div>
+        </div>
+    </div>
+</dialog>
+
+@code {
+    /// <summary>The drive, as the board last saw it.</summary>
+    [Parameter, EditorRequired] public DriveStatus Drive { get; set; } = null!;
+
+    /// <summary>Raised when the dialog should close (saved, cancelled, or dismissed).</summary>
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private string _alias = "";
+    private ElementReference _aliasBox;
+    private ElementReference _dialog;
+    private int? _seededFor;
+
+    private DriveHardwareInfo? Hardware => Drive.Hardware;
+    private bool IsLetter => Drive.Name.EndsWith(':');
+
+    protected override void OnParametersSet()
+    {
+        // Seed the draft once per drive, so board refreshes while the dialog is open don't wipe typing.
+        if (_seededFor == Drive.Index) return;
+        _seededFor = Drive.Index;
+        _alias = Drive.Alias ?? "";
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            await JS.InvokeVoidAsync("riparrDialog.show", _dialog);
+            if (Drive.HardwareId is not null) await _aliasBox.FocusAsync();
+        }
+        catch (JSDisconnectedException) { }
+        catch (InvalidOperationException) { }
+    }
+
+    private Task Save()
+    {
+        Monitor.SetAlias(Drive.Index, _alias);
+        return Close();
+    }
+
+    private Task Close() => OnClose.InvokeAsync();
+
+    // Escape is the dialog's own: it closes it, which raises onclose.
+    private Task OnKey(KeyboardEventArgs e) => e.Key == "Enter" ? Save() : Task.CompletedTask;
+
+    private static RenderFragment Fact(string label, string? value) => __builder =>
+    {
+        if (string.IsNullOrWhiteSpace(value)) return;
+        <dt>@label</dt>
+        <dd>@value</dd>
+    };
+}

@@ -165,18 +165,33 @@ public sealed class WindowsDriveService : IDriveService
 
     private static IReadOnlyList<OpticalDrive> ListDrives()
     {
-        var found = new List<(string Letter, string Caption, bool MediaLoaded)>();
-        using var searcher = new ManagementObjectSearcher("SELECT Drive, Caption, MediaLoaded FROM Win32_CDROMDrive");
+        var found = new List<(string Letter, string Caption, bool MediaLoaded, DriveHardwareId.Source Id, DriveHardwareInfo Hardware)>();
+        using var searcher = new ManagementObjectSearcher(
+            "SELECT Drive, Caption, MediaLoaded, SerialNumber, PNPDeviceID, MfrAssignedRevisionLevel FROM Win32_CDROMDrive");
         foreach (var o in searcher.Get())
         {
             using var mo = (ManagementObject)o;
             if (mo["Drive"] is not string letter || string.IsNullOrEmpty(letter)) continue;
-            found.Add((letter, mo["Caption"] as string ?? "", mo["MediaLoaded"] is true));
+            var caption = mo["Caption"] as string ?? "";
+            var serial = (mo["SerialNumber"] as string)?.Trim();
+            var pnp = (mo["PNPDeviceID"] as string)?.Trim();
+            var id = new DriveHardwareId.Source(caption, serial, DriveHardwareId.PnpPath(pnp));
+            // Win32_CDROMDrive.Manufacturer is the driver's "(Standard CD-ROM drives)"; the drive's own
+            // inquiry data (vendor/product/revision) is in the PnP id.
+            var (connection, vendor, product, revision) = DriveHardwareId.ParsePnpDeviceId(pnp);
+            var firmware = (mo["MfrAssignedRevisionLevel"] as string)?.Trim() is { Length: > 0 } rev ? rev : revision;
+            var hardware = new DriveHardwareInfo(vendor, product, firmware, string.IsNullOrEmpty(serial) ? null : serial,
+                Connection: connection, DevicePath: pnp);
+            found.Add((letter, caption, mo["MediaLoaded"] is true, id, hardware));
         }
 
-        return found
-            .OrderBy(d => d.Letter, StringComparer.OrdinalIgnoreCase)
-            .Select((d, i) => new OpticalDrive(i, d.Letter, d.Caption, d.MediaLoaded))
+        var sorted = found.OrderBy(d => d.Letter, StringComparer.OrdinalIgnoreCase).ToList();
+        var sources = sorted.Select(d => d.Id).ToList();
+        var ids = DriveHardwareId.Assign(sources);
+        var shared = DriveHardwareId.SharedSerials(sources);
+        return sorted
+            .Select((d, i) => new OpticalDrive(i, d.Letter, d.Caption, d.MediaLoaded, HardwareId: ids[i],
+                Hardware: d.Hardware with { SerialShared = shared[i] }))
             .ToList();
     }
 
