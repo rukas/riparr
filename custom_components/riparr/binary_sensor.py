@@ -26,7 +26,7 @@ async def async_setup_entry(
 ) -> None:
     """Create the server's binary sensors, then each drive's as drives appear."""
     coordinator = entry.runtime_data
-    entities: list[BinarySensorEntity] = [RiparrHealthSensor(coordinator)]
+    entities: list[BinarySensorEntity] = [RiparrHealthSensor(coordinator), RiparrBusySensor(coordinator)]
     entities.extend(
         RiparrLowSpaceSensor(coordinator, lib["name"])
         for lib in (coordinator.data or {}).get("libraries", [])
@@ -66,6 +66,20 @@ class RiparrHealthSensor(RiparrEntity, BinarySensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         health = self._health
         return {"makemkv": health.get("makeMkv"), "drive_access": health.get("driveAccess")}
+
+
+class RiparrBusySensor(RiparrEntity, BinarySensorEntity):
+    """On while a restart would cut something short: a rip, a disc being read, or background work."""
+
+    _attr_translation_key = "busy"
+    _attr_device_class = BinarySensorDeviceClass.RUNNING
+
+    def __init__(self, coordinator: RiparrCoordinator) -> None:
+        super().__init__(coordinator, "busy")
+
+    @property
+    def is_on(self) -> bool | None:
+        return (self.coordinator.data or {}).get("busy")
 
 
 class RiparrLowSpaceSensor(RiparrEntity, BinarySensorEntity):

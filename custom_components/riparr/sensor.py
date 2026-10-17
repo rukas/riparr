@@ -18,7 +18,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .const import DRIVE_STATES
+from .const import DRIVE_STATES, TASK_KINDS
 from .coordinator import RiparrConfigEntry, RiparrCoordinator
 from .entity import RiparrDriveEntity, RiparrEntity, async_track_drives
 
@@ -94,6 +94,26 @@ DRIVE_SENSORS: tuple[RiparrSensorDescription, ...] = (
 )
 
 
+def _tasks_attrs(status: dict[str, Any]) -> dict[str, Any]:
+    tasks = status.get("tasks") or []
+    return {
+        "tasks": [
+            {
+                "release": t.get("release"),
+                "kind": t.get("kind"),
+                "task": TASK_KINDS.get(t.get("kind"), t.get("kind")),
+                "progress": t.get("progress"),
+            }
+            for t in tasks
+        ],
+        # One line per task, for a markdown card or a notification.
+        "summary": "\n".join(
+            f"{t.get('release') or 'A release'}: {t.get('progress') or TASK_KINDS.get(t.get('kind'), t.get('kind'))}"
+            for t in tasks
+        ),
+    }
+
+
 def _releases(key: str) -> Callable[[dict[str, Any]], Any]:
     return lambda s: (s.get("releases") or {}).get(key)
 
@@ -121,6 +141,13 @@ SERVER_SENSORS: tuple[RiparrSensorDescription, ...] = (
         translation_key="queued_rips",
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda s: (s.get("queue") or {}).get("queued"),
+    ),
+    RiparrSensorDescription(
+        key="background_tasks",
+        translation_key="background_tasks",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda s: len(s.get("tasks") or []),
+        attrs_fn=_tasks_attrs,
     ),
     RiparrSensorDescription(
         key="last_rip",

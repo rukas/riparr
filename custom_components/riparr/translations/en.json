@@ -45,7 +45,9 @@
       "rip_failed": "Rip failed",
       "rip_canceled": "Rip canceled",
       "release_completed": "Every disc of a release ripped",
-      "disk_space_low": "Library space low"
+      "disk_space_low": "Library space low",
+      "task_started": "Background task started",
+      "task_finished": "Background task finished"
     }
   },
   "entity": {
@@ -63,26 +65,64 @@
           "not_responding": "Not responding"
         }
       },
-      "disc": { "name": "Disc" },
-      "rip_progress": { "name": "Rip progress" },
-      "rip_eta": { "name": "Rip finishes" },
-      "active_rips": { "name": "Active rips" },
-      "queued_rips": { "name": "Queued rips" },
-      "last_rip": { "name": "Last rip" },
-      "releases_needing_names": { "name": "Releases needing names" },
-      "releases_needing_details": { "name": "Releases needing details" },
-      "releases_ready_to_submit": { "name": "Releases ready to submit" },
-      "releases_ready_to_promote": { "name": "Releases ready to promote" },
-      "library_free_space": { "name": "{library} free space" }
+      "disc": {
+        "name": "Disc"
+      },
+      "rip_progress": {
+        "name": "Rip progress"
+      },
+      "rip_eta": {
+        "name": "Rip finishes"
+      },
+      "active_rips": {
+        "name": "Active rips"
+      },
+      "queued_rips": {
+        "name": "Queued rips"
+      },
+      "last_rip": {
+        "name": "Last rip"
+      },
+      "releases_needing_names": {
+        "name": "Releases needing names"
+      },
+      "releases_needing_details": {
+        "name": "Releases needing details"
+      },
+      "releases_ready_to_submit": {
+        "name": "Releases ready to submit"
+      },
+      "releases_ready_to_promote": {
+        "name": "Releases ready to promote"
+      },
+      "library_free_space": {
+        "name": "{library} free space"
+      },
+      "background_tasks": {
+        "name": "Background tasks"
+      }
     },
     "binary_sensor": {
-      "host_problem": { "name": "Can't rip" },
-      "library_low_space": { "name": "{library} space low" },
-      "disc_inserted": { "name": "Disc inserted" },
-      "needs_attention": { "name": "Needs attention" }
+      "host_problem": {
+        "name": "Can't rip"
+      },
+      "library_low_space": {
+        "name": "{library} space low"
+      },
+      "disc_inserted": {
+        "name": "Disc inserted"
+      },
+      "needs_attention": {
+        "name": "Needs attention"
+      },
+      "busy": {
+        "name": "Busy"
+      }
     },
     "image": {
-      "last_rip_cover": { "name": "Last rip cover" }
+      "last_rip_cover": {
+        "name": "Last rip cover"
+      }
     }
   }
 }

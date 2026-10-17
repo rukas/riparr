@@ -7,6 +7,7 @@ using Riparr.Core.Models;
 using Riparr.Core.Promotion;
 using Riparr.Core.Releases;
 using Riparr.Infrastructure.Io;
+using Riparr.Infrastructure.Status;
 
 namespace Riparr.Infrastructure.Promotion;
 
@@ -43,7 +44,7 @@ public sealed class PromotionService(
     IReleaseStore releases,
     IRipJobStore jobs,
     IOptionsMonitor<RiparrOptions> options,
-    ILogger<PromotionService> logger)
+    ILogger<PromotionService> logger) : IReleaseTaskSource
 {
     // Releases with a promote currently in flight. The moves run on a detached Task.Run that outlives the
     // UI component that started them, and that component is disposed + recreated whenever its release moves
@@ -62,6 +63,14 @@ public sealed class PromotionService(
     /// singleton service outlives the UI component that started the run, so subscribers reflect an in-flight
     /// promote across navigation; the id lets a subscriber ignore ticks for other releases.</summary>
     public event Action<Guid>? Changed;
+
+    public string TaskKind => "promote";
+
+    public IReadOnlyDictionary<Guid, string> RunningTasks => _inFlight.Keys.ToDictionary(
+        id => id,
+        id => _progress.TryGetValue(id, out var p) && p.Total > 0
+            ? $"Copying file {p.Current} of {p.Total}"
+            : "Copying to the library");
 
     /// <summary>True while a promote for this release is running (started on any circuit).</summary>
     public bool IsPromoting(Guid releaseId) => _inFlight.ContainsKey(releaseId);
