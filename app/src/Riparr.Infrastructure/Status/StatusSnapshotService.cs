@@ -2,6 +2,8 @@ using System.Reflection;
 using Microsoft.Extensions.Options;
 using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
+using Riparr.Core.Models;
+using Riparr.Core.Releases;
 using Riparr.Core.Status;
 using Riparr.Infrastructure.Io;
 using Riparr.Infrastructure.Services;
@@ -12,7 +14,8 @@ namespace Riparr.Infrastructure.Status;
 /// Gathers the live state <see cref="StatusComposer"/> turns into the status document. Drives and jobs are
 /// read fresh every time (they're in memory); the slower inputs are cached briefly because an open event
 /// stream recomposes every couple of seconds during a rip: MakeMKV's presence for a minute, and the
-/// release counts (a full read of the release table) for a minute or until a rip finishes.
+/// release counts and the last rip before startup (a full read of the release table) for a minute or until a
+/// rip finishes.
 /// </summary>
 public sealed class StatusSnapshotService
 {
@@ -28,7 +31,7 @@ public sealed class StatusSnapshotService
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private (bool Available, DateTimeOffset At)? _makeMkvCache;
-    private (StatusReleaseCounts Counts, DateTimeOffset At)? _releaseCache;
+    private (StatusReleaseCounts Counts, StatusLastRip? LastRip, DateTimeOffset At)? _releaseCache;
 
     public StatusSnapshotService(
         DriveMonitor monitor,
@@ -61,6 +64,7 @@ public sealed class StatusSnapshotService
 
         bool makeMkv;
         StatusReleaseCounts releases;
+        StatusLastRip? historyLastRip;
         await _gate.WaitAsync(ct);
         try
         {
@@ -69,8 +73,12 @@ public sealed class StatusSnapshotService
             makeMkv = m.Available;
 
             if (_releaseCache is not { } r || now - r.At > ReleaseTtl)
-                _releaseCache = r = (StatusComposer.CountReleases(await _releases.GetAllAsync(ct)), now);
+            {
+                var all = await _releases.GetAllAsync(ct);
+                _releaseCache = r = (StatusComposer.CountReleases(all), StatusComposer.LastRipFromHistory(all, DiscFileTime), now);
+            }
             releases = r.Counts;
+            historyLastRip = r.LastRip;
         }
         finally
         {
@@ -84,7 +92,35 @@ public sealed class StatusSnapshotService
             drives,
             _jobs.GetAll(),
             releases,
-            now);
+            now,
+            historyLastRip);
+    }
+
+    // Discs ripped before ReleaseDisc.RippedAt existed: when the last title's file was written. One file per disc
+    // (titles rip in order, so the last one finished last), checked once: an old rip's files don't change, and
+    // new rips record RippedAt. Called under _gate.
+    private readonly Dictionary<(Guid Release, int Disc), DateTimeOffset?> _fileTimes = [];
+
+    private DateTimeOffset? DiscFileTime(Release release, ReleaseDisc disc)
+    {
+        var key = (release.Id, disc.DiscNumber);
+        if (_fileTimes.TryGetValue(key, out var cached)) return cached;
+        DateTimeOffset? at = null;
+        try
+        {
+            var path = disc.Titles
+                .Where(t => t.RipStatus == RipJobStatus.Completed && !string.IsNullOrEmpty(t.OutputPath))
+                .OrderByDescending(t => t.Index)
+                .Select(t => t.OutputPath!)
+                .FirstOrDefault();
+            if (path is not null && File.Exists(path)) at = File.GetLastWriteTimeUtc(path);
+        }
+        catch
+        {
+            // Unreadable (share offline, file moved): fall back to the release's UpdatedAt.
+        }
+        _fileTimes[key] = at;
+        return at;
     }
 
     /// <summary>Free space on the movie and TV library roots. Both are listed even when they share a volume,
@@ -94,9 +130,24 @@ public sealed class StatusSnapshotService
         var floor = (long)(Math.Max(0, options.Output.MinFreeSpaceGb) * BytesPerGb);
         return
         [
-            new StatusLibrary("movies", options.Output.MoviesPath, DiskSpace.FreeBytes(options.Output.MoviesPath), floor),
-            new StatusLibrary("tv", options.Output.SeriesPath, DiskSpace.FreeBytes(options.Output.SeriesPath), floor),
+            new StatusLibrary("movies", options.Output.MoviesPath, CachedFreeBytes(options.Output.MoviesPath), floor),
+            new StatusLibrary("tv", options.Output.SeriesPath, CachedFreeBytes(options.Output.SeriesPath), floor),
         ];
+    }
+
+    private static readonly TimeSpan FreeSpaceTtl = TimeSpan.FromSeconds(30);
+    private static readonly Dictionary<string, (long? Bytes, DateTimeOffset At)> FreeSpaceCache = [];
+
+    // Free space changes slowly, and asking a network share can take seconds (much longer when the NAS is
+    // offline): don't ask on every 2-second recompose during a rip.
+    private static long? CachedFreeBytes(string path)
+    {
+        var now = DateTimeOffset.UtcNow;
+        lock (FreeSpaceCache)
+            if (FreeSpaceCache.TryGetValue(path, out var hit) && now - hit.At < FreeSpaceTtl) return hit.Bytes;
+        var bytes = DiskSpace.FreeBytes(path);
+        lock (FreeSpaceCache) FreeSpaceCache[path] = (bytes, now);
+        return bytes;
     }
 
     private static string ReadVersion()

@@ -157,6 +157,81 @@ public class StatusApiTests
         Assert.Equal(1, StatusComposer.CountReleases([Ripped(null), identified, skipped]).NeedsNaming);
     }
 
+    // ---- last rip ----
+
+    private static Release RippedRelease(string title, DateTimeOffset updated, DateTimeOffset? rippedAt, RipDiscState state = RipDiscState.Ripped) => new()
+    {
+        MediaTitle = title,
+        Year = 2000,
+        UpdatedAt = updated,
+        Discs = [new ReleaseDisc { RipState = state, RippedAt = rippedAt }],
+    };
+
+    [Fact]
+    public void LastRipFromHistoryPrefersWhenTheDiscWasRipped()
+    {
+        // B was edited (named) after A was ripped; A's disc ripped more recently than B's.
+        var a = RippedRelease("A", updated: Now.AddDays(-2), rippedAt: Now.AddHours(-1));
+        var b = RippedRelease("B", updated: Now.AddMinutes(-5), rippedAt: Now.AddDays(-3));
+        var notRipped = RippedRelease("C", updated: Now, rippedAt: null, RipDiscState.NotRipped);
+
+        var last = StatusComposer.LastRipFromHistory([a, b, notRipped]);
+
+        Assert.Equal("A (2000)", last?.Release);
+        Assert.Equal(Now.AddHours(-1), last?.CompletedAt);
+        Assert.Equal(RipJobStatus.Completed, last?.Status);
+    }
+
+    [Fact]
+    public void LastRipFromHistoryFallsBackToUpdatedAtForOlderRips()
+    {
+        var old = RippedRelease("Old", updated: Now.AddDays(-1), rippedAt: null, RipDiscState.Partial);
+        var last = StatusComposer.LastRipFromHistory([old]);
+        Assert.Equal(Now.AddDays(-1), last?.CompletedAt);
+        Assert.Equal(RipJobStatus.Failed, last?.Status);
+    }
+
+    [Fact]
+    public void LastRipFromHistoryDatesOlderRipsByTheirFilesBeforeEdits()
+    {
+        // Both ripped before RippedAt existed. A was edited (renamed) after B was ripped; the files say B is newer.
+        var a = RippedRelease("A", updated: Now.AddMinutes(-5), rippedAt: null);
+        var b = RippedRelease("B", updated: Now.AddDays(-1), rippedAt: null);
+        var fileTimes = new Dictionary<Release, DateTimeOffset> { [a] = Now.AddDays(-3), [b] = Now.AddHours(-2) };
+
+        var last = StatusComposer.LastRipFromHistory([a, b], (r, _) => fileTimes[r]);
+
+        Assert.Equal("B (2000)", last?.Release);
+        Assert.Equal(Now.AddHours(-2), last?.CompletedAt);
+    }
+
+    [Fact]
+    public void ComposeUsesHistoryOnlyUntilARipFinishesSinceStartup()
+    {
+        var history = new StatusLastRip(Guid.NewGuid(), "Before restart", null, RipJobStatus.Completed, Now.AddHours(-1), null, null);
+        Assert.Equal("Before restart", Compose([]).LastRip?.Release);
+
+        var done = Job(titles: [(RipJobStatus.Completed, 0)]);
+        done.Status = RipJobStatus.Completed;
+        done.CompletedAt = Now.AddMinutes(-1);
+        Assert.Equal("Heat (1995)", Compose([done]).LastRip?.Release);
+
+        RiparrStatus Compose(IReadOnlyList<RipJob> jobs) => StatusComposer.Compose(
+            "1.0.0", new StatusHealth(true, true), [], [], jobs, new StatusReleaseCounts(0, 0, 0, 0), Now, history);
+    }
+
+    [Fact]
+    public void ApplyRipResultsRecordsWhenTheDiscWasRipped()
+    {
+        var release = new Release { Discs = [new ReleaseDisc { ContentHash = "h", Titles = [new ReleaseTitle { Index = 0 }] }] };
+
+        release.ApplyRipResults("h", "out", [new RipJobTitle { TitleIndex = 0, OutputFileName = "t", Status = RipJobStatus.Canceled }]);
+        Assert.Null(release.Discs[0].RippedAt);
+
+        release.ApplyRipResults("h", "out", [new RipJobTitle { TitleIndex = 0, OutputFileName = "t", Status = RipJobStatus.Completed }]);
+        Assert.NotNull(release.Discs[0].RippedAt);
+    }
+
     // ---- drive events ----
 
     private static string[] Types(IReadOnlyList<DriveStatus> before, IReadOnlyList<DriveStatus> after) =>
