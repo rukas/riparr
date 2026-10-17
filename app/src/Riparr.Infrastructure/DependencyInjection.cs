@@ -12,6 +12,7 @@ using Riparr.Infrastructure.Mock;
 using Riparr.Infrastructure.Promotion;
 using Riparr.Infrastructure.Releases;
 using Riparr.Infrastructure.Services;
+using Riparr.Infrastructure.Status;
 using Riparr.Infrastructure.Tmdb;
 
 namespace Riparr.Infrastructure;
@@ -137,6 +138,12 @@ public static class DependencyInjection
         // through IDriveService), so it runs in mock and degraded modes too.
         services.AddSingleton<DriveMonitor>();
         services.AddHostedService<DriveMonitorWorker>();
+        // Status API for Home Assistant (/api/v1/status + the /api/v1/events stream): the hub fans events out
+        // to open streams, the bridge turns drive-board changes into events, the worker publishes rip events.
+        services.AddSingleton<RiparrEventHub>();
+        services.AddSingleton<StatusSnapshotService>();
+        services.AddTransient<StatusStream>();
+        services.AddHostedService<StatusEventsBridge>();
         return services;
     }
 }
