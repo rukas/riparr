@@ -89,7 +89,7 @@ public class ContributionPlanBuilderTests
         var plan = ContributionPlanBuilder.BuildFromRelease(release, disc, BaseUrl);
 
         Assert.Null(plan.Asin);
-        Assert.Null(plan.ReleaseTitle);
+        Assert.Equal("Blu-ray", plan.ReleaseTitle); // the format-derived suggestion, not "Project X (Label)"
     }
 
     [Fact]
@@ -234,6 +234,83 @@ public class ContributionPlanBuilderTests
         var plan = ContributionPlanBuilder.BuildFromRelease(release, disc, BaseUrl);
 
         Assert.Equal("2016-blu-ray", plan.ReleaseSlug);
+    }
+
+    // ---- Suggested release title (and the slug that follows it) -----------------------------
+
+    private static ReleaseDisc FormatDisc(int number, string? format, int? season = null) => new()
+    {
+        DiscNumber = number, Format = format, ContentHash = $"H{number}",
+        Titles = [new ReleaseTitle { Index = 0, DiscDbName = "x", Type = season is null ? "MainMovie" : "Episode", Included = true, Season = season, Episode = season is null ? null : number }],
+    };
+
+    [Theory]
+    [InlineData(new[] { "Blu-ray" }, "Blu-ray", "2010-blu-ray")]
+    [InlineData(new[] { "DVD" }, "DVD", "2010-dvd")]
+    [InlineData(new[] { "Blu-ray", "DVD" }, "Blu-ray + DVD", "2010-blu-ray-dvd")]
+    [InlineData(new[] { "DVD", "Blu-ray", "4K UHD" }, "4K UHD + Blu-ray + DVD", "2010-4k-blu-ray-dvd")] // best format first
+    [InlineData(new[] { "Blu-ray", "Blu-ray", "DVD" }, "Blu-ray + DVD", "2010-blu-ray-dvd")]               // each format once
+    public void DefaultReleaseTitleAndSlugListTheSetsFormats(string[] formats, string title, string slug)
+    {
+        var release = new Release
+        {
+            MediaTitle = "Shrek Forever After", Year = 2010, MediaType = "Movie",
+            Discs = [.. formats.Select((f, i) => FormatDisc(i + 1, f))],
+        };
+
+        Assert.Equal(title, ContributionPlanBuilder.DefaultReleaseTitle(release));
+        Assert.Equal(slug, ContributionPlanBuilder.DefaultReleaseSlug(release));
+    }
+
+    [Fact]
+    public void DefaultReleaseTitlePrefixesTheSeasonOfAOneSeasonTvSet()
+    {
+        var release = new Release
+        {
+            MediaTitle = "Lie to Me", Year = 2009, ReleaseDate = "2009-08-25", MediaType = "Series",
+            Discs = [FormatDisc(1, "DVD", season: 1), FormatDisc(2, "DVD", season: 1)],
+        };
+
+        Assert.Equal("Season 1 DVD", ContributionPlanBuilder.DefaultReleaseTitle(release));
+        Assert.Equal("2009-season-1-dvd", ContributionPlanBuilder.DefaultReleaseSlug(release));
+    }
+
+    [Fact]
+    public void DefaultReleaseTitleLeavesOutTheSeasonWhenDiscsSpanSeveral()
+    {
+        var release = new Release
+        {
+            MediaTitle = "Smallville", Year = 2001, MediaType = "Series",
+            Discs = [FormatDisc(1, "DVD", season: 1), FormatDisc(2, "DVD", season: 2)],
+        };
+
+        Assert.Equal("DVD", ContributionPlanBuilder.DefaultReleaseTitle(release));
+        Assert.Equal("2001-dvd", ContributionPlanBuilder.DefaultReleaseSlug(release));
+    }
+
+    [Fact]
+    public void DefaultReleaseTitleIsNullWithoutAnyFormatAndSlugIsBareYear()
+    {
+        var release = new Release { MediaTitle = "X", Year = 2010, Discs = [FormatDisc(1, null)] };
+
+        Assert.Null(ContributionPlanBuilder.DefaultReleaseTitle(release));
+        Assert.Equal("2010", ContributionPlanBuilder.DefaultReleaseSlug(release));
+    }
+
+    [Fact]
+    public void BuildFromReleaseSubmitsTheSuggestedTitleAndSlugWhenBlank()
+    {
+        var bluray = FormatDisc(1, "Blu-ray");
+        var dvd = FormatDisc(2, "DVD");
+        var release = new Release { MediaTitle = "Shrek Forever After", Year = 2010, ReleaseDate = "2010-12-07", Discs = [bluray, dvd] };
+
+        // Every disc carries the release-level title and slug, not one built from its own format.
+        foreach (var disc in release.Discs)
+        {
+            var plan = ContributionPlanBuilder.BuildFromRelease(release, disc, BaseUrl);
+            Assert.Equal("Blu-ray + DVD", plan.ReleaseTitle);
+            Assert.Equal("2010-blu-ray-dvd", plan.ReleaseSlug);
+        }
     }
 
     [Fact]
