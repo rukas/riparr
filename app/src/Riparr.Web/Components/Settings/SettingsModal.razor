@@ -329,6 +329,37 @@
             </Hint>
         </SettingText>
     }
+    @* ─────────────── HOME ASSISTANT ─────────────── *@
+    else if (_tab == "homeassistant")
+    {
+        <h3 class="panel-title">Home Assistant</h3>
+        <p class="text-secondary panel-lede">
+            Lets the Riparr integration for Home Assistant show your drives, rip progress and finished rips, and
+            fire events your automations can use (a phone notification when a rip finishes, say).
+        </p>
+
+        <SettingText Label="API key" Value="@_opts.Api.Key" Mono
+                     Placeholder="Blank keeps the status API off"
+                     Locked="@Locked("Api:Key")" EnvVar="@Env("Api:Key")"
+                     OnCommit='v => Save("Api:Key", v)'>
+            <Hint>
+                Paste this into the integration's setup in Home Assistant, with this server's address. It's sent in
+                the <code>@Riparr.Core.Status.ApiKeyCheck.HeaderName</code> header to <code>/api/v1/status</code> and
+                <code>/api/v1/events</code>. Blank turns those endpoints off (they answer 404).
+                @if (string.IsNullOrEmpty(_opts.Api.Key))
+                {
+                    <span class="text-success fw-semibold">Off.</span>
+                }
+            </Hint>
+        </SettingText>
+        @if (!Locked("Api:Key"))
+        {
+            <button type="button" class="btn btn-sm btn-outline-secondary"
+                    @onclick='() => Save("Api:Key", Riparr.Core.Status.ApiKeyCheck.Generate())'>
+                @(string.IsNullOrEmpty(_opts.Api.Key) ? "Generate a key" : "Generate a new key")
+            </button>
+        }
+    }
     @* ─────────────── FEATURES ─────────────── *@
     else if (_tab == "features")
     {
@@ -582,6 +613,7 @@
         ("naming", "Naming"),
         ("discdb", "TheDiscDB"),
         ("tmdb", "TMDB"),
+        ("homeassistant", "Home Assistant"),
         ("features", "Features"),
         ("ai", "AI"),
     ];

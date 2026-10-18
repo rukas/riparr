@@ -9,6 +9,7 @@ using Riparr.Core.Models;
 using Riparr.Core.Releases;
 using Riparr.Core.Tracks;
 using Riparr.Infrastructure.Evidence;
+using Riparr.Infrastructure.Status;
 
 namespace Riparr.Infrastructure.Identify;
 
@@ -24,12 +25,16 @@ public sealed partial class AiIdentifyService(
     ContactSheetService sheets,
     ITmdbClient tmdb,
     IOptionsMonitor<RiparrOptions> options,
-    ILogger<AiIdentifyService> logger)
+    ILogger<AiIdentifyService> logger) : IReleaseTaskSource
 {
     private readonly ConcurrentDictionary<Guid, string> _status = new();
 
     /// <summary>Raised when a release's run starts, progresses or ends.</summary>
     public event Action<Guid>? Changed;
+
+    public string TaskKind => "ai_identify";
+
+    public IReadOnlyDictionary<Guid, string> RunningTasks => _status.ToDictionary();
 
     public bool Enabled => options.CurrentValue.Ai.Enabled;
 
