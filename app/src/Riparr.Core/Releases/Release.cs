@@ -178,6 +178,9 @@ public sealed class Release
         }
 
         disc.RipState = DeriveDiscState(disc.Titles.Where(t => t.Included).ToList());
+        // A canceled rip didn't finish anything, so it doesn't count as this disc's latest rip.
+        if (titles.Any(t => t.Status is RipJobStatus.Completed or RipJobStatus.Failed))
+            disc.RippedAt = DateTimeOffset.UtcNow;
         RecomputeStatus();
     }
 
@@ -257,6 +260,10 @@ public sealed class ReleaseDisc
 
     /// <summary>Where this disc's titles were ripped to, once ripped.</summary>
     public string? OutputDirectory { get; set; }
+
+    /// <summary>When this disc's latest rip finished (completed or failed). <c>null</c> for discs ripped before
+    /// this was recorded; the status API then falls back to the release's <c>UpdatedAt</c>.</summary>
+    public DateTimeOffset? RippedAt { get; set; }
 
     /// <summary>True once this disc's TheDiscDB hand-off (log upload + identify) has been completed.</summary>
     public bool ContributeSubmitted { get; set; }

@@ -71,6 +71,7 @@ app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapMediaEndpoints();
 app.MapContributionEndpoints();
+app.MapStatusEndpoints();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 

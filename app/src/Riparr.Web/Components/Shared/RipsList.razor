@@ -349,16 +349,8 @@ else
 
     private static int CompletedCount(RipJob job) => job.Titles.Count(t => t.Status == RipJobStatus.Completed);
 
-    private static int JobOverall(RipJob job)
-    {
-        if (job.Titles.Count == 0) return 0;
-        // One pass finishes every title at the very end; MakeMKV's own total is the honest bar — once it's
-        // saving (the disc scan before that runs its own 0–100%).
-        if (job.OnePass) return job.Progress is { IsSaving: true } p ? p.OverallPercent : 0;
-        var current = (job.Progress?.CurrentTitlePercent ?? 0) / 100.0;
-        var running = job.Titles.Any(t => t.Status == RipJobStatus.Running) ? current : 0;
-        return (int)Math.Round((CompletedCount(job) + running) / job.Titles.Count * 100);
-    }
+    // Shared with the status API (Home Assistant) so both show the same number.
+    private static int JobOverall(RipJob job) => Riparr.Core.Status.RipJobProgress.Percent(job);
 
     // One in-flight/recently-failed rip, rendered inside a release row's Details: header, progress
     // (while running), per-title table, output dir.

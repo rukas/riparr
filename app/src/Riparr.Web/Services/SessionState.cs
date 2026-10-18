@@ -477,7 +477,7 @@ public sealed class SessionState
         if (freeBytes >= newBytes + inFlightBytes + minFree) return null;
 
         static string Gb(long b) => (b / (double)BytesPerGb).ToString("0.0");
-        var volume = DiskSpace.VolumeFor(outputRoot)?.Name ?? outputRoot;
+        var volume = DiskSpace.VolumeFor(outputRoot)?.Name ?? DiskSpace.UncShareRoot(outputRoot) ?? outputRoot;
         var msg = $"Not enough free space on {volume}: this disc needs {Gb(newBytes)} GB";
         if (inFlightBytes > 0) msg += $", another {Gb(inFlightBytes)} GB is still ripping to this volume";
         if (minFree > 0) msg += $", and a {Gb(minFree)} GB minimum-free floor is set";

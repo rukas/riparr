@@ -1,0 +1,131 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Riparr",
+        "description": "Turn on the status API in Riparr first: Settings → Home Assistant → Generate a key.",
+        "data": {
+          "url": "Riparr address",
+          "api_key": "API key"
+        },
+        "data_description": {
+          "url": "Where Riparr's web page opens, e.g. http://192.168.1.50:5039",
+          "api_key": "The key from Riparr's Settings → Home Assistant."
+        }
+      },
+      "reauth_confirm": {
+        "title": "New Riparr API key",
+        "description": "Riparr at {url} no longer accepts the saved key. Paste the key from its Settings → Home Assistant.",
+        "data": {
+          "api_key": "API key"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Couldn't reach Riparr at that address.",
+      "invalid_auth": "Riparr refused the API key.",
+      "api_disabled": "Riparr's status API is off. Set a key in Riparr's Settings → Home Assistant.",
+      "unknown": "Unexpected error."
+    },
+    "abort": {
+      "already_configured": "This Riparr server is already set up.",
+      "reauth_successful": "Riparr accepts the new key."
+    }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "disc_inserted": "Disc inserted",
+      "disc_identified": "Disc identified",
+      "scan_ready": "Scan ready to review",
+      "scan_failed": "Scan failed",
+      "drive_not_responding": "Drive not responding",
+      "disc_removed": "Disc removed",
+      "rip_started": "Rip started",
+      "rip_completed": "Rip completed",
+      "rip_failed": "Rip failed",
+      "rip_canceled": "Rip canceled",
+      "release_completed": "Every disc of a release ripped",
+      "disk_space_low": "Library space low",
+      "task_started": "Background task started",
+      "task_finished": "Background task finished"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "drive_status": {
+        "name": "Status",
+        "state": {
+          "no_disc": "No disc",
+          "reading": "Reading disc",
+          "detected": "Disc detected",
+          "scanning": "Scanning",
+          "scanned": "Ready to review",
+          "scan_failed": "Scan failed",
+          "ripping": "Ripping",
+          "not_responding": "Not responding"
+        }
+      },
+      "disc": {
+        "name": "Disc"
+      },
+      "rip_progress": {
+        "name": "Rip progress"
+      },
+      "rip_eta": {
+        "name": "Rip finishes"
+      },
+      "active_rips": {
+        "name": "Active rips"
+      },
+      "queued_rips": {
+        "name": "Queued rips"
+      },
+      "last_rip": {
+        "name": "Last rip"
+      },
+      "releases_needing_names": {
+        "name": "Releases needing names"
+      },
+      "releases_needing_details": {
+        "name": "Releases needing details"
+      },
+      "releases_ready_to_submit": {
+        "name": "Releases ready to submit"
+      },
+      "releases_ready_to_promote": {
+        "name": "Releases ready to promote"
+      },
+      "library_free_space": {
+        "name": "{library} free space"
+      },
+      "background_tasks": {
+        "name": "Background tasks"
+      },
+      "library_used_space": {
+        "name": "{library} used"
+      }
+    },
+    "binary_sensor": {
+      "host_problem": {
+        "name": "Can't rip"
+      },
+      "library_low_space": {
+        "name": "{library} space low"
+      },
+      "disc_inserted": {
+        "name": "Disc inserted"
+      },
+      "needs_attention": {
+        "name": "Needs attention"
+      },
+      "busy": {
+        "name": "Busy"
+      }
+    },
+    "image": {
+      "last_rip_cover": {
+        "name": "Last rip cover"
+      }
+    }
+  }
+}
