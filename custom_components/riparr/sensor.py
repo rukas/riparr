@@ -186,7 +186,8 @@ SERVER_SENSORS: tuple[RiparrSensorDescription, ...] = (
     ),
 )
 
-LIBRARY_LABELS = {"movies": "Movies", "tv": "TV"}
+# "identify" is the staging folder unmatched discs rip into, until they're named and promoted.
+LIBRARY_LABELS = {"movies": "Movies", "tv": "TV", "identify": "Staging"}
 
 
 def library_label(name: str) -> str:
@@ -208,6 +209,11 @@ async def async_setup_entry(
         RiparrFreeSpaceSensor(coordinator, lib["name"])
         for lib in (coordinator.data or {}).get("libraries", [])
         if lib.get("name")
+    )
+    entities.extend(
+        RiparrUsedSpaceSensor(coordinator, lib["name"])
+        for lib in (coordinator.data or {}).get("libraries", [])
+        if lib.get("name") and lib.get("usedBytes") is not None
     )
     async_add_entities(entities)
 
@@ -269,6 +275,24 @@ class RiparrFreeSpaceSensor(RiparrEntity, SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         lib = self._lib
         return {"path": lib.get("path"), "minimum_free_bytes": lib.get("minFreeBytes")}
+
+
+class RiparrUsedSpaceSensor(RiparrFreeSpaceSensor):
+    """How much a folder holds; Riparr reports it for the staging folder (rips waiting to be promoted)."""
+
+    _attr_translation_key = "library_used_space"
+
+    def __init__(self, coordinator: RiparrCoordinator, library: str) -> None:
+        super().__init__(coordinator, library)
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_{library}_used_space"
+
+    @property
+    def native_value(self) -> int | None:
+        return self._lib.get("usedBytes")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"path": self._lib.get("path")}
 
 
 class RiparrDriveSensor(RiparrDriveEntity, SensorEntity):

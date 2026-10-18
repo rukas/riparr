@@ -61,6 +61,14 @@ async def test_setup_creates_server_and_drive_entities(
     assert _state(hass, config_entry, "sensor", "releases_needing_names").state == "2"
     assert float(_state(hass, config_entry, "sensor", "movies_free_space").state) == 500  # bytes shown as GB
     assert _state(hass, config_entry, "binary_sensor", "movies_low_space").state == "off"
+    # The staging folder unmatched discs rip into: free space, how much it holds, and the low warning.
+    assert float(_state(hass, config_entry, "sensor", "identify_free_space").state) == 80
+    staging_used = _state(hass, config_entry, "sensor", "identify_used_space")
+    assert float(staging_used.state) == 45
+    assert staging_used.attributes["friendly_name"] == "Riparr Staging used"
+    assert _state(hass, config_entry, "binary_sensor", "identify_low_space").state == "off"
+    # Only folders Riparr sizes get a used sensor.
+    assert er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{config_entry.entry_id}_movies_used_space") is None
     assert _state(hass, config_entry, "binary_sensor", "host_problem").state == "off"
     assert _state(hass, config_entry, "binary_sensor", "busy").state == "on"
     tasks = _state(hass, config_entry, "sensor", "background_tasks")
