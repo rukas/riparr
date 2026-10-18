@@ -100,6 +100,34 @@ public sealed class TmdbClient(HttpClient http, IOptionsMonitor<RiparrOptions> o
         }
     }
 
+    public async Task<TmdbSearchResult> GetAsync(string id, string mediaType, CancellationToken ct = default)
+    {
+        if (!IsConfigured) return TmdbSearchResult.Fail("No TMDB API token configured.");
+        if (!long.TryParse(id?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var number) || number <= 0)
+            return TmdbSearchResult.Success([]);
+        var tv = mediaType.Equals("Series", StringComparison.OrdinalIgnoreCase) || mediaType.Equals("TV", StringComparison.OrdinalIgnoreCase);
+        var url = $"{Config.ApiBaseUrl.TrimEnd('/')}/{(tv ? "tv" : "movie")}/{number}";
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Config.ApiReadAccessToken.Trim());
+            req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            using var resp = await http.SendAsync(req, ct);
+            if (resp.StatusCode == HttpStatusCode.NotFound) return TmdbSearchResult.Success([]);
+            if (!resp.IsSuccessStatusCode) return TmdbSearchResult.Fail($"TMDB lookup failed (HTTP {(int)resp.StatusCode}).");
+
+            await using var stream = await resp.Content.ReadAsStreamAsync(ct);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+            return Map(doc.RootElement, tv ? "search/tv" : "search/movie") is { } hit
+                ? TmdbSearchResult.Success([hit])
+                : TmdbSearchResult.Success([]);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            return TmdbSearchResult.Fail($"TMDB lookup failed: {ex.Message}");
+        }
+    }
+
     // Map one result element to a hit. The endpoint fixes the kind for the typed searches; /search/multi
     // carries a per-result "media_type" and we drop anything that isn't a movie or tv show (e.g. person).
     private TmdbHit? Map(JsonElement r, string endpoint)
