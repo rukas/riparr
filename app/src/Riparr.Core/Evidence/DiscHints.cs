@@ -35,8 +35,18 @@ public sealed record BdmtEntry(
 public sealed record BdmtThumbnail(string Path, long Size);
 
 /// <summary>The DVD's title table (VIDEO_TS.IFO) and its menus' buttons with what each one does.</summary>
-public sealed record DvdHints(IReadOnlyList<DvdTitleEntry> Titles, IReadOnlyList<DvdMenu> Menus)
+/// <param name="Regions">The regions (1-8) the disc says it plays in, from VIDEO_TS.IFO; null when not read.</param>
+public sealed record DvdHints(IReadOnlyList<DvdTitleEntry> Titles, IReadOnlyList<DvdMenu> Menus, IReadOnlyList<int>? Regions = null)
 {
+    /// <summary>The region as TheDiscDB writes it: <c>1</c>, <c>2,4</c>, or <c>Region free</c> when it plays in
+    /// every consumer region (1-6; 7 and 8 are reserved and special venues). Null when unknown or none.</summary>
+    public string? RegionCode => Regions switch
+    {
+        null or [] => null,
+        var r when Enumerable.Range(1, 6).All(r.Contains) => "Region free",
+        var r => string.Join(",", r.Where(n => n <= 6)) is { Length: > 0 } code ? code : null,
+    };
+
     /// <summary>Every menu button that plays <paramref name="title"/> (directly or via one menu hop).</summary>
     public IEnumerable<(DvdMenu Menu, DvdButton Button)> ButtonsPlaying(int title) =>
         Menus.SelectMany(m => m.Buttons.Where(b => b.Action.Kind == DvdActionKind.PlayTitle && b.Action.Title == title)

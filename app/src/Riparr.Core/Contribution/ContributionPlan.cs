@@ -38,6 +38,17 @@ public sealed record ContributionPlan(
     // optional boxsetId on createContribution so the per-movie contributions link into one set.
     string? BoxsetId = null);
 
+/// <summary>What a contribution falls back to for fields TheDiscDB wants but a release often lacks (Settings →
+/// TheDiscDB → Contributing). Blank or malformed settings come through as null, so they can't reach a submit.</summary>
+public sealed record ContributionDefaults(string? Locale, string? RegionCode)
+{
+    public static ContributionDefaults None { get; } = new(null, null);
+
+    public static ContributionDefaults From(Configuration.ContributionOptions options) =>
+        new(ReleaseRegionChoices.NormalizeLocale(options.DefaultLocale) is { } locale && ReleaseRegionChoices.IsValidLocale(locale) ? locale : null,
+            ReleaseRegionChoices.NormalizeRegionCode(options.DefaultRegionCode) is { } region && ReleaseRegionChoices.IsValidRegionCode(region) ? region : null);
+}
+
 /// <summary>The createBoxset payload for a box-set release: set-level identity only — a boxset has
 /// no external (TMDB) id of its own; each member movie's contribution carries one.</summary>
 public sealed record BoxsetPlan(
@@ -74,7 +85,8 @@ public static partial class ContributionPlanBuilder
     /// the Contributions page so the user can submit after watching + naming, with the disc no longer
     /// inserted (the raw log is cached on the release disc). The DiscDB name is <see cref="Releases.ReleaseTitle.DiscDbName"/>.
     /// </summary>
-    public static ContributionPlan BuildFromRelease(Releases.Release release, Releases.ReleaseDisc disc, string baseUrl)
+    public static ContributionPlan BuildFromRelease(
+        Releases.Release release, Releases.ReleaseDisc disc, string baseUrl, ContributionDefaults? defaults = null)
     {
         var items = disc.Titles
             .Where(t => t.Included)
@@ -103,8 +115,8 @@ public static partial class ContributionPlanBuilder
             // "<name> (Label)" title) that aren't real DiscDB/Amazon metadata, so never offer them as
             // copy-ready values on the site — the user fills those in there.
             Asin: Releases.LabelRelease.IsSyntheticAsin(release.Asin) ? null : release.Asin,
-            RegionCode: release.RegionCode,
-            Locale: release.Locale,
+            RegionCode: ResolveRegionCode(release, defaults),
+            Locale: ResolveLocale(release, defaults),
             ReleaseTitle: Releases.LabelRelease.IsSyntheticTitle(release.ReleaseTitle)
                 ? DefaultReleaseTitle(release)
                 : release.ReleaseTitle ?? DefaultReleaseTitle(release),
@@ -132,9 +144,10 @@ public static partial class ContributionPlanBuilder
     /// the set's — and <paramref name="boxsetId"/> links it into the boxset draft.
     /// </summary>
     public static ContributionPlan BuildFromReleaseForMovie(
-        Releases.Release release, Releases.ReleaseDisc disc, Releases.BoxsetMovie movie, string? boxsetId, string baseUrl)
+        Releases.Release release, Releases.ReleaseDisc disc, Releases.BoxsetMovie movie, string? boxsetId, string baseUrl,
+        ContributionDefaults? defaults = null)
     {
-        var plan = BuildFromRelease(release, disc, baseUrl);
+        var plan = BuildFromRelease(release, disc, baseUrl, defaults);
         return plan with
         {
             MediaTitle = movie.Name,
@@ -147,7 +160,7 @@ public static partial class ContributionPlanBuilder
     }
 
     /// <summary>The createBoxset payload for a box-set release (set-level identity only).</summary>
-    public static BoxsetPlan BuildBoxsetPlan(Releases.Release release)
+    public static BoxsetPlan BuildBoxsetPlan(Releases.Release release, ContributionDefaults? defaults = null)
     {
         var title = release.MediaTitle ?? release.ReleaseTitle ?? "Untitled box set";
         return new BoxsetPlan(
@@ -157,10 +170,27 @@ public static partial class ContributionPlanBuilder
             Asin: Releases.LabelRelease.IsSyntheticAsin(release.Asin) ? null : release.Asin,
             ReleaseDate: release.ReleaseDate,
             Year: release.Year,
-            Locale: release.Locale,
-            RegionCode: release.RegionCode,
+            Locale: ResolveLocale(release, defaults),
+            RegionCode: ResolveRegionCode(release, defaults),
             CoverUrl: release.CoverUrl);
     }
+
+    /// <summary>The locale to submit, normalized: the release's own (TheDiscDB's, or typed), else the default.
+    /// May still be invalid when the release's own is; <see cref="ContributionRequirements"/> catches that.</summary>
+    public static string? ResolveLocale(Releases.Release release, ContributionDefaults? defaults) =>
+        ReleaseRegionChoices.NormalizeLocale(release.Locale) ?? defaults?.Locale;
+
+    /// <summary>The region code to submit: the release's own, else what its DVDs say (when they agree), else
+    /// the default.</summary>
+    public static string? ResolveRegionCode(Releases.Release release, ContributionDefaults? defaults) =>
+        ReleaseRegionChoices.NormalizeRegionCode(release.RegionCode) ?? DvdRegionCode(release) ?? defaults?.RegionCode;
+
+    /// <summary>The region the release's DVDs carry (read from VIDEO_TS.IFO at scan time), when every DVD that
+    /// was read agrees; else null. Blu-ray region locks live in the disc's programs, not a file we can read.</summary>
+    public static string? DvdRegionCode(Releases.Release release) =>
+        release.Discs.Select(d => d.Hints?.Dvd?.RegionCode).OfType<string>().Distinct().ToList() is [var only]
+            ? only
+            : null;
 
     /// <summary>Render a <c>discNN-summary.txt</c>-style block the user can paste into the site.</summary>
     public static string BuildSummary(IReadOnlyList<ContributionItem> items)

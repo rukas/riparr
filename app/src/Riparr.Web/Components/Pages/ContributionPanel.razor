@@ -56,7 +56,7 @@
                     <p class="text-muted small mb-2">Linked to TMDB <code>@plan.ExternalId</code> (@plan.MediaType).</p>
                 }
                 @{ var otherMissing = Session.CurrentRelease is { } current
-                       ? ContributionRequirements.Missing(current).Where(m => m != "TMDB id").ToList() : []; }
+                       ? ContributionRequirements.Missing(current, Session.ContributionDefaults).Where(m => m != "TMDB id").ToList() : []; }
                 @if (otherMissing.Count > 0)
                 {
                     <div class="alert alert-warning py-2 mb-2">

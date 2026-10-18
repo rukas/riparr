@@ -6,6 +6,7 @@ using Riparr.Core.Configuration;
 using Riparr.Core.Models;
 using Riparr.Core.Promotion;
 using Riparr.Core.Releases;
+using Riparr.Core.Status;
 using Riparr.Infrastructure.Io;
 using Riparr.Infrastructure.Status;
 
@@ -22,8 +23,22 @@ public sealed record PromotionResult(
     IReadOnlyList<string> Errors);
 
 /// <summary>Progress tick for a promote run: the destination (library-layout) file name currently being
-/// written and its position in the plan (<see cref="Current"/> of <see cref="Total"/>).</summary>
-public sealed record PromotionProgress(int Current, int Total, string FileName);
+/// written and its position in the plan (<see cref="Current"/> of <see cref="Total"/>), plus bytes across the
+/// whole run. A same-volume move is a rename, so its bytes count as done at once; <see cref="BytesPerSecond"/>
+/// is the average rate of the cross-volume copying so far (null until there's been a second of it).</summary>
+public sealed record PromotionProgress(
+    int Current, int Total, string FileName, long BytesDone = 0, long BytesTotal = 0, long? BytesPerSecond = null)
+{
+    /// <summary>0-100 by bytes, or by files when the sizes aren't known.</summary>
+    public int Percent => BytesTotal > 0
+        ? (int)Math.Clamp(BytesDone * 100 / BytesTotal, 0, 100)
+        : Total > 0 ? (Current - 1) * 100 / Total : 0;
+
+    /// <summary>Seconds left at the current rate, or null without one.</summary>
+    public int? EtaSeconds => BytesPerSecond is > 0 && BytesTotal > 0
+        ? (int)Math.Ceiling(Math.Max(0, BytesTotal - BytesDone) / (double)BytesPerSecond.Value)
+        : null;
+}
 
 /// <summary>Outcome of removing a single disc from a release. <see cref="ReleaseDeleted"/> is true when the
 /// disc was the release's last one (the whole release is dropped rather than left empty).</summary>
@@ -69,8 +84,13 @@ public sealed class PromotionService(
     public IReadOnlyDictionary<Guid, string> RunningTasks => _inFlight.Keys.ToDictionary(
         id => id,
         id => _progress.TryGetValue(id, out var p) && p.Total > 0
-            ? $"Copying file {p.Current} of {p.Total}"
+            ? $"Copying file {p.Current} of {p.Total} ({p.Percent}%)"
             : "Copying to the library");
+
+    public StatusTaskBytes? BytesFor(Guid releaseId) =>
+        _progress.TryGetValue(releaseId, out var p) && p.BytesTotal > 0
+            ? new StatusTaskBytes(p.Percent, p.BytesDone, p.BytesTotal, p.BytesPerSecond, p.EtaSeconds)
+            : null;
 
     /// <summary>True while a promote for this release is running (started on any circuit).</summary>
     public bool IsPromoting(Guid releaseId) => _inFlight.ContainsKey(releaseId);
@@ -381,16 +401,31 @@ public sealed class PromotionService(
 
         var total = plan.Moves.Count;
         var current = 0;
+        var bytesTotal = plan.Moves.Sum(m => SizeOf(m.SourcePath));
+        long bytesBefore = 0;   // bytes of the files already handled
+        long copied = 0;        // bytes actually copied across volumes (the rate's numerator)
+        var copyClock = new System.Diagnostics.Stopwatch();
+        var lastTick = TimeSpan.Zero;
+        string fileName = "";
+
+        // A progress sink bound to the Blazor circuit's sync context can throw on this worker thread
+        // once that circuit is torn down (the user navigated away mid-promote). Never let a cosmetic
+        // progress tick abort the move loop — a half-finished promote leaves files split across staging
+        // and the library. The moves themselves run to completion regardless of who's watching.
+        void Report(long bytesDone)
+        {
+            long? rate = copyClock.Elapsed.TotalSeconds >= 1 ? (long)(copied / copyClock.Elapsed.TotalSeconds) : null;
+            try { progress?.Report(new PromotionProgress(current, total, fileName, bytesDone, bytesTotal, rate)); }
+            catch { /* progress is advisory only */ }
+        }
+
         foreach (var move in plan.Moves)
         {
             current++;
-            // A progress sink bound to the Blazor circuit's sync context can throw on this worker thread
-            // once that circuit is torn down (the user navigated away mid-promote). Never let a cosmetic
-            // progress tick abort the move loop — a half-finished promote leaves files split across staging
-            // and the library. The moves themselves run to completion regardless of who's watching.
             // Report the library-layout destination name (what the file becomes), not the staging source.
-            try { progress?.Report(new PromotionProgress(current, total, Path.GetFileName(move.DestinationPath))); }
-            catch { /* progress is advisory only */ }
+            fileName = Path.GetFileName(move.DestinationPath);
+            Report(bytesBefore);
+            var size = SizeOf(move.SourcePath);
 
             // Re-check at execution time — the plan's probe result may be stale.
             var sourceExists = File.Exists(move.SourcePath);
@@ -406,6 +441,7 @@ public sealed class PromotionService(
                 if (sourceExists)
                     TryDelete(() => File.Delete(move.SourcePath), move.SourcePath);
                 moved.Add((move.DiscNumber, move.TitleIndex, move.PartNumber, move.DestinationPath));
+                bytesBefore += size;
                 continue;
             }
 
@@ -420,17 +456,41 @@ public sealed class PromotionService(
                 // genuinely different previous rip just work (an identical one was adopted above).
                 var target = OutputPathBuilder.NonColliding(move.DestinationPath);
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                File.Move(move.SourcePath, target);
+                long copiedBefore = copied;
+                copyClock.Start();
+                ProgressFileMover.Move(move.SourcePath, target,
+                    onBytes: written =>
+                    {
+                        copied = copiedBefore + written;
+                        // Throttled: a block lands every few ms on a fast disk, and each tick recomposes the status.
+                        if (copyClock.Elapsed - lastTick < ProgressInterval) return;
+                        lastTick = copyClock.Elapsed;
+                        Report(bytesBefore + written);
+                    },
+                    sourceDeleteFailed: ex => logger.LogWarning(ex,
+                        "Promoted {Destination} but couldn't delete the staged copy {Source}", target, move.SourcePath));
+                copyClock.Stop();
                 moved.Add((move.DiscNumber, move.TitleIndex, move.PartNumber, target));
             }
             catch (Exception ex)
             {
+                copyClock.Stop();
                 errors.Add($"{Path.GetFileName(move.SourcePath)}: {ex.Message}");
                 logger.LogError(ex, "Promote move failed: {Source} -> {Destination}", move.SourcePath, move.DestinationPath);
             }
+            bytesBefore += size;
         }
+        Report(bytesTotal);
 
         return (moved, skippedMissing, errors);
+    }
+
+    private static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(500);
+
+    private static long SizeOf(string path)
+    {
+        try { return new FileInfo(path) is { Exists: true } f ? f.Length : 0; }
+        catch { return 0; }
     }
 
     // Whether two existing files hold the same bytes: cheap length check first, then a block-wise byte

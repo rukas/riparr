@@ -5,6 +5,7 @@
    Chips use Bootstrap's theme-aware subtle/emphasis colour tokens, so they adapt to light/dark. *@
 @using Riparr.Core.Models
 @using Riparr.Core.Releases
+@inject Microsoft.Extensions.Options.IOptionsMonitor<Riparr.Core.Configuration.RiparrOptions> Opts
 
 <div class="statuses">
     <div class="status">
@@ -66,14 +67,14 @@
     // contributed it themselves (their submission was imported → starred "Contributed by you"), or it was
     // already catalogued when the disc was matched at scan ("In TheDiscDB"). Otherwise an unmatched disc
     // walks the workflow: needs naming → ready → submitted.
-    private static (string Text, string Tone, string? Icon) ContributionStatus(Release r)
+    private (string Text, string Tone, string? Icon) ContributionStatus(Release r)
     {
         if (r.AllImported) return ("Contributed by you", "success", "★");
         if (r.Identified) return ("In TheDiscDB", "success", null);
         if (r.AllSubmitted) return ("Submitted", "primary", null);
         if (r.ContributionSkipped) return ("Not contributing", "muted", null);
         if (r.AllTitlesNamed)
-            return Riparr.Core.Contribution.ContributionRequirements.Missing(r).Count == 0
+            return Riparr.Core.Contribution.ContributionRequirements.Missing(r, Riparr.Core.Contribution.ContributionDefaults.From(Opts.CurrentValue.Contribution)).Count == 0
                 ? ("Ready to submit", "info", null)
                 : ("Needs release details", "warning", null);
         var n = r.UnnamedTitleCount;

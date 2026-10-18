@@ -2,6 +2,7 @@
 @using System.IO
 @using Microsoft.Extensions.Options
 @using Riparr.Core.Configuration
+@using Riparr.Core.Contribution
 @using Riparr.Core.Naming
 @using Riparr.Web.Configuration
 @using Riparr.Web.Services
@@ -265,6 +266,51 @@
                      OnCommit='v => Save("Contribution:BaseUrl", v)'>
             <Hint>Host used for the contribute hand-off and the contribution GraphQL endpoint.</Hint>
         </SettingText>
+        @if (Locked("Contribution:DefaultLocale"))
+        {
+            <SettingText Label="Default locale" Value="@_opts.Contribution.DefaultLocale" Mono Locked
+                         EnvVar="@Env("Contribution:DefaultLocale")" />
+        }
+        else
+        {
+            <div class="mb-3">
+                <label class="form-label">Default locale</label>
+                <div style="max-width: 20rem;">
+                    <ChoiceInput AriaLabel="Default locale" Choices="ReleaseRegionChoices.Locales" DefaultLabel="Not set — choose per release"
+                                 Value="@_opts.Contribution.DefaultLocale" OtherPlaceholder="e.g. pt-pt"
+                                 ValueChanged="SaveDefaultLocale" />
+                </div>
+                @if (!string.IsNullOrWhiteSpace(_opts.Contribution.DefaultLocale) && ContributionDefaults.From(_opts.Contribution).Locale is null)
+                {
+                    <div class="form-text text-warning">Not a locale TheDiscDB uses — it needs a language and country, e.g. <code>en-us</code>. It's ignored until fixed.</div>
+                }
+                <div class="form-text">Where your discs were sold. Used for a release TheDiscDB doesn't know yet; you can
+                    change it per release. Until it's set, each release needs its own before it can be submitted.</div>
+            </div>
+        }
+        @if (Locked("Contribution:DefaultRegionCode"))
+        {
+            <SettingText Label="Default region code" Value="@_opts.Contribution.DefaultRegionCode" Mono Locked
+                         EnvVar="@Env("Contribution:DefaultRegionCode")" />
+        }
+        else
+        {
+            <div class="mb-3">
+                <label class="form-label">Default region code</label>
+                <div style="max-width: 20rem;">
+                    <ChoiceInput AriaLabel="Default region code" Choices="ReleaseRegionChoices.RegionCodes" DefaultLabel="Not set — choose per release"
+                                 Value="@_opts.Contribution.DefaultRegionCode" OtherPlaceholder="e.g. A,B"
+                                 ValueChanged='v => Save("Contribution:DefaultRegionCode", ReleaseRegionChoices.NormalizeRegionCode(v) ?? "")' />
+                </div>
+                <div class="form-text">TheDiscDB mostly uses the market's DVD region number here, Blu-rays included:
+                    <code>1</code> for the US and Canada, <code>2</code> for Europe and Japan. A DVD's own region is read
+                    from the disc and wins over this.</div>
+                @if (!string.IsNullOrWhiteSpace(_opts.Contribution.DefaultRegionCode) && ContributionDefaults.From(_opts.Contribution).RegionCode is null)
+                {
+                    <div class="form-text text-warning">Not a region code TheDiscDB uses (e.g. <code>1</code>, <code>B</code>, <code>A,B</code>, <code>Region free</code>). It's ignored until fixed.</div>
+                }
+            </div>
+        }
 
         <div class="mb-3">
             <label class="form-label">Session cookie <span class="text-secondary fw-normal">— for automated submit</span></label>
@@ -670,6 +716,10 @@
         Writer.Set(key, value);
         _opts = Options.CurrentValue;
     }
+
+    // Stored the way TheDiscDB writes locales: lowercase and hyphenated ("en_GB" → "en-gb"); none clears it.
+    private void SaveDefaultLocale(string? value) =>
+        Save("Contribution:DefaultLocale", ReleaseRegionChoices.NormalizeLocale(value) ?? "");
 
     private void SaveBool(string key, bool value) => Save(key, SettingsWriter.Format(value));
 
