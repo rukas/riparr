@@ -493,12 +493,12 @@
                     <div class="row g-2">
                         <div class="col-md-6">
                             <label class="form-label form-label-sm text-muted mb-1"
-                                   title="TheDiscDB's name for this edition: its formats and any edition name, e.g. 4K UHD + Blu-ray, 2013 Blu-ray + DVD, Season 20 Blu-ray, The Complete Series. The release slug usually follows it.">
+                                   title="TheDiscDB's name for this edition: its formats and any edition name, e.g. 4K UHD + Blu-ray, 2013 Blu-ray + DVD, Season 20 Blu-ray, The Complete Series. The release slug usually follows it. Leave blank to use the suggestion built from the discs' formats.">
                                 Release title
                             </label>
                             <input class="form-control form-control-sm" value="@ReleaseTitleInput(release)"
                                    @onchange="e => SetReleaseTitle(release, e.Value?.ToString())"
-                                   placeholder="@(isSeries ? "e.g. Season 3 DVD, The Complete Series" : "e.g. 4K UHD + Blu-ray, 2013 Blu-ray + DVD")" />
+                                   placeholder="@(ContributionPlanBuilder.DefaultReleaseTitle(release) ?? (isSeries ? "e.g. Season 3 DVD, The Complete Series" : "e.g. 4K UHD + Blu-ray, 2013 Blu-ray + DVD"))" />
                         </div>
                         <div class="col-6 col-md-3">
                             <label class="form-label form-label-sm text-muted mb-1"
@@ -517,10 +517,19 @@
                                    title="Amazon Standard Identification Number — TheDiscDB links a release to its Amazon listing by ASIN. Auto-filled when the disc matched TheDiscDB; set or correct it here.">
                                 ASIN @if (!HasRealAsin(release)) { <span class="fw-normal">· optional</span> }
                             </label>
-                            <input class="form-control form-control-sm"
-                                   value="@DisplayAsin(release)"
-                                   @onchange="e => release.Asin = NormalizeAsin(e.Value?.ToString())"
-                                   placeholder="e.g. B00003CXI1" />
+                            <div class="input-group input-group-sm">
+                                <input class="form-control form-control-sm"
+                                       value="@DisplayAsin(release)"
+                                       @onchange="e => release.Asin = NormalizeAsin(e.Value?.ToString())"
+                                       placeholder="e.g. B00003CXI1" />
+                                @if (!string.IsNullOrWhiteSpace(release.Upc))
+                                {
+                                    <a class="btn btn-outline-secondary" href="@AmazonUpcSearchUrl(release.Upc)" target="_blank" rel="noopener"
+                                       title="Search Amazon for this UPC to find the ASIN" aria-label="Search Amazon for this UPC">
+                                        <SearchIcon />
+                                    </a>
+                                }
+                            </div>
                         </div>
                         <div class="col-6 col-md-3">
                             <label class="form-label form-label-sm text-muted mb-1"
@@ -2792,6 +2801,10 @@
     private static bool HasRealAsin(Release release) =>
         !string.IsNullOrWhiteSpace(release.Asin) && !LabelRelease.IsSyntheticAsin(release.Asin);
 
+    // Amazon search results for the release's UPC — the listing there carries the ASIN.
+    private static string AmazonUpcSearchUrl(string upc) =>
+        $"https://www.amazon.com/s?k={Uri.EscapeDataString(upc.Trim())}";
+
     // Store a trimmed ASIN, or null when cleared, so a blank field doesn't persist as empty string.
     private static string? NormalizeAsin(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
@@ -2854,8 +2867,7 @@
 
     // Convention-default slugs (matching TheDiscDb's catalogue) shown as placeholders while blank. The
     // slug year is the release date's year (this edition's release), falling back to the film year.
-    private static string ReleaseSlugDefault(Release release) =>
-        ContributionPlanBuilder.DefaultReleaseSlug(release, release.Discs.FirstOrDefault()?.Format);
+    private static string ReleaseSlugDefault(Release release) => ContributionPlanBuilder.DefaultReleaseSlug(release);
 
     // A TV disc defaults to its place in the set (disc-2, s01d02); a movie disc to its format (blu-ray, dvd-2).
     private static string DiscSlugDefault(Release release, ReleaseDisc disc) =>
