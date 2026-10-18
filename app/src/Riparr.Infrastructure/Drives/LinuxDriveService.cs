@@ -42,10 +42,70 @@ public sealed partial class LinuxDriveService : IDriveService
             if (match.Success) nodes.Add((int.Parse(match.Groups[1].Value), entry));
         }
 
-        return nodes
+        var sorted = nodes
             .OrderBy(n => n.Number)
-            .Select((n, i) => new OpticalDrive(i, n.Path, ReadModel(Path.GetFileName(n.Path)), HasMedia(n.Path)))
+            .Select(n =>
+            {
+                var node = Path.GetFileName(n.Path);
+                var model = ReadDeviceAttribute(node, "model");
+                var serial = ReadUnitSerial(node);
+                var byId = FindByIdName(n.Path);
+                var hardware = new DriveHardwareInfo(
+                    ReadDeviceAttribute(node, "vendor"), model, ReadDeviceAttribute(node, "rev"), serial,
+                    Connection: DriveHardwareId.LinuxConnection(ResolveSysfsPath(node)),
+                    DevicePath: byId is null ? null : "/dev/disk/by-id/" + byId);
+                return (n.Path, Model: model, Hardware: hardware,
+                    Id: new DriveHardwareId.Source(model, serial, DriveHardwareId.ByIdPath(byId)));
+            })
             .ToList();
+        var sources = sorted.Select(d => d.Id).ToList();
+        var ids = DriveHardwareId.Assign(sources);
+        var shared = DriveHardwareId.SharedSerials(sources);
+        return sorted
+            .Select((d, i) => new OpticalDrive(i, d.Path, d.Model, HasMedia(d.Path), HardwareId: ids[i],
+                Hardware: d.Hardware with { SerialShared = shared[i] }))
+            .ToList();
+    }
+
+    // The drive's own serial from SCSI VPD page 0x80, when the kernel exposes it. sysfs is visible inside
+    // the container, so this works under Docker where /dev/disk/by-id usually isn't mapped.
+    private static string? ReadUnitSerial(string node)
+    {
+        try
+        {
+            var path = $"/sys/block/{node}/device/vpd_pg80";
+            return File.Exists(path) ? DriveHardwareId.ParseVpdUnitSerial(File.ReadAllBytes(path)) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    // udev's persistent name for the node (e.g. "ata-HL-DT-ST_BD-RE_WH16NS40_K9OF..." or a USB path),
+    // preferring the ata-/usb- names, which carry the model and serial, over wwn-/path-style ones.
+    private static string? FindByIdName(string device)
+    {
+        const string dir = "/dev/disk/by-id";
+        try
+        {
+            if (!Directory.Exists(dir)) return null;
+            var full = Path.GetFullPath(device);
+            return Directory.EnumerateFileSystemEntries(dir)
+                .Where(link =>
+                {
+                    var target = new FileInfo(link).ResolveLinkTarget(returnFinalTarget: true);
+                    return target is not null && string.Equals(target.FullName, full, StringComparison.Ordinal);
+                })
+                .Select(Path.GetFileName)
+                .OrderBy(name => name!.StartsWith("ata-") || name.StartsWith("usb-") || name.StartsWith("scsi-") ? 0 : 1)
+                .ThenBy(name => name, StringComparer.Ordinal)
+                .FirstOrDefault();
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     // Cheap media-presence probe: CDROM_DRIVE_STATUS returns CDS_DISC_OK only when a disc is loaded
@@ -91,13 +151,27 @@ public sealed partial class LinuxDriveService : IDriveService
         return mountPoint is null ? null : DiscStructureReader.ReadFromRoot(mountPoint);
     }
 
-    // Best-effort friendly name from sysfs, e.g. "PIONEER BD-RW BDR-212M".
-    private static string? ReadModel(string node)
+    // Best-effort SCSI inquiry field from sysfs: vendor ("PIONEER"), model ("BD-RW BDR-212M"), rev ("1.01").
+    private static string? ReadDeviceAttribute(string node, string attribute)
     {
         try
         {
-            var path = $"/sys/block/{node}/device/model";
-            return File.Exists(path) ? File.ReadAllText(path).Trim() : null;
+            var path = $"/sys/block/{node}/device/{attribute}";
+            return File.Exists(path) && File.ReadAllText(path).Trim() is { Length: > 0 } value ? value : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    // Where the node sits in the device tree (/sys/block/srN links into /sys/devices/…), which says
+    // whether it hangs off a USB or an ATA controller.
+    private static string? ResolveSysfsPath(string node)
+    {
+        try
+        {
+            return new DirectoryInfo($"/sys/block/{node}").ResolveLinkTarget(returnFinalTarget: true)?.FullName;
         }
         catch
         {
