@@ -512,7 +512,10 @@
                         </div>
                         <div class="col-6 col-md-3">
                             <label class="form-label form-label-sm text-muted mb-1">UPC</label>
-                            <input class="form-control form-control-sm @Needed(release, "UPC")" @bind="release.Upc" />
+                            <div class="d-flex flex-wrap gap-1">
+                                <input class="form-control form-control-sm upc-input @Needed(release, "UPC")" @bind="release.Upc" />
+                                <BarcodeScanner Compact Label="Scan the UPC barcode" OnCode="code => release.Upc = code" />
+                            </div>
                         </div>
                         <div class="col-6 col-md-3">
                             <label class="form-label form-label-sm text-muted mb-1"
@@ -561,6 +564,11 @@
                             <input class="form-control form-control-sm @Needed(release, "Cover image")" @bind="release.CoverUrl"
                                    placeholder="https://…jpg — paste a box-cover image URL" />
                             <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
+                                @* On a phone, Take photo opens the camera; on a computer it's another file picker. *@
+                                <label class="btn btn-sm btn-outline-secondary mb-0 text-nowrap">
+                                    Take photo
+                                    <InputFile OnChange="e => OnCoverFileSelectedAsync(CoverSide.Front, e)" accept="image/*" capture="environment" class="d-none" />
+                                </label>
                                 <label class="btn btn-sm btn-outline-secondary mb-0 text-nowrap">
                                     Upload image…
                                     <InputFile OnChange="e => OnCoverFileSelectedAsync(CoverSide.Front, e)" accept="image/*" class="d-none" />
@@ -570,7 +578,7 @@
                                     <button class="btn btn-sm btn-link text-danger p-0" type="button"
                                             @onclick="() => ClearCover(release, CoverSide.Front)">Remove</button>
                                 }
-                                <span class="form-text mb-0">Paste a URL or upload your own.</span>
+                                <span class="form-text mb-0">Paste a URL, or photograph or upload your own.</span>
                             </div>
                             @* Suppress the "couldn't pull a cover" warning once a cover exists — it's only actionable
                                while there's no image. Success messages still show. *@
@@ -592,6 +600,10 @@
                                    placeholder="https://…jpg — or upload a photo of the back of the box" />
                             <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
                                 <label class="btn btn-sm btn-outline-secondary mb-0 text-nowrap">
+                                    Take photo
+                                    <InputFile OnChange="e => OnCoverFileSelectedAsync(CoverSide.Back, e)" accept="image/*" capture="environment" class="d-none" />
+                                </label>
+                                <label class="btn btn-sm btn-outline-secondary mb-0 text-nowrap">
                                     Upload image…
                                     <InputFile OnChange="e => OnCoverFileSelectedAsync(CoverSide.Back, e)" accept="image/*" class="d-none" />
                                 </label>
@@ -603,26 +615,6 @@
                                 <span class="form-text mb-0">Sent to TheDiscDB too. Its barcode fills in the UPC when that's empty.</span>
                             </div>
                         </div>
-                    </div>
-
-                    @* Photographing a box is easier with a phone than a webcam: a QR code opens this release's photo
-                       page there, and what's saved shows up here straight away. *@
-                    <div class="mt-2">
-                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _phoneQr = !_phoneQr">
-                            @(_phoneQr ? "Hide the QR code" : "Take the photos with your phone")
-                        </button>
-                        @if (_phoneQr)
-                        {
-                            var phoneUrl = PhoneLinks.For(Nav.BaseUri, $"release/{release.Id}/photos");
-                            <div class="phone-qr">
-                                <img src="@PhoneLinks.QrDataUri(phoneUrl)" alt="QR code for this release's photo page" />
-                                <div class="phone-qr-text">
-                                    Scan this with your phone's camera to photograph the front and back. The photos appear here as
-                                    soon as they're saved.
-                                    <div class="mt-1"><code>@phoneUrl</code></div>
-                                </div>
-                            </div>
-                        }
                     </div>
                 </div>
             }
@@ -2860,7 +2852,6 @@
 
     private string? _coverMessage;
     private bool _coverMessageIsError;
-    private bool _phoneQr;
 
     // Uploads are scaled in the browser first, then stored by the cover store (upright, ≤2000 px, JPEG), so a
     // phone photo of any size is fine.
@@ -2868,7 +2859,7 @@
     private const long MaxCoverBytes = 25 * 1024 * 1024;
 
     // Save the picked image as this release's front or back cover. Written to the store straight away (not via
-    // the 1-second autosave) and announced, so the phone photo page — or another open editor — shows it too.
+    // the 1-second autosave) and announced, so the photo page — or this release open on another device — shows it too.
     private async Task OnCoverFileSelectedAsync(CoverSide side, InputFileChangeEventArgs e)
     {
         var file = e.File;
@@ -2935,7 +2926,8 @@
         _coverMessage = null;
     }
 
-    // A cover (or the UPC its barcode filled) saved by the phone photo page: show it here, unless this editor
+    // A cover (or the UPC its barcode filled) saved elsewhere — the photo page, or this editor on another
+    // device: show it here, unless this editor
     // has its own unsaved change to that field.
     private void OnCoversChanged(Guid releaseId)
     {

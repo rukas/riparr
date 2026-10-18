@@ -9,21 +9,23 @@
 
 @if (_canUseCamera)
 {
-    <button type="button" class="btn btn-outline-secondary scan-btn" @onclick="OpenAsync" disabled="@_open">
-        <BarcodeIcon /> <span>@Label</span>
+    <button type="button" class="btn btn-outline-secondary scan-btn @(Compact ? "btn-sm" : "")" @onclick="OpenAsync" disabled="@_open"
+            title="@Label" aria-label="@Label">
+        <BarcodeIcon />@if (!Compact) { <span>@Label</span> }
     </button>
 }
 else
 {
-    <label class="btn btn-outline-secondary scan-btn mb-0 @(_reading ? "disabled" : "")">
-        <BarcodeIcon /> <span>@(_reading ? "Reading…" : Label)</span>
+    <label class="btn btn-outline-secondary scan-btn mb-0 @(Compact ? "btn-sm" : "") @(_reading ? "disabled" : "")"
+           title="@Label" aria-label="@Label">
+        <BarcodeIcon />@if (!Compact || _reading) { <span>@(_reading ? "Reading…" : Label)</span> }
         <InputFile OnChange="OnPhotoAsync" accept="image/*" capture="environment" class="d-none" disabled="@_reading" />
     </label>
 }
 
 @if (_open)
 {
-    <div class="scanner-panel" role="dialog" aria-label="Scan a barcode">
+    <div class="scanner-panel @(Compact ? "scanner-overlay" : "")" role="dialog" aria-label="Scan a barcode">
         <div class="scanner-frame">
             <video @ref="_video" class="scanner-video" playsinline muted></video>
             <div class="scanner-guide" aria-hidden="true"></div>
@@ -47,6 +49,9 @@ else
 @code {
     [Parameter] public EventCallback<string> OnCode { get; set; }
     [Parameter] public string Label { get; set; } = "Scan";
+
+    /// <summary>An icon-only small button (beside a form field); the viewfinder opens over the page.</summary>
+    [Parameter] public bool Compact { get; set; }
 
     private IJSObjectReference? _module;
     private DotNetObjectReference<BarcodeScanner>? _self;
