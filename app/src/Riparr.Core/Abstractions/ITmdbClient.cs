@@ -23,6 +23,12 @@ public interface ITmdbClient
     /// disc's titles. Null when unavailable (no token, unknown show/season, network failure).</summary>
     Task<TmdbSeason?> GetSeasonAsync(string tvId, int season, CancellationToken ct = default) =>
         Task.FromResult<TmdbSeason?>(null);
+
+    /// <summary>The movie (<paramref name="mediaType"/> <c>"Movie"</c>) or show (<c>"Series"</c>) with this id:
+    /// one hit when it exists, none when TMDB has no such id; not <see cref="TmdbSearchResult.Ok"/> when it
+    /// couldn't be asked (no token, network failure).</summary>
+    Task<TmdbSearchResult> GetAsync(string id, string mediaType, CancellationToken ct = default) =>
+        Task.FromResult(TmdbSearchResult.Fail("TMDB lookup by id isn't available."));
 }
 
 /// <summary>One TV season from TMDB.</summary>

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Riparr.Core.Abstractions;
 using Riparr.Core.Contribution;
 using Riparr.Core.Models;
 using Riparr.Core.Releases;
@@ -7,7 +8,7 @@ namespace Riparr.Core.Identify;
 
 /// <summary>One thing the AI found wrong (or doubtful) in a release's details.</summary>
 /// <param name="Field">Which field: title, year, type, tmdb_id, release_date, upc, asin, release_title, release_slug, cover,
-/// disc_name, disc_slug or disc_format.</param>
+/// disc_name, disc_slug or disc_format; or <see cref="EpisodeNumberingCheck.Field"/> (worked out by Riparr, never by the model).</param>
 /// <param name="Disc">For a disc field, the disc's number in the release; null for a release field.</param>
 /// <param name="Suggestion">The value it proposes, when it has one (applied with one click).</param>
 /// <param name="Severity">"error" (TheDiscDB will reject or misfile it) or "warning" (against convention, or doubtful).</param>
@@ -29,6 +30,13 @@ public interface IReleaseDetailsChecker
     Task<ReleaseCheckResult> CheckAsync(Release release, CancellationToken ct = default);
 }
 
+/// <summary>What TMDB says about a release, given to the model so it checks the id against facts rather than
+/// recalling (or inventing) one.</summary>
+/// <param name="Current">The release's own TMDB id looked up: the hit, or null when TMDB has no such id.</param>
+/// <param name="CurrentLookedUp">False when the release has no id or TMDB couldn't be asked.</param>
+/// <param name="Candidates">TMDB's search results for the release's title, most relevant first.</param>
+public sealed record ReleaseTmdbFacts(TmdbHit? Current, bool CurrentLookedUp, IReadOnlyList<TmdbHit> Candidates);
+
 /// <summary>What a release details check sends: the release fields, each disc as it will be submitted, and the
 /// facts Riparr can work out itself (UPC check digit, slug conventions, the video size each disc holds), so the
 /// model judges what needs judgement rather than re-deriving arithmetic.</summary>
@@ -37,7 +45,7 @@ public static class ReleaseCheckInput
     public static readonly string[] Fields =
         ["title", "year", "type", "tmdb_id", "release_date", "upc", "asin", "release_title", "release_slug", "cover", "disc_name", "disc_slug", "disc_format"];
 
-    public static string Build(Release release)
+    public static string Build(Release release, ReleaseTmdbFacts? tmdb = null)
     {
         var discs = release.Discs.OrderBy(d => d.DiscNumber).Select(d =>
         {
@@ -72,6 +80,12 @@ public static class ReleaseCheckInput
                 year = release.Year,
                 type = release.IsSeries ? "TV series" : "Movie",
                 tmdb_id = release.TmdbId,
+                tmdb_id_is = tmdb is { CurrentLookedUp: true }
+                    ? tmdb.Current is { } hit ? $"{hit.Title} ({hit.Year?.ToString() ?? "no year"})" : "not found on TMDB"
+                    : null,
+                tmdb_search = tmdb is { Candidates.Count: > 0 }
+                    ? tmdb.Candidates.Select(h => new { id = h.Id, title = h.Title, year = h.Year }).ToList()
+                    : null,
                 release_date = release.ReleaseDate,
                 upc = release.Upc,
                 upc_check_digit_valid = Upc.IsValid(release.Upc),
