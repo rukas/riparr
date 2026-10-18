@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Riparr.Core.Abstractions;
+using Riparr.Infrastructure.Configuration;
 using Riparr.Infrastructure.Degraded;
 using Riparr.Infrastructure.DiscDb;
 using Riparr.Infrastructure.Drives;
@@ -136,6 +137,7 @@ public static class DependencyInjection
         // content hash, and auto-runs the MakeMKV scan so the Review screen is a click away. The
         // singleton holds the shared drive board; the worker polls it. Platform-agnostic (it works
         // through IDriveService), so it runs in mock and degraded modes too.
+        services.AddSingleton<IDriveAliasStore, SqliteDriveAliasStore>();
         services.AddSingleton<DriveMonitor>();
         services.AddHostedService<DriveMonitorWorker>();
         // Status API for Home Assistant (/api/v1/status + the /api/v1/events stream): the hub fans events out

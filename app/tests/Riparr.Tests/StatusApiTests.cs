@@ -297,7 +297,7 @@ public class StatusApiTests
         var ai = new FakeTaskSource("ai_identify");
         ai.Running[heat.Id] = "Asking the AI (1 of 3)";
         var (provider, options) = MockTestHelpers.ProviderFor(MockTestHelpers.SampleFixture());
-        options.Output.MoviesPath = options.Output.SeriesPath = "invalid path";
+        options.Output.MoviesPath = options.Output.SeriesPath = "invalid\0path";
         var monitorOptions = TestOptionsMonitor.Of(options);
         var jobs = new InMemoryRipJobStore();
         var monitor = new DriveMonitor(new MockDriveService(provider), new MockDiscDbClient(provider), jobs,
@@ -321,7 +321,7 @@ public class StatusApiTests
         var heat = new Release { MediaTitle = "Heat", Year = 1995 };
         var sheets = new FakeTaskSource("contact_sheets");
         var (provider, options) = MockTestHelpers.ProviderFor(MockTestHelpers.SampleFixture());
-        options.Output.MoviesPath = options.Output.SeriesPath = "invalid path";
+        options.Output.MoviesPath = options.Output.SeriesPath = "invalid\0path";
         var monitor = new DriveMonitor(new MockDriveService(provider), new MockDiscDbClient(provider), new InMemoryRipJobStore(),
             new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), TestOptionsMonitor.Of(options),
             NullLogger<DriveMonitor>.Instance);
@@ -474,7 +474,7 @@ public class StatusApiTests
         var (provider, options) = MockTestHelpers.ProviderFor(MockTestHelpers.SampleFixture());
         // Unresolvable library paths (free space null): real free space moves while tests run, which would
         // change the status between polls.
-        options.Output.MoviesPath = options.Output.SeriesPath = "invalid path";
+        options.Output.MoviesPath = options.Output.SeriesPath = "invalid\0path";
         var monitorOptions = TestOptionsMonitor.Of(options);
         var jobs = new InMemoryRipJobStore();
         var scopes = new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
