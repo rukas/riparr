@@ -207,6 +207,10 @@ public sealed class PlexOptions
 
     /// <summary>Minutes between library refreshes. Clamped to ≥ 1; a refresh is one request per library.</summary>
     public int RefreshMinutes { get; set; } = 10;
+
+    /// <summary>This Riparr's identity to Plex (<c>X-Plex-Client-Identifier</c>): made once, at the first "Sign in
+    /// with Plex", and kept so Plex lists Riparr as one device under Authorized Devices.</summary>
+    public string ClientId { get; set; } = "";
 }
 
 /// <summary>

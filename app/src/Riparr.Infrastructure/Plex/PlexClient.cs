@@ -131,7 +131,7 @@ public sealed class PlexClient(HttpClient http, IOptionsMonitor<RiparrOptions> o
         var req = new HttpRequestMessage(HttpMethod.Get, $"{Config.BaseUrl.Trim().TrimEnd('/')}{pathAndQuery}");
         req.Headers.Add("X-Plex-Token", Config.Token.Trim());
         req.Headers.Add("X-Plex-Product", "Riparr");
-        req.Headers.Add("X-Plex-Client-Identifier", "riparr");
+        req.Headers.Add("X-Plex-Client-Identifier", Config.ClientId is { Length: > 0 } id ? id : "riparr");
         return req;
     }
 
