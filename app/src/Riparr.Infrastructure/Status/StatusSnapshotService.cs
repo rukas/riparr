@@ -2,6 +2,7 @@ using System.Reflection;
 using Microsoft.Extensions.Options;
 using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
+using Riparr.Core.Contribution;
 using Riparr.Core.Models;
 using Riparr.Core.Releases;
 using Riparr.Core.Status;
@@ -65,8 +66,10 @@ public sealed class StatusSnapshotService
 
     /// <summary>Every release task running now, named from the release list.</summary>
     public IReadOnlyList<StatusTask> RunningTasks(IReadOnlyDictionary<Guid, string> names) =>
-        [.. _tasks.SelectMany(source => source.RunningTasks.Select(t =>
-                new StatusTask(t.Key, names.GetValueOrDefault(t.Key), source.TaskKind, t.Value)))
+        [.. _tasks.SelectMany(source => source.RunningTasks.Select(t => source.BytesFor(t.Key) is { } b
+                ? new StatusTask(t.Key, names.GetValueOrDefault(t.Key), source.TaskKind, t.Value,
+                    b.Percent, b.BytesDone, b.BytesTotal, b.BytesPerSecond, b.EtaSeconds)
+                : new StatusTask(t.Key, names.GetValueOrDefault(t.Key), source.TaskKind, t.Value)))
             .OrderBy(t => t.Release).ThenBy(t => t.Kind)];
 
     /// <summary>Riparr's version (the informational version without its "+commit" suffix).</summary>
@@ -91,7 +94,7 @@ public sealed class StatusSnapshotService
             if (_releaseCache is not { } r || now - r.At > ReleaseTtl)
             {
                 var all = await _releases.GetAllAsync(ct);
-                _releaseCache = r = (StatusComposer.CountReleases(all), StatusComposer.LastRipFromHistory(all, DiscFileTime),
+                _releaseCache = r = (StatusComposer.CountReleases(all, ContributionDefaults.From(_options.CurrentValue.Contribution)), StatusComposer.LastRipFromHistory(all, DiscFileTime),
                     all.ToDictionary(x => x.Id, StatusComposer.DisplayName), now);
             }
             releases = r.Counts;

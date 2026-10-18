@@ -57,13 +57,14 @@ public static class StatusComposer
             tasks ?? []);
     }
 
-    /// <summary>Counts of ripped releases by <see cref="ReleaseAttention"/>, plus re-identified ones still in staging.</summary>
-    public static StatusReleaseCounts CountReleases(IEnumerable<Release> releases)
+    /// <summary>Counts of ripped releases by <see cref="ReleaseAttention"/>, plus re-identified ones still in staging.
+    /// <paramref name="defaults"/> are the Settings locale/region a release without its own falls back to.</summary>
+    public static StatusReleaseCounts CountReleases(IEnumerable<Release> releases, ContributionDefaults? defaults = null)
     {
         int naming = 0, details = 0, submit = 0, promote = 0;
         foreach (var r in releases)
         {
-            switch (AttentionOf(r))
+            switch (AttentionOf(r, defaults))
             {
                 case ReleaseAttention.NeedsNaming: naming++; break;
                 case ReleaseAttention.NeedsDetails: details++; break;
@@ -110,12 +111,12 @@ public static class StatusComposer
 
     /// <summary>The contribution step a ripped release is at; <see cref="ReleaseAttention.None"/> when it's
     /// not ripped yet, already in TheDiscDB, submitted, or the user chose not to contribute it.</summary>
-    public static ReleaseAttention AttentionOf(Release r)
+    public static ReleaseAttention AttentionOf(Release r, ContributionDefaults? defaults = null)
     {
         if (r.Status == ReleaseStatus.Scanned) return ReleaseAttention.None;
         if (r.AllImported || r.Identified || r.AllSubmitted || r.ContributionSkipped) return ReleaseAttention.None;
         if (!r.AllTitlesNamed) return ReleaseAttention.NeedsNaming;
-        return ContributionRequirements.Missing(r).Count == 0 ? ReleaseAttention.ReadyToSubmit : ReleaseAttention.NeedsDetails;
+        return ContributionRequirements.Missing(r, defaults).Count == 0 ? ReleaseAttention.ReadyToSubmit : ReleaseAttention.NeedsDetails;
     }
 
     /// <summary>How the disc in a drive was identified: <c>disc_hash</c>, <c>upc</c>, <c>suggestion</c>, or
