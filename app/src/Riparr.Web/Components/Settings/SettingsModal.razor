@@ -351,9 +351,10 @@
                      Locked="@Locked("Plex:Token")" EnvVar="@Env("Plex:Token")"
                      OnCommit='v => Save("Plex:Token", v)'>
             <Hint>
-                In Plex Web, open any movie → the <strong>⋯</strong> menu → <strong>Get Info</strong> → <strong>View XML</strong>; the
-                address that opens ends in <code>X-Plex-Token=…</code> — copy that value.
-                <a href="https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/" target="_blank" rel="noopener">Plex's guide ↗</a>
+                Open Plex Web (<code>http://your-server:32400/web</code>) and sign in, press <kbd>F12</kbd>, and in the
+                <strong>Console</strong> tab run <code>localStorage.getItem('myPlexAccessToken')</code> — paste what it
+                prints, without the quotes. It's as good as your Plex password, so keep it to yourself.
+                <a href="https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/" target="_blank" rel="noopener">Other ways ↗</a>
                 @if (string.IsNullOrEmpty(_opts.Plex.Token))
                 {
                     <span class="text-success fw-semibold">&nbsp;Not set.</span>
@@ -676,6 +677,8 @@
     {
         _opts = Options.CurrentValue;
         Ui.Changed += OnUiChanged;
+        // The library is re-read in the background when the address or token changes: show the result when it lands.
+        PlexIndex.Changed += OnPlexChanged;
     }
 
     // Re-read on every open: a setting can be changed by an env var or another circuit between visits,
@@ -728,6 +731,8 @@
     private void SaveBool(string key, bool value) => Save(key, SettingsWriter.Format(value));
 
     private bool _plexTesting;
+
+    private void OnPlexChanged() => InvokeAsync(StateHasChanged);
 
     private async Task TestPlexAsync()
     {
@@ -811,6 +816,7 @@
     public async ValueTask DisposeAsync()
     {
         Ui.Changed -= OnUiChanged;
+        PlexIndex.Changed -= OnPlexChanged;
         // A circuit torn down with the modal open would otherwise leave the page unable to scroll.
         if (_wasOpen)
         {
