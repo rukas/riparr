@@ -153,7 +153,12 @@ public static class StatusComposer
         MatchedBy(d) is not null,
         MatchedBy(d),
         d.Error,
-        job is null ? null : Job(job, now));
+        job is null ? null : Job(job, now),
+        d.HardwareId,
+        d.Alias,
+        d.Hardware is { } h
+            ? new StatusDriveHardware(h.Vendor, h.Model, h.Firmware, h.SerialShared ? null : h.Serial, h.Connection)
+            : null);
 
     // The running job on a drive, else the next one queued for it.
     private static RipJob? ActiveJobFor(IEnumerable<RipJob> active, int driveIndex)

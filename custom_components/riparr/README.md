@@ -32,7 +32,12 @@ changes in Riparr, Home Assistant asks for the new one.
 | Background tasks | How many release jobs are running: AI suggestions, contact sheets, episode splitting, copying to the library. The `tasks` attribute lists each with its progress; `summary` has one line per task |
 | Releases needing names / details, ready to submit / promote | Ripped releases waiting on you in Riparr |
 
-**Riparr drive E:** (one device per optical drive)
+**Riparr drive Upstairs** (one device per optical drive)
+
+Each drive's device is named after the alias you give it in Riparr (the drive's settings on the scan page),
+or its drive letter when it has none, and follows a rename. Drives are tracked by hardware id, so a drive
+keeps its entities when its letter changes or USB drives are replugged. The device shows the drive's make,
+model, firmware and serial.
 
 | Entity | What it shows |
 |---|---|
@@ -51,7 +56,7 @@ trigger**: in the automation editor pick *Device → Riparr drive E: → Rip com
 
 | `type` | Device | Details |
 |---|---|---|
-| `disc_inserted`, `disc_removed` | drive | `drive_index`, `drive_name`, `disc_label` |
+| `disc_inserted`, `disc_removed` | drive | `drive_index`, `drive_name` (the alias, else the letter), `drive_alias`, `hardware_id`, `disc_label` |
 | `disc_identified` | drive | as above, plus `matched_by` (`disc_hash`, `upc`, `suggestion`) |
 | `scan_ready` | drive | the scan finished; the disc is ready to review in Riparr |
 | `scan_failed` | drive | plus `error` |

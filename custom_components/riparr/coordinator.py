@@ -40,9 +40,22 @@ def server_identifier(entry_id: str) -> tuple[str, str]:
     return (DOMAIN, entry_id)
 
 
-def drive_identifier(entry_id: str, index: int) -> tuple[str, str]:
-    """Device-registry identifier of one drive's device."""
-    return (DOMAIN, f"{entry_id}_drive_{index}")
+def drive_key(drive: dict[str, Any]) -> str:
+    """What identifies a drive across restarts: its hardware id, which follows the physical drive (and its
+    alias) when drive letters change or USB drives are replugged. Riparr builds before drive aliases have
+    none, so the drive's position is the fallback."""
+    hardware_id = drive.get("hardwareId")
+    return hardware_id if hardware_id else str(drive.get("index"))
+
+
+def drive_identifier(entry_id: str, key: str) -> tuple[str, str]:
+    """Device-registry identifier of one drive's device (see drive_key)."""
+    return (DOMAIN, f"{entry_id}_drive_{key}")
+
+
+def drive_display_name(drive: dict[str, Any]) -> str:
+    """The drive's alias, else its platform name (drive letter or device node)."""
+    return drive.get("alias") or drive.get("displayName") or drive.get("name") or f"drive {drive.get('index')}"
 
 
 class RiparrCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -134,12 +147,23 @@ class RiparrCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         data["entry_id"] = self.config_entry.entry_id
 
         registry = dr.async_get(self.hass)
-        index = payload.get("driveIndex")
-        identifier = (
-            drive_identifier(self.config_entry.entry_id, index)
-            if isinstance(index, int)
-            else server_identifier(self.config_entry.entry_id)
-        )
+        drive = self.drive_by_index(payload.get("driveIndex"))
+        if drive is not None:
+            # Rip events carry only the drive's position: name the drive for notifications.
+            data.setdefault("drive_name", drive_display_name(drive))
+            data.setdefault("drive_alias", drive.get("alias"))
+            identifier = drive_identifier(self.config_entry.entry_id, drive_key(drive))
+        else:
+            identifier = server_identifier(self.config_entry.entry_id)
         device = registry.async_get_device(identifiers={identifier})
         data["device_id"] = device.id if device else None
         return data
+
+    def drive_by_index(self, index: Any) -> dict[str, Any] | None:
+        """The drive at this position in the latest status."""
+        if not isinstance(index, int):
+            return None
+        for drive in (self.data or {}).get("drives", []):
+            if drive.get("index") == index:
+                return drive
+        return None
