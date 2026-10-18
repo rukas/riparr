@@ -32,6 +32,7 @@ public sealed class StatusSnapshotService
     private readonly SemaphoreSlim _gate = new(1, 1);
     private (bool Available, DateTimeOffset At)? _makeMkvCache;
     private readonly IReadOnlyList<IReleaseTaskSource> _tasks;
+    private readonly Jobs.RipQueuePause? _pause;
     private (StatusReleaseCounts Counts, StatusLastRip? LastRip, IReadOnlyDictionary<Guid, string> Names, DateTimeOffset At)? _releaseCache;
 
     public StatusSnapshotService(
@@ -41,8 +42,12 @@ public sealed class StatusSnapshotService
         IMakeMkvClient makeMkv,
         IOptionsMonitor<RiparrOptions> options,
         RiparrEventHub hub,
-        IEnumerable<IReleaseTaskSource>? tasks = null)
+        IEnumerable<IReleaseTaskSource>? tasks = null,
+        Jobs.RipQueuePause? pause = null)
     {
+        _pause = pause;
+        // Pausing or resuming changes the status without any event of its own.
+        if (pause is not null) pause.Changed += hub.MarkChanged;
         _tasks = tasks?.ToList() ?? [];
         _monitor = monitor;
         _jobs = jobs;
@@ -107,7 +112,8 @@ public sealed class StatusSnapshotService
             releases,
             now,
             historyLastRip,
-            RunningTasks(names));
+            RunningTasks(names),
+            _pause?.IsPaused ?? false);
     }
 
     // Discs ripped before ReleaseDisc.RippedAt existed: when the last title's file was written. One file per disc

@@ -33,7 +33,8 @@ public sealed partial class RipJobWorker(
     ContactSheetService? contactSheets = null,
     AiIdentifyService? aiIdentify = null,
     EpisodeSplitService? episodeSplits = null,
-    RiparrEventHub? events = null) : BackgroundService
+    RiparrEventHub? events = null,
+    RipQueuePause? pause = null) : BackgroundService
 {
     // Tail of the processing chain per drive index; touched only from the dispatcher loop.
     private readonly Dictionary<int, Task> _driveTails = [];
@@ -66,6 +67,14 @@ public sealed partial class RipJobWorker(
 
         // Link app-shutdown with the job's own cancellation (the UI Cancel button).
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, job.Cancellation.Token);
+
+        // A paused queue holds the job here, still Queued, until it's resumed. Canceling it meanwhile falls
+        // through to ProcessJobAsync, which records the cancel without touching the drive.
+        if (pause is not null)
+        {
+            try { await pause.WaitUntilResumedAsync(linked.Token); }
+            catch (OperationCanceledException) { }
+        }
         await ProcessJobAsync(job, linked.Token);
     }
 

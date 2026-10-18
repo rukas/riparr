@@ -43,6 +43,8 @@ builder.Services.AddSingleton<ISettingsStore>(settingsStore);
 
 // Per-circuit scan/rip flow state so navigation between pages doesn't lose an in-progress scan/rip.
 builder.Services.AddScoped<SessionState>();
+// Rips started from Home Assistant: a SessionState of their own, so the Review screen's defaults and rules apply.
+builder.Services.AddSingleton<RemoteRipService>();
 builder.Services.AddScoped<SettingsWriter>();
 // Shell overlay state (the settings modal), shared between the top bar and any page that raises it.
 builder.Services.AddScoped<UiState>();
