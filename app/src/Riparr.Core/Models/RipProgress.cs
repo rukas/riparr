@@ -13,7 +13,18 @@ public sealed record RipProgress(int CurrentTitlePercent, int OverallPercent, st
     /// The total bar is the save, not the disc scan before it. MakeMKV's scan phases ("Opening Blu-ray disc",
     /// "Scanning CD-ROM devices", …) are recognized in English only, so another UI language shows them as before.
     /// </summary>
-    public bool IsSaving => !(TotalOp.StartsWith("Opening ", StringComparison.Ordinal)
-                              || TotalOp.StartsWith("Scanning ", StringComparison.Ordinal)
-                              || TotalOp.StartsWith("Processing ", StringComparison.Ordinal));
+    public bool IsSaving => !IsPrepPhase(TotalOp);
+
+    /// <summary>
+    /// The current bar is a title being written, not a step before it: each title of a per-title rip first
+    /// runs "Processing titles" and "Analyzing seamless segments" on the current bar, 0–100% each, before
+    /// "Saving to MKV file". English only, like <see cref="IsSaving"/>.
+    /// </summary>
+    public bool IsWritingTitle => IsSaving && !IsPrepPhase(CurrentOp)
+                                  && !CurrentOp.StartsWith("Analyzing ", StringComparison.Ordinal);
+
+    private static bool IsPrepPhase(string op) =>
+        op.StartsWith("Opening ", StringComparison.Ordinal)
+        || op.StartsWith("Scanning ", StringComparison.Ordinal)
+        || op.StartsWith("Processing ", StringComparison.Ordinal);
 }

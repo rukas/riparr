@@ -41,4 +41,25 @@ public class DiskSpaceTests
         var b = Path.Combine(Temp, "b", "deeper", Guid.NewGuid().ToString("N"));
         Assert.True(DiskSpace.SameVolume(a, b));
     }
+
+    // Network shares aren't drives: they're told apart by \\server\share.
+    [Fact]
+    public void UncShareRoot_IsTheServerAndShare()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        Assert.Equal(@"\\nas\media", DiskSpace.UncShareRoot(@"\\nas\media\Movies\Heat (1995)"));
+        Assert.Equal(@"\\192.168.1.125\makemkv", DiskSpace.UncShareRoot(@"\\192.168.1.125\makemkv\riparr\Movies\"));
+        Assert.Null(DiskSpace.UncShareRoot(@"C:\Movies"));
+        Assert.Null(DiskSpace.UncShareRoot(@"\\?\C:\Movies"));
+        Assert.Null(DiskSpace.UncShareRoot(@"\\nas"));
+    }
+
+    [Fact]
+    public void SameVolume_ComparesNetworkSharesByShare()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        Assert.True(DiskSpace.SameVolume(@"\\nas\media\Movies", @"\\NAS\Media\TV\Show"));
+        Assert.False(DiskSpace.SameVolume(@"\\nas\media\Movies", @"\\nas\backup\Movies"));
+        Assert.False(DiskSpace.SameVolume(@"\\nas\media\Movies", Temp));
+    }
 }
