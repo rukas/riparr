@@ -27,11 +27,19 @@ else
             <div class="card">
                 <div class="card-body py-2">
                     <div class="d-flex align-items-baseline gap-2 mb-1">
-                        <span class="fw-semibold">@d.Name</span>
+                        <span class="fw-semibold text-nowrap">@d.DisplayName</span>
+                        @if (d.Alias is not null)
+                        {
+                            <span class="text-muted small text-nowrap">@d.Name</span>
+                        }
                         @if (!string.IsNullOrEmpty(d.Description))
                         {
-                            <span class="text-muted small text-truncate">@d.Description</span>
+                            <span class="text-muted small text-truncate drive-desc">@d.Description</span>
                         }
+                        <button type="button" class="drive-gear ms-auto" title="Drive settings" aria-label="Settings for @d.DisplayName"
+                                aria-haspopup="dialog" @onclick="() => _settingsFor = d.Index">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
+                        </button>
                     </div>
                     @switch (d.State)
                     {
@@ -156,11 +164,19 @@ else
             </div>
         }
     </div>
+
+    @if (_settingsFor is { } open && _driveBoard.FirstOrDefault(d => d.Index == open) is { } settingsDrive)
+    {
+        <DriveDialog Drive="settingsDrive" OnClose="() => _settingsFor = null" />
+    }
 }
 
 @code {
     private IReadOnlyList<DriveStatus> _driveBoard = [];
     private readonly Dictionary<int, string> _upcInput = [];
+
+    // The drive whose settings dialog is open, if any.
+    private int? _settingsFor;
 
     private static bool IsLikelyUpc(string upc) => upc.Length is 12 or 13 && upc.All(char.IsDigit);
 
