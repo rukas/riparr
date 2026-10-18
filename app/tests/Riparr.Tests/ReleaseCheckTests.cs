@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Riparr.Core.Contribution;
 using Riparr.Core.Identify;
 using Riparr.Core.Models;
 using Riparr.Core.Releases;
@@ -91,7 +92,8 @@ public class ReleaseCheckTests
         var r = doc.RootElement.GetProperty("release");
 
         Assert.False(r.TryGetProperty("release_title_typed", out _));
-        Assert.False(r.TryGetProperty("release_title_submitted", out _));
+        // Untyped, so what's submitted is the format-derived suggestion.
+        Assert.Equal(ContributionPlanBuilder.DefaultReleaseTitle(release), r.GetProperty("release_title_submitted").GetString());
 
         release.ReleaseTitle = "Season 3";
         using var typed = JsonDocument.Parse(ReleaseCheckInput.Build(release));

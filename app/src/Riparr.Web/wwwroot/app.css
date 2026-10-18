@@ -567,6 +567,7 @@ h1:focus {
 .check-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-top: .6rem; }
 .wand-icon { width: 1em; height: 1em; vertical-align: -.125em; flex: none; }
 .btn .wand-icon { margin-right: .3rem; }
+.search-icon { width: 1em; height: 1em; vertical-align: -.125em; flex: none; }
 .save-state { font-size: .8rem; }
 
 /* Why a title is left out (play-all, duplicate…), under its name like the AI hint. */
