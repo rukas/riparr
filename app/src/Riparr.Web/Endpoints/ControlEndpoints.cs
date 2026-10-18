@@ -30,9 +30,11 @@ public static class ControlEndpoints
         });
 
         // Scan the disc again (the board's Scan disc / Retry).
-        api.MapPost("/drives/{index:int}/scan", (int index, DriveMonitor monitor) =>
+        api.MapPost("/drives/{index:int}/scan", (int index, DriveMonitor monitor, IRipJobStore jobs) =>
         {
             if (Find(monitor, index) is not { } drive) return NoDrive(index);
+            // A queued rip owns the drive even while it still reads "scanned" (until the monitor's next poll).
+            if (ActiveJob(jobs, index) is not null) return Conflict($"{drive.DisplayName} is ripping.");
             if (drive.State is not (DriveDiscState.Detected or DriveDiscState.Scanned or DriveDiscState.ScanFailed))
                 return Conflict($"{drive.DisplayName} can't be scanned now (it's {StatusJson.Serialize(drive.State).Trim('"')}).");
             monitor.RequestScan(index);
