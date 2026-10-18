@@ -12,6 +12,7 @@
 @inject IJSRuntime JS
 @inject Riparr.Infrastructure.Identify.AiIdentifyService AiService
 @inject Riparr.Infrastructure.Plex.PlexLibraryIndex PlexIndex
+@inject Riparr.Infrastructure.Plex.PlexAccountClient PlexAccount
 
 @* Settings as an overlay rather than a route: it's a place you dip into and come back from, not a
    destination. Opening it in place also means the contextual "change this setting" links elsewhere
@@ -339,6 +340,45 @@
             Riparr only reads the library — it never changes anything in Plex.
         </p>
 
+        @* Same as Overseerr and Tautulli: Plex's own sign-in page in a popup, then pick the server. *@
+        <div class="plex-signin mb-3">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <button type="button" class="btn btn-sm plex-signin-btn" @ref="_plexButton" @onclick="SignInWithPlexAsync"
+                        disabled="@(_plexBusy || Locked("Plex:Token") || Locked("Plex:BaseUrl"))">
+                    @(_plexBusy ? "Waiting for Plex…" : string.IsNullOrEmpty(_opts.Plex.Token) ? "Sign in with Plex" : "Sign in with Plex again")
+                </button>
+                @if (_plexBusy)
+                {
+                    <button type="button" class="btn btn-sm btn-link" @onclick="CancelPlexSignIn">Cancel</button>
+                }
+                @if (_plexAuthLink is { } link)
+                {
+                    <a href="@link" target="_blank" rel="noopener" class="small">Open the Plex sign-in page ↗</a>
+                }
+            </div>
+            @if (_plexServers is { Count: > 1 } servers)
+            {
+                <div class="mt-2">
+                    <div class="small mb-1">Which server?</div>
+                    <div class="d-flex flex-wrap gap-2">
+                        @foreach (var server in servers)
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_plexBusy"
+                                    @onclick="() => ConnectPlexAsync(server)">
+                                @server.Name@(server.Owned ? "" : " (shared)")
+                            </button>
+                        }
+                    </div>
+                </div>
+            }
+            @if (_plexMessage is not null)
+            {
+                <div class="form-text @(_plexMessageIsError ? "text-warning" : "text-success")" role="status">@_plexMessage</div>
+            }
+            <div class="form-text">Your Plex password goes to Plex only; Riparr gets a token for reading the library.
+                Or fill in the two fields below yourself.</div>
+        </div>
+
         <SettingText Label="Server address" Value="@_opts.Plex.BaseUrl" Mono
                      Placeholder="http://192.168.1.10:32400"
                      Locked="@Locked("Plex:BaseUrl")" EnvVar="@Env("Plex:BaseUrl")"
@@ -351,7 +391,8 @@
                      Locked="@Locked("Plex:Token")" EnvVar="@Env("Plex:Token")"
                      OnCommit='v => Save("Plex:Token", v)'>
             <Hint>
-                Open Plex Web (<code>http://your-server:32400/web</code>) and sign in, press <kbd>F12</kbd>, and in the
+                Filled in by <strong>Sign in with Plex</strong>. To find it yourself: open Plex Web
+                (<code>http://your-server:32400/web</code>) and sign in, press <kbd>F12</kbd>, and in the
                 <strong>Console</strong> tab run <code>localStorage.getItem('myPlexAccessToken')</code> — paste what it
                 prints, without the quotes. It's as good as your Plex password, so keep it to yourself.
                 <a href="https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/" target="_blank" rel="noopener">Other ways ↗</a>
@@ -690,6 +731,12 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        // The sign-in popup has to open from the click itself; the script hooks the button (once per element).
+        if (Ui.SettingsOpen && _tab == "plex" && _plexButton.Context is not null)
+        {
+            _plexJs ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/plex-auth.js");
+            await _plexJs.InvokeVoidAsync("attach", _plexButton);
+        }
         if (Ui.SettingsOpen && _tab == "ai") _ = InvokeAsync(LoadModelsAsync);
         if (Ui.SettingsOpen == _wasOpen) return;
         _wasOpen = Ui.SettingsOpen;
@@ -733,6 +780,156 @@
     private bool _plexTesting;
 
     private void OnPlexChanged() => InvokeAsync(StateHasChanged);
+
+    // ---- Sign in with Plex ----
+
+    private ElementReference _plexButton;
+    private IJSObjectReference? _plexJs;
+    private CancellationTokenSource? _plexSignIn;
+    private bool _plexBusy;
+    private string? _plexMessage;
+    private bool _plexMessageIsError;
+    private string? _plexAuthLink;
+    private string? _plexToken;
+    private IReadOnlyList<Riparr.Infrastructure.Plex.PlexServer>? _plexServers;
+
+    // Plex lists each sign-in under Authorized Devices by this id, so it's made once and kept.
+    private string PlexClientId()
+    {
+        if (_opts.Plex.ClientId is { Length: > 0 } id) return id;
+        id = Guid.NewGuid().ToString("N");
+        Save("Plex:ClientId", id);
+        return id;
+    }
+
+    private async Task SignInWithPlexAsync()
+    {
+        _plexSignIn?.Cancel();
+        var cts = _plexSignIn = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+        _plexBusy = true;
+        _plexMessage = null;
+        _plexAuthLink = null;
+        _plexServers = null;
+        try
+        {
+            var clientId = PlexClientId();
+            var pin = await PlexAccount.CreatePinAsync(clientId, cts.Token);
+            if (pin is null)
+            {
+                await ClosePlexPopupAsync();
+                PlexFail("Couldn't reach plex.tv — check this machine's internet connection.");
+                return;
+            }
+
+            var url = Riparr.Infrastructure.Plex.PlexAccountClient.AuthUrl(clientId, pin.Code);
+            if (_plexJs is null || !await _plexJs.InvokeAsync<bool>("navigate", url))
+                _plexAuthLink = url; // popup blocked: a plain link still works
+            StateHasChanged();
+
+            string? token = null;
+            while (token is null)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1.5), cts.Token);
+                token = await PlexAccount.CheckPinAsync(clientId, pin.Id, cts.Token);
+                if (token is null && _plexAuthLink is null && _plexJs is not null && await _plexJs.InvokeAsync<bool>("isClosed"))
+                {
+                    // Closed without approving — one last look in case it was approved just before closing.
+                    token = await PlexAccount.CheckPinAsync(clientId, pin.Id, cts.Token);
+                    if (token is null)
+                    {
+                        PlexFail("The Plex window was closed before signing in.");
+                        return;
+                    }
+                }
+            }
+            await ClosePlexPopupAsync();
+            _plexAuthLink = null;
+            _plexToken = token;
+
+            var servers = await PlexAccount.GetServersAsync(clientId, token, cts.Token);
+            if (servers is null || servers.Count == 0)
+            {
+                Save("Plex:Token", token);
+                PlexFail(servers is null
+                    ? "Signed in, but plex.tv didn't list your servers — enter the server address below."
+                    : "Signed in, but this Plex account has no servers — enter the server address below.");
+                return;
+            }
+            _plexServers = servers;
+            // One server (or one of your own among shared ones): connect straight away.
+            var owned = servers.Where(s => s.Owned).ToList();
+            if (servers.Count == 1 || owned.Count == 1)
+                await ConnectPlexAsync(owned.Count == 1 ? owned[0] : servers[0], cts.Token);
+            else
+                _plexMessage = "Signed in. Pick the server Riparr should read.";
+        }
+        catch (OperationCanceledException)
+        {
+            await ClosePlexPopupAsync();
+            if (!_plexDisposed) PlexFail("Sign-in stopped.");
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        finally
+        {
+            _plexBusy = false;
+        }
+    }
+
+    private async Task ConnectPlexAsync(Riparr.Infrastructure.Plex.PlexServer server) =>
+        await ConnectPlexAsync(server, CancellationToken.None);
+
+    private async Task ConnectPlexAsync(Riparr.Infrastructure.Plex.PlexServer server, CancellationToken ct)
+    {
+        if (_plexToken is null) return;
+        _plexBusy = true;
+        _plexMessage = $"Looking for a way to reach {server.Name}…";
+        _plexMessageIsError = false;
+        StateHasChanged();
+        try
+        {
+            // A shared server has its own token; on your own server it's the account's.
+            var token = server.AccessToken is { Length: > 0 } t ? t : _plexToken;
+            var address = await PlexAccount.FindWorkingAddressAsync(server, token, ct);
+            if (address is null)
+            {
+                var tried = Riparr.Infrastructure.Plex.PlexAccountClient.Candidates(server);
+                PlexFail($"Signed in, but Riparr couldn't reach {server.Name} at {(tried.Count == 0 ? "any address" : string.Join(", ", tried))}. Enter an address it can reach below.");
+                Save("Plex:Token", token);
+                return;
+            }
+            Writer.SetMany([new("Plex:Token", token), new("Plex:BaseUrl", address)]);
+            _opts = Options.CurrentValue;
+            _plexServers = null;
+            _plexMessageIsError = false;
+            _plexMessage = $"Connected to {server.Name}. Reading the library…";
+            StateHasChanged();
+            if (await PlexIndex.RefreshAsync(ct) is { } error) PlexFail(error);
+            else _plexMessage = $"Connected to {server.Name}.";
+        }
+        finally
+        {
+            _plexBusy = false;
+        }
+    }
+
+    private void CancelPlexSignIn() => _plexSignIn?.Cancel();
+
+    private async Task ClosePlexPopupAsync()
+    {
+        if (_plexJs is null) return;
+        try { await _plexJs.InvokeVoidAsync("close"); }
+        catch (JSDisconnectedException) { }
+    }
+
+    private void PlexFail(string message)
+    {
+        _plexMessageIsError = true;
+        _plexMessage = message;
+    }
+
+    private bool _plexDisposed;
 
     private async Task TestPlexAsync()
     {
@@ -815,6 +1012,8 @@
 
     public async ValueTask DisposeAsync()
     {
+        _plexDisposed = true;
+        _plexSignIn?.Cancel();
         Ui.Changed -= OnUiChanged;
         PlexIndex.Changed -= OnPlexChanged;
         // A circuit torn down with the modal open would otherwise leave the page unable to scroll.
