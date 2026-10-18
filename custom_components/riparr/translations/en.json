@@ -100,6 +100,9 @@
       },
       "background_tasks": {
         "name": "Background tasks"
+      },
+      "library_used_space": {
+        "name": "{library} used"
       }
     },
     "binary_sensor": {

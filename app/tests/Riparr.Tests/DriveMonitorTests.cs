@@ -115,7 +115,7 @@ public class DriveMonitorTests
         var hub = new RiparrEventHub();
         using var sub = hub.Subscribe();
         var options = new RiparrOptions();
-        options.Output.MoviesPath = options.Output.SeriesPath = "invalid\0path";
+        options.Output.MoviesPath = options.Output.SeriesPath = options.Output.IdentifyPath = "invalid\0path";
         var bridge = new StatusEventsBridge(h.Monitor, hub, TestOptionsMonitor.Of(options), NullLogger<StatusEventsBridge>.Instance);
         await bridge.StartAsync(CancellationToken.None);
         try

@@ -26,7 +26,8 @@ changes in Riparr, Home Assistant asks for the new one.
 | Last rip | The latest finished rip's name; its status, disc, finish time, cover and any error as attributes |
 | Last rip cover | The cover art of the last rip, for a picture card |
 | Movies free space, TV free space | Free space on each library's disk |
-| Movies space low, TV space low | On below Riparr's minimum free space (*Settings → Library*; never on while that's 0) |
+| Staging free space, Staging used | Free space on the identify staging folder (where discs not in TheDiscDB rip to), and how much is sitting in it waiting to be named and promoted |
+| Movies / TV / Staging space low | On below Riparr's minimum free space (*Settings → Library*; never on while that's 0) |
 | Can't rip | On when MakeMKV is missing or Riparr sees no drive |
 | Busy | On while a restart would cut something short: a rip queued or running, a disc being read, or background work below |
 | Background tasks | How many release jobs are running: AI suggestions, contact sheets, episode splitting, copying to the library. The `tasks` attribute lists each with its progress; `summary` has one line per task |
