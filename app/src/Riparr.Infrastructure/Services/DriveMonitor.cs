@@ -26,9 +26,12 @@ public sealed class DriveMonitor(
     IServiceScopeFactory scopes,
     IOptionsMonitor<RiparrOptions> options,
     ILogger<DriveMonitor> logger,
-    IDriveAliasStore? aliases = null)
+    IDriveAliasStore? aliases = null,
+    IDriveOrderStore? order = null)
 {
     private readonly object _lock = new();
+    // Serializes read-merge-write of the saved drive order, so two pages reordering at once don't lose a move.
+    private readonly object _orderLock = new();
     private readonly Dictionary<int, Slot> _slots = [];
     private readonly SemaphoreSlim _scanGate = new(1, 1);
 
@@ -57,14 +60,18 @@ public sealed class DriveMonitor(
 
     private void Notify() => Changed?.Invoke();
 
-    /// <summary>The current drive board, ordered by drive index.</summary>
+    /// <summary>
+    /// The current drive board, in the user's saved order (see <see cref="MoveDrive"/>); drives without a
+    /// saved place follow by drive index. The scan page's board and the status API both list it this way.
+    /// </summary>
     public IReadOnlyList<DriveStatus> GetStatuses()
     {
         var names = aliases?.GetAll() ?? new Dictionary<string, string>();
+        var saved = order?.GetOrder() ?? [];
+        List<DriveStatus> board;
         lock (_lock)
         {
-            return _slots.Values
-                .OrderBy(s => s.Drive.Index)
+            board = _slots.Values
                 .Select(s => new DriveStatus(
                     s.Drive.Index, s.Drive.Name, s.Drive.Description, s.State, s.MatchLabel, s.Scan, s.Error,
                     MatchedByUpc: s.UnmatchedScan is not null && !s.MatchedBySuggestion,
@@ -74,6 +81,29 @@ public sealed class DriveMonitor(
                     Hardware: s.Drive.Hardware))
                 .ToList();
         }
+        return DriveOrder.Sort(board, d => d.HardwareId, d => d.Index, saved);
+    }
+
+    /// <summary>
+    /// Move the drive at <paramref name="driveIndex"/> to <paramref name="toPosition"/> on the board (0 =
+    /// top; clamped). The order is saved by hardware id, so it survives restarts and replugging; drives
+    /// that aren't plugged in keep their saved places. False when there's no order store, or the drive is
+    /// gone or has no hardware id to key a place by. Raises <see cref="Changed"/> so every page re-sorts.
+    /// </summary>
+    public bool MoveDrive(int driveIndex, int toPosition)
+    {
+        if (order is null) return false;
+        lock (_orderLock)
+        {
+            var board = GetStatuses();
+            var from = board.ToList().FindIndex(d => d.Index == driveIndex);
+            if (from < 0 || board[from].HardwareId is null) return false;
+
+            var moved = DriveOrder.Move(board, from, toPosition);
+            order.SetOrder(DriveOrder.Merge(order.GetOrder(), [.. moved.Select(d => d.HardwareId).OfType<string>()]));
+        }
+        Notify();
+        return true;
     }
 
     /// <summary>
