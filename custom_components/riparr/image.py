@@ -23,7 +23,7 @@ async def async_setup_entry(
 
 
 class RiparrLastRipCover(RiparrEntity, ImageEntity):
-    """The last rip's cover. Home Assistant fetches the image from its URL (TheDiscDB or TMDB)."""
+    """The last rip's cover. Home Assistant fetches the image from its URL (TheDiscDB, TMDB, or a photo on Riparr)."""
 
     _attr_translation_key = "last_rip_cover"
 
@@ -34,7 +34,7 @@ class RiparrLastRipCover(RiparrEntity, ImageEntity):
         self._attr_image_last_updated = dt_util.utcnow() if self._attr_image_url else None
 
     def _cover_url(self) -> str | None:
-        return ((self.coordinator.data or {}).get("lastRip") or {}).get("coverUrl")
+        return self.coordinator.absolute_url(((self.coordinator.data or {}).get("lastRip") or {}).get("coverUrl"))
 
     @callback
     def _handle_coordinator_update(self) -> None:

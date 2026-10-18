@@ -6,6 +6,7 @@ import asyncio
 import logging
 import re
 from typing import Any
+from urllib.parse import urljoin
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
@@ -86,7 +87,7 @@ class RiparrCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except RiparrError as err:
             raise UpdateFailed(f"Riparr unavailable: {err}") from err
         self._check_version(status)
-        return status
+        return self._with_absolute_cover(status)
 
     def _check_version(self, status: dict[str, Any]) -> None:
         version = status.get("apiVersion")
@@ -132,16 +133,30 @@ class RiparrCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _handle(self, event: str, payload: dict[str, Any]) -> None:
         if event == "status":
             self._check_version(payload)
-            self.async_set_updated_data(payload)
+            self.async_set_updated_data(self._with_absolute_cover(payload))
         elif event in ("ping", "message"):
             return
         else:
             self.hass.bus.async_fire(EVENT_RIPARR, self.event_data(event, payload))
 
+    def _with_absolute_cover(self, status: dict[str, Any]) -> dict[str, Any]:
+        last = status.get("lastRip")
+        if isinstance(last, dict) and last.get("coverUrl"):
+            last["coverUrl"] = self.absolute_url(last["coverUrl"])
+        return status
+
+    def absolute_url(self, url: str | None) -> str | None:
+        """A URL Riparr sent, made absolute: photos Riparr stores itself come as a path on the server."""
+        if not url or url.startswith(("http://", "https://")):
+            return url
+        return urljoin(f"{self.client.url}/", url)
+
     @callback
     def event_data(self, event: str, payload: dict[str, Any]) -> dict[str, Any]:
         """The bus event's data: the type, the device it's about, and the payload in snake_case."""
         data: dict[str, Any] = {snake(k): v for k, v in payload.items() if k not in ("type", "at")}
+        if "cover_url" in data:
+            data["cover_url"] = self.absolute_url(data["cover_url"])
         data["type"] = event
         data["at"] = payload.get("at")
         data["entry_id"] = self.config_entry.entry_id

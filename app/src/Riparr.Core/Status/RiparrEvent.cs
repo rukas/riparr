@@ -98,7 +98,7 @@ public static class RiparrEvents
         e.Data["disc"] = job.DiscNumber;
         e.Data["discCount"] = Math.Max(1, job.DiscCount);
         e.Data["identified"] = job.Identified;
-        e.Data["coverUrl"] = job.CoverUrl;
+        e.Data["coverUrl"] = Releases.CoverUrls.ForApi(job.CoverUrl);
         if (type == RiparrEventTypes.RipStarted) return e;
 
         e.Data["outputDirectory"] = job.OutputDirectory;
