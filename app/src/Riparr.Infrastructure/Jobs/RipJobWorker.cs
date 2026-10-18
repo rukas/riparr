@@ -9,6 +9,8 @@ using Riparr.Core.Releases;
 using Riparr.Infrastructure.Evidence;
 using Riparr.Infrastructure.Identify;
 using Riparr.Infrastructure.Io;
+using Riparr.Infrastructure.Status;
+using Riparr.Core.Status;
 
 namespace Riparr.Infrastructure.Jobs;
 
@@ -30,7 +32,8 @@ public sealed partial class RipJobWorker(
     ILogger<RipJobWorker> logger,
     ContactSheetService? contactSheets = null,
     AiIdentifyService? aiIdentify = null,
-    EpisodeSplitService? episodeSplits = null) : BackgroundService
+    EpisodeSplitService? episodeSplits = null,
+    RiparrEventHub? events = null) : BackgroundService
 {
     // Tail of the processing chain per drive index; touched only from the dispatcher loop.
     private readonly Dictionary<int, Task> _driveTails = [];
@@ -78,11 +81,13 @@ public sealed partial class RipJobWorker(
             foreach (var t in job.Titles.Where(t => t.Status == RipJobStatus.Queued))
                 t.Status = RipJobStatus.Canceled;
             job.CompletedAt = DateTimeOffset.UtcNow;
-            await RecordReleaseAsync(job);
+            await RecordAndAnnounceAsync(job);
             return;
         }
 
         job.Status = RipJobStatus.Running;
+        job.StartedAt = DateTimeOffset.UtcNow;
+        events?.Publish(RiparrEvents.ForJob(RiparrEventTypes.RipStarted, job, job.StartedAt.Value));
         var minLength = options.CurrentValue.MakeMkv.MinLengthSeconds;
         var anyFailed = false;
 
@@ -144,7 +149,7 @@ public sealed partial class RipJobWorker(
 
         TryCleanupStaging(job);
         job.CompletedAt = DateTimeOffset.UtcNow;
-        await RecordReleaseAsync(job);
+        await RecordAndAnnounceAsync(job);
 
         // Keep the disc in on failure so "Retry failed" from the Rips page can re-rip it.
         if (job.Status is RipJobStatus.Completed or RipJobStatus.Canceled)
@@ -330,6 +335,42 @@ public sealed partial class RipJobWorker(
 
     // Write the finished rip's per-title outcomes back onto the persistent Release so it survives a restart
     // and the UI views reflect what ripped (best-effort; never fails the rip).
+    // Write the outcome onto the release, then tell status-API listeners: the job's terminal event, and
+    // release_completed when this disc was the last one a multi-disc release needed.
+    private async Task RecordAndAnnounceAsync(RipJob job)
+    {
+        var wasRipped = events is not null && await ReleaseStatusAsync(job) == ReleaseStatus.Ripped;
+        await RecordReleaseAsync(job);
+        if (events is null) return;
+
+        var now = job.CompletedAt ?? DateTimeOffset.UtcNow;
+        events.Publish(RiparrEvents.ForJob(RiparrEvents.TerminalType(job.Status), job, now));
+
+        if (job.Status != RipJobStatus.Completed || wasRipped || job.ReleaseId is not Guid releaseId) return;
+        try
+        {
+            var release = await releases.GetAsync(releaseId);
+            if (release is not { Status: ReleaseStatus.Ripped } || release.DiscCount < 2) return;
+            var e = new RiparrEvent(RiparrEventTypes.ReleaseCompleted, now);
+            e.Data["releaseId"] = release.Id;
+            e.Data["release"] = StatusComposer.ReleaseName(job);
+            e.Data["discCount"] = release.DiscCount;
+            e.Data["coverUrl"] = release.CoverUrl ?? job.CoverUrl;
+            events.Publish(e);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to check release completion for disc '{DiscName}'", job.DiscName);
+        }
+    }
+
+    private async Task<ReleaseStatus?> ReleaseStatusAsync(RipJob job)
+    {
+        if (job.ReleaseId is not Guid id) return null;
+        try { return (await releases.GetAsync(id))?.Status; }
+        catch { return null; }
+    }
+
     private async Task RecordReleaseAsync(RipJob job)
     {
         if (job.ReleaseId is not Guid releaseId) return;

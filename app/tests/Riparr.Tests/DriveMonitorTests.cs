@@ -6,6 +6,8 @@ using Riparr.Core.Models;
 using Riparr.Infrastructure.Jobs;
 using Riparr.Infrastructure.Mock;
 using Riparr.Infrastructure.Services;
+using Riparr.Infrastructure.Status;
+using Riparr.Core.Status;
 
 namespace Riparr.Tests;
 
@@ -103,6 +105,39 @@ public class DriveMonitorTests
         }
         var last = monitor.GetStatuses().FirstOrDefault(s => s.Index == 0);
         throw new TimeoutException($"Drive 0 never reached {state}; last state: {last?.State} ({last?.Error})");
+    }
+
+    // The status API's drive events, from the real monitor through the bridge to the hub.
+    [Fact]
+    public async Task Status_bridge_publishes_insert_identify_scan_and_removal()
+    {
+        var h = Build();
+        var hub = new RiparrEventHub();
+        using var sub = hub.Subscribe();
+        var options = new RiparrOptions();
+        options.Output.MoviesPath = options.Output.SeriesPath = options.Output.IdentifyPath = "invalid\0path";
+        var bridge = new StatusEventsBridge(h.Monitor, hub, TestOptionsMonitor.Of(options), NullLogger<StatusEventsBridge>.Instance);
+        await bridge.StartAsync(CancellationToken.None);
+        try
+        {
+            await h.Monitor.PollOnceAsync(); // the empty drive appears: a baseline, no event
+            h.Tray.HasMedia = true;
+            await h.Monitor.PollOnceAsync();
+            await WaitForStateAsync(h.Monitor, DriveDiscState.Scanned);
+            h.Tray.HasMedia = false;
+            await h.Monitor.PollOnceAsync();
+        }
+        finally
+        {
+            await bridge.StopAsync(CancellationToken.None);
+        }
+
+        List<string> types = [];
+        while (sub.Reader.TryRead(out var e))
+            if (e is not null) types.Add(e.Type);
+        Assert.Equal(
+            [RiparrEventTypes.DiscInserted, RiparrEventTypes.DiscIdentified, RiparrEventTypes.ScanReady, RiparrEventTypes.DiscRemoved],
+            types);
     }
 
     [Fact]

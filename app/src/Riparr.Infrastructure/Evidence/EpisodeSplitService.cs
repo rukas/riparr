@@ -9,6 +9,7 @@ using Riparr.Core.Releases;
 using Riparr.Core.Splitting;
 using Riparr.Core.Tracks;
 using Riparr.Core.Util;
+using Riparr.Infrastructure.Status;
 
 namespace Riparr.Infrastructure.Evidence;
 
@@ -26,12 +27,16 @@ public sealed class EpisodeSplitService(
     ITmdbClient tmdb,
     IOptionsMonitor<RiparrOptions> options,
     ILogger<EpisodeSplitService> logger,
-    ISplitBoundaryJudge? judge = null)
+    ISplitBoundaryJudge? judge = null) : IReleaseTaskSource
 {
     private readonly ConcurrentDictionary<Guid, string> _running = new();
 
     /// <summary>Raised when a release's check or split starts, progresses or ends (UI refresh).</summary>
     public event Action<Guid>? Changed;
+
+    public string TaskKind => "episode_split";
+
+    public IReadOnlyDictionary<Guid, string> RunningTasks => _running.ToDictionary();
 
     public bool Enabled => options.CurrentValue.Features.EpisodeSplitting;
 

@@ -90,6 +90,10 @@ public sealed class RipJob
 
     public DateTimeOffset CreatedAt { get; } = DateTimeOffset.UtcNow;
 
+    /// <summary>When the worker started ripping (left the drive's queue); <c>null</c> while queued. The base for
+    /// the status API's ETA and a finished rip's duration.</summary>
+    public DateTimeOffset? StartedAt { get; set; }
+
     /// <summary>When the job reached a terminal status; <c>null</c> while queued/running. Lets the UI
     /// re-attach to a rip that finished while its Blazor circuit was disconnected.</summary>
     public DateTimeOffset? CompletedAt { get; set; }
