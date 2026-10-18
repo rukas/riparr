@@ -653,3 +653,8 @@ h1:focus {
 .cover-capture-img { width: 100%; aspect-ratio: 3 / 4; object-fit: contain; border-radius: .35rem; background: var(--bs-secondary-bg); }
 .cover-capture-empty { display: grid; place-items: center; font-size: .85rem; color: var(--bs-secondary-color); }
 .cover-capture-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+
+/* Sign in with Plex — Plex's own amber, so it reads as their button. */
+.plex-signin-btn { background: #e5a00d; border-color: #e5a00d; color: #1f1f1f; font-weight: 600; }
+.plex-signin-btn:hover, .plex-signin-btn:focus-visible { background: #cc8f0b; border-color: #cc8f0b; color: #1f1f1f; }
+.plex-signin-btn:disabled { background: #e5a00d; border-color: #e5a00d; color: #1f1f1f; opacity: .6; }

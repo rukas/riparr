@@ -99,6 +99,11 @@ public static class DependencyInjection
         {
             c.Timeout = TimeSpan.FromSeconds(20);
         });
+        // "Sign in with Plex" (plex.tv's PIN flow), as Overseerr and Tautulli do it.
+        services.AddHttpClient<PlexAccountClient>(c =>
+        {
+            c.Timeout = TimeSpan.FromSeconds(20);
+        });
         services.AddSingleton<PlexLibraryIndex>();
         services.AddHostedService<PlexLibraryWorker>();
         services.AddScoped<LibrarySearchService>();

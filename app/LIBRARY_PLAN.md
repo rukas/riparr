@@ -40,6 +40,11 @@ Both are written up on the Docs page ("Search, barcodes & box photos").
 
 - **Settings → Plex** — `Plex:BaseUrl`, `Plex:Token`, `Plex:RefreshMinutes` (default 10), with a "Read the
   library now" button. Empty address/token = Plex left out of the search.
+- **Sign in with Plex** (as Overseerr/Tautulli) — `PlexAccountClient`: plex.tv PIN (`/api/v2/pins`), Plex's sign-in
+  page in a popup opened by the click itself (`wwwroot/js/plex-auth.js`, a link if it's blocked), poll the PIN for
+  the token, list servers (`/api/v2/resources`), then try each server's LAN http address, its plex.direct https
+  name and direct remote addresses (never relays) until one reads the library. Saves token + address; a shared
+  server's own token is used. `Plex:ClientId` is made once so Plex lists Riparr as one device.
 - **`IPlexClient` / `PlexClient`** (`Riparr.Infrastructure/Plex`) — `X-Plex-Token` header (never in the URL),
   JSON. Reads `/library/sections`, then each movie/show section's `all?includeGuids=1` in pages of 1000;
   `allLeaves` for a show's seasons and episode resolutions; `/photo/:/transcode` for small posters.
