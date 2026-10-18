@@ -34,6 +34,7 @@ public enum DriveDiscState
 /// content-hash identification ("Title (Year)") available seconds after insertion, while the full
 /// scan (<see cref="Scan"/>) may still be minutes away. <see cref="MatchedByUpc"/> marks a scan that
 /// was identified from a typed UPC rather than the disc hash, so the board keeps the UPC box editable.
+/// <see cref="Alias"/> is the user's name for the drive, keyed by its <see cref="HardwareId"/>.
 /// </summary>
 public sealed record DriveStatus(
     int Index,
@@ -45,4 +46,11 @@ public sealed record DriveStatus(
     string? Error = null,
     bool MatchedByUpc = false,
     // Identified by accepting the scan's MatchSuggestion (its title layout), rather than its hash or a UPC.
-    bool MatchedBySuggestion = false);
+    bool MatchedBySuggestion = false,
+    string? HardwareId = null,
+    string? Alias = null,
+    DriveHardwareInfo? Hardware = null)
+{
+    /// <summary>The alias when one is set, otherwise the platform name (drive letter or device node).</summary>
+    public string DisplayName => Alias ?? Name;
+}
