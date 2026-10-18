@@ -110,7 +110,7 @@ public static partial class ContributionPlanBuilder
                 : release.ReleaseTitle ?? DefaultReleaseTitle(release),
             ReleaseSlug: !string.IsNullOrWhiteSpace(release.ReleaseSlug)
                 ? release.ReleaseSlug
-                : DefaultReleaseSlug(release, disc.Format),
+                : DefaultReleaseSlug(release),
             ReleaseDate: release.ReleaseDate,
             CoverUrl: release.CoverUrl,
             DiscName: !string.IsNullOrWhiteSpace(disc.DiscName) ? disc.DiscName : $"Disc {disc.DiscNumber}",
@@ -248,16 +248,59 @@ public static partial class ContributionPlanBuilder
         return FormatCode(format) is { Length: > 0 } code ? $"{y}-{code}" : y.ToString();
     }
 
-    /// <summary>The convention release slug a blank slug derives: <see cref="BuildReleaseSlug"/>, except a
-    /// multi-aspect DVD, which the catalogue slugs <c>{year}-multi-aspect-dvd</c>.</summary>
-    public static string DefaultReleaseSlug(Releases.Release release, string? format) =>
-        BuildReleaseSlug(ReleaseSlugYear(release),
-            Releases.MultiAspect.IsMultiAspectDvd(release) ? Releases.MultiAspect.ReleaseSlugFormat : format);
+    /// <summary>The convention release slug a blank slug derives, following <see cref="DefaultReleaseTitle"/>:
+    /// <c>{year}-{formats}</c> with every disc format in the set (<c>2010-blu-ray-dvd</c>,
+    /// <c>2020-4k-blu-ray</c>), <c>{year}-season-N-{formats}</c> for a one-season TV set, and
+    /// <c>{year}-multi-aspect-dvd</c> for a multi-aspect DVD. Without a year it's the bare remainder.</summary>
+    public static string DefaultReleaseSlug(Releases.Release release)
+    {
+        string rest;
+        if (Releases.MultiAspect.IsMultiAspectDvd(release)) rest = Releases.MultiAspect.ReleaseSlugFormat;
+        else
+        {
+            var formats = string.Join("-", ReleaseFormats(release).Select(FormatCode));
+            rest = ReleaseSeason(release) is int season ? $"season-{season}-{formats}".TrimEnd('-') : formats;
+        }
+        return ReleaseSlugYear(release) is int y ? (rest.Length > 0 ? $"{y}-{rest}" : y.ToString()) : rest;
+    }
 
-    /// <summary>The release title to submit when the release has none of its own: "Multi-Aspect DVD"
-    /// for a multi-aspect DVD (the catalogue's name for one); otherwise null, and the movie title is used.</summary>
-    public static string? DefaultReleaseTitle(Releases.Release release) =>
-        Releases.MultiAspect.IsMultiAspectDvd(release) ? Releases.MultiAspect.ReleaseTitle : null;
+    /// <summary>The release title to submit when the release has none of its own, in the catalogue's style:
+    /// the set's disc formats, best first (<c>Blu-ray + DVD</c>, <c>4K UHD + Blu-ray</c>), prefixed with the
+    /// season for a one-season TV set (<c>Season 1 DVD</c>); "Multi-Aspect DVD" for a multi-aspect DVD.
+    /// Null when no disc has a format.</summary>
+    public static string? DefaultReleaseTitle(Releases.Release release)
+    {
+        if (Releases.MultiAspect.IsMultiAspectDvd(release)) return Releases.MultiAspect.ReleaseTitle;
+        var formats = ReleaseFormats(release).Select(FormatTitle).ToList();
+        if (formats.Count == 0) return null;
+        var title = string.Join(" + ", formats);
+        return ReleaseSeason(release) is int season ? $"Season {season} {title}" : title;
+    }
+
+    // The release's distinct disc formats, best first (4K, Blu-ray, DVD, then anything else as found).
+    private static IEnumerable<string> ReleaseFormats(Releases.Release release) =>
+        release.Discs.OrderBy(d => d.DiscNumber)
+            .Select(d => d.Format?.Trim())
+            .Where(f => !string.IsNullOrEmpty(f))
+            .DistinctBy(f => FormatCode(f))
+            .OrderBy(f => FormatCode(f) switch { "4k" => 0, "blu-ray" => 1, "dvd" => 2, _ => 3 })!;
+
+    // How a format reads in a release title: the catalogue writes "4K UHD", "Blu-ray", "DVD".
+    private static string FormatTitle(string format) => FormatCode(format) switch
+    {
+        "4k" => "4K UHD",
+        "blu-ray" => "Blu-ray",
+        "dvd" => "DVD",
+        _ => format,
+    };
+
+    // A TV set's single season, when every disc that knows its season agrees; else null.
+    private static int? ReleaseSeason(Releases.Release release)
+    {
+        if (!release.IsSeries) return null;
+        var seasons = release.Discs.Select(DiscSeason).OfType<int>().Distinct().ToList();
+        return seasons.Count == 1 ? seasons[0] : null;
+    }
 
     /// <summary>
     /// The year the convention release slug should carry: the year of this edition's <em>release date</em>
