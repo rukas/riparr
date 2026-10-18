@@ -231,6 +231,8 @@ public class RipJobWorkerTests : IDisposable
             await h.Queue.EnqueueAsync(okJob);
             await h.StartAsync();
             await WorkerHarness.WaitForTerminalAsync(okJob);
+            // The eject follows the job's terminal status (after cleanup and the release write-back).
+            await WorkerHarness.WaitUntilAsync(() => h.Drives.Ejected.Count > 0);
             Assert.Equal([0], h.Drives.Ejected);
         }
 
