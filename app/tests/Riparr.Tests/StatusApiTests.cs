@@ -295,6 +295,38 @@ public class StatusApiTests
         Assert.NotNull(release.Discs[0].RippedAt);
     }
 
+    // ---- queue pause ----
+
+    [Fact]
+    public async Task PauseHoldsWaitersUntilResumedAndSaysSo()
+    {
+        var pause = new RipQueuePause();
+        var changes = 0;
+        pause.Changed += () => changes++;
+        Assert.True(pause.WaitUntilResumedAsync(CancellationToken.None).IsCompleted);
+
+        pause.Pause();
+        pause.Pause(); // already paused: no second change
+        var waiting = pause.WaitUntilResumedAsync(CancellationToken.None);
+        Assert.True(pause.IsPaused);
+        Assert.False(waiting.IsCompleted);
+
+        pause.Resume();
+        await waiting.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(pause.IsPaused);
+        Assert.Equal(2, changes);
+    }
+
+    [Fact]
+    public void StatusReportsAPausedQueue()
+    {
+        var status = StatusComposer.Compose("1.0.0", new StatusHealth(true, true), [], [], [],
+            new StatusReleaseCounts(0, 0, 0, 0), Now, queuePaused: true);
+
+        using var doc = JsonDocument.Parse(StatusJson.Serialize(status));
+        Assert.True(doc.RootElement.GetProperty("queue").GetProperty("paused").GetBoolean());
+    }
+
     // ---- drive aliases ----
 
     [Fact]
