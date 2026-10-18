@@ -5,7 +5,9 @@ using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
 using Riparr.Core.Models;
 using Riparr.Core.Releases;
+using Riparr.Core.Status;
 using Riparr.Infrastructure.Jobs;
+using Riparr.Infrastructure.Status;
 
 namespace Riparr.Tests;
 
@@ -38,7 +40,7 @@ public class RipJobWorkerTests : IDisposable
         public FakeDrives Drives { get; } = new();
         private readonly RipJobWorker _worker;
 
-        public WorkerHarness(IMakeMkvClient makeMkv, RiparrOptions? options = null)
+        public WorkerHarness(IMakeMkvClient makeMkv, RiparrOptions? options = null, RiparrEventHub? events = null)
         {
             _worker = new RipJobWorker(
                 Queue,
@@ -48,7 +50,8 @@ public class RipJobWorkerTests : IDisposable
                 Drives,
                 new StubHttpClientFactory(),
                 TestOptionsMonitor.Of(options ?? new RiparrOptions()),
-                NullLogger<RipJobWorker>.Instance);
+                NullLogger<RipJobWorker>.Instance,
+                events: events);
         }
 
         public Task StartAsync() => _worker.StartAsync(CancellationToken.None);
@@ -91,6 +94,30 @@ public class RipJobWorkerTests : IDisposable
         Assert.NotNull(job.Progress);
         Assert.Equal(100, job.Progress!.OverallPercent);
         Assert.Empty(Directory.GetDirectories(_outDir, ".riparr-*"));
+    }
+
+    // The status API's rip events: started when the worker picks the job up, then its outcome.
+    [Fact]
+    public async Task PublishesRipStartedAndCompletedEvents()
+    {
+        var hub = new RiparrEventHub();
+        using var sub = hub.Subscribe();
+        var job = NewJob(0, "Movie", 0, 1);
+
+        await using (var h = new WorkerHarness(new FakeMakeMkv(), events: hub))
+        {
+            await h.Queue.EnqueueAsync(job);
+            await h.StartAsync();
+            await WorkerHarness.WaitForTerminalAsync(job);
+        }
+
+        List<RiparrEvent> events = [];
+        while (sub.Reader.TryRead(out var e))
+            if (e is not null) events.Add(e);
+
+        Assert.Equal([RiparrEventTypes.RipStarted, RiparrEventTypes.RipCompleted], events.Select(e => e.Type));
+        Assert.Equal(2, events[1].Data["titlesCompleted"]);
+        Assert.NotNull(job.StartedAt);
     }
 
     [Fact]
@@ -204,6 +231,8 @@ public class RipJobWorkerTests : IDisposable
             await h.Queue.EnqueueAsync(okJob);
             await h.StartAsync();
             await WorkerHarness.WaitForTerminalAsync(okJob);
+            // The eject follows the job's terminal status (after cleanup and the release write-back).
+            await WorkerHarness.WaitUntilAsync(() => h.Drives.Ejected.Count > 0);
             Assert.Equal([0], h.Drives.Ejected);
         }
 
