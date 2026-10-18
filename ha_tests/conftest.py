@@ -70,7 +70,7 @@ STATUS: dict[str, Any] = {
             "job": None,
         },
     ],
-    "queue": {"queued": 0, "running": 1},
+    "queue": {"queued": 0, "running": 1, "paused": False},
     "lastRip": {
         "id": "a1",
         "release": "Ronin (1998)",

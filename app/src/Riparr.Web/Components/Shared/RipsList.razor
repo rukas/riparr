@@ -13,6 +13,7 @@
 @inject IJSRuntime JS
 @inject ILogger<RipsList> Logger
 @inject Riparr.Infrastructure.Services.ContributionImportChecker ImportChecker
+@inject RipQueuePause QueuePause
 
 @* Active / Contributions / Library. Extracted from the old /jobs page so it can sit below the
    drive board on the unified page. Owns its own polling timer and release reloads. *@
@@ -52,6 +53,15 @@ else
         <EmptyState Message="Nothing ripped yet — insert a disc above to get started.">
             <Icon>💿</Icon>
         </EmptyState>
+    }
+
+    @* Paused from Home Assistant (or here): say why queued rips aren't starting, and let them go. *@
+    @if (QueuePause.IsPaused)
+    {
+        <div class="alert alert-warning d-flex align-items-center gap-2 py-2 mb-3" role="status">
+            <span>⏸ The rip queue is paused: queued rips wait until it's resumed. Rips already running carry on.</span>
+            <button type="button" class="btn btn-sm btn-warning ms-auto" @onclick="QueuePause.Resume">Resume</button>
+        </div>
     }
 
     @* ── Active ─────────────────────────────────────────────────────────── *@
@@ -229,6 +239,7 @@ else
         await ReloadAsync();
         _activeCount = ActiveCount();
         _timer = new System.Threading.Timer(_ => InvokeAsync(Tick), null, 1000, 1000);
+        QueuePause.Changed += OnQueuePauseChanged;
         // Poll TheDiscDB for import status off the first-paint path (it's a network round-trip, internally
         // throttled): a contribution the user got imported upstream flips from "Submitted" to "Contributed
         // by you" without waiting for the next background cycle. Best-effort — failures are swallowed.
@@ -531,9 +542,12 @@ else
         return new MarkupString($"<span class=\"badge bg-secondary ms-1\">{label}</span>");
     }
 
+    private void OnQueuePauseChanged() => InvokeAsync(StateHasChanged);
+
     public void Dispose()
     {
         _disposed = true;
+        QueuePause.Changed -= OnQueuePauseChanged;
         _timer?.Dispose();
     }
 }

@@ -93,7 +93,9 @@ public sealed record StatusJob(
     DateTimeOffset? StartedAt,
     int? EtaSeconds);
 
-public sealed record StatusQueue(int Queued, int Running);
+/// <summary>Rips waiting and running. <see cref="Paused"/>: waiting rips are held and won't start until the
+/// queue is resumed; running ones carry on.</summary>
+public sealed record StatusQueue(int Queued, int Running, bool Paused = false);
 
 /// <summary>The most recently finished rip (completed, failed or canceled).</summary>
 public sealed record StatusLastRip(

@@ -1,0 +1,28 @@
+rip:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: riparr
+eject:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: riparr
+scan:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: riparr
+cancel_rip:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: riparr

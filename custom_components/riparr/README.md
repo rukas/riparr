@@ -1,8 +1,8 @@
 # Riparr for Home Assistant
 
-Shows Riparr's drives, rip progress and finished rips in Home Assistant, and fires an event at each
-step (disc inserted, scan ready, rip finished, …) for automations. Read-only for now: it watches
-Riparr and doesn't control it.
+Shows Riparr's drives, rip progress and finished rips in Home Assistant, fires an event at each
+step (disc inserted, scan ready, rip finished, …) for automations, and lets you rip, eject, rescan,
+cancel and pause the queue from Home Assistant, including from a phone notification.
 
 ## Install
 
@@ -32,6 +32,7 @@ changes in Riparr, Home Assistant asks for the new one.
 | Busy | On while a restart would cut something short: a rip queued or running, a disc being read, or background work below |
 | Background tasks | How many release jobs are running: AI suggestions, contact sheets, episode splitting, copying to the library. The `tasks` attribute lists each with its progress; `summary` has one line per task |
 | Releases needing names / details, ready to submit / promote | Ripped releases waiting on you in Riparr |
+| Pause rip queue (switch) | On holds queued rips (they stay Queued until it's turned off); rips already running carry on. Riparr's Rips page shows it's paused, with a Resume button. A Riparr restart resumes the queue |
 
 **Riparr drive Upstairs** (one device per optical drive)
 
@@ -48,6 +49,35 @@ model, firmware and serial.
 | Rip finishes | When the rip should finish, to the minute |
 | Disc inserted | On while a disc is in the drive |
 | Needs attention | On while the drive waits on you: a scan to review, a failed scan, or a stuck drive |
+| Rip (button) | Rips the scanned disc with Riparr's defaults: what the Review screen would rip if you opened it and pressed Rip. Discs not in TheDiscDB rip to staging for naming, as they would from Riparr. Available once the disc is scanned |
+| Eject (button) | Ejects the disc. Not while the drive is ripping |
+| Scan disc (button) | Scans the disc again (after a failed scan, or to refresh it) |
+| Cancel rip (button) | Cancels the drive's queued or running rip |
+
+When Riparr refuses (no space left, the library folder is missing, the drive is busy), the button shows
+Riparr's reason as an error.
+
+## Actions
+
+`riparr.rip`, `riparr.eject`, `riparr.scan` and `riparr.cancel_rip` do the same as the buttons for a
+drive device (`device_id`). They're there for automations, which usually know the drive from an event's
+`device_id`:
+
+```yaml
+action: riparr.rip
+data:
+  device_id: "{{ trigger.event.data.device_id }}"
+```
+
+## Blueprint: rip from a phone notification
+
+`blueprints/automation/riparr/disc_ready_notification.yaml` (in this repository): when Riparr finishes
+scanning a disc, it sends a phone notification with **Rip** and **Eject** buttons, and tapping one does it.
+Options: only notify for discs found in TheDiscDB, and how long the buttons stay live.
+
+Import it from **Settings → Automations & scenes → Blueprints → Import blueprint** with the file's URL on
+GitHub, or copy it to `/config/blueprints/automation/riparr/` and reload automations. Then
+**Create automation** from it and pick your phone.
 
 ## Events
 

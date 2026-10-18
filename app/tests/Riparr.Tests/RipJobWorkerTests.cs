@@ -40,7 +40,8 @@ public class RipJobWorkerTests : IDisposable
         public FakeDrives Drives { get; } = new();
         private readonly RipJobWorker _worker;
 
-        public WorkerHarness(IMakeMkvClient makeMkv, RiparrOptions? options = null, RiparrEventHub? events = null)
+        public WorkerHarness(IMakeMkvClient makeMkv, RiparrOptions? options = null, RiparrEventHub? events = null,
+            RipQueuePause? pause = null)
         {
             _worker = new RipJobWorker(
                 Queue,
@@ -51,7 +52,8 @@ public class RipJobWorkerTests : IDisposable
                 new StubHttpClientFactory(),
                 TestOptionsMonitor.Of(options ?? new RiparrOptions()),
                 NullLogger<RipJobWorker>.Instance,
-                events: events);
+                events: events,
+                pause: pause);
         }
 
         public Task StartAsync() => _worker.StartAsync(CancellationToken.None);
@@ -94,6 +96,45 @@ public class RipJobWorkerTests : IDisposable
         Assert.NotNull(job.Progress);
         Assert.Equal(100, job.Progress!.OverallPercent);
         Assert.Empty(Directory.GetDirectories(_outDir, ".riparr-*"));
+    }
+
+    // Home Assistant's pause switch: a queued rip waits, still Queued, until the queue is resumed.
+    [Fact]
+    public async Task APausedQueueHoldsQueuedRipsUntilResumed()
+    {
+        var pause = new RipQueuePause();
+        pause.Pause();
+        var job = NewJob(0, "Movie", 0);
+
+        await using var h = new WorkerHarness(new FakeMakeMkv(), pause: pause);
+        await h.Queue.EnqueueAsync(job);
+        await h.StartAsync();
+
+        await Task.Delay(300);
+        Assert.Equal(RipJobStatus.Queued, job.Status);
+
+        pause.Resume();
+        await WorkerHarness.WaitForTerminalAsync(job);
+        Assert.Equal(RipJobStatus.Completed, job.Status);
+    }
+
+    [Fact]
+    public async Task CancelingARipHeldByThePauseCancelsItWithoutTouchingTheDrive()
+    {
+        var pause = new RipQueuePause();
+        pause.Pause();
+        var job = NewJob(0, "Movie", 0);
+
+        await using var h = new WorkerHarness(new FakeMakeMkv(), pause: pause);
+        await h.Queue.EnqueueAsync(job);
+        await h.StartAsync();
+        await WorkerHarness.WaitUntilAsync(() => h.Store.Get(job.Id) is not null || job.Status == RipJobStatus.Queued);
+
+        job.Cancellation.Cancel();
+        await WorkerHarness.WaitForTerminalAsync(job);
+
+        Assert.Equal(RipJobStatus.Canceled, job.Status);
+        Assert.Empty(h.Drives.Ejected);
     }
 
     // The status API's rip events: started when the worker picks the job up, then its outcome.
