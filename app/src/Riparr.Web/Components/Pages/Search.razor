@@ -1,0 +1,226 @@
+@page "/search"
+@rendermode InteractiveServer
+@using Riparr.Core.Library
+@using Riparr.Infrastructure.Library
+@using Riparr.Infrastructure.Plex
+@inject LibrarySearchService Library
+@inject PlexLibraryIndex Plex
+@inject NavigationManager Nav
+
+@* "Do I already have this?" — built for a phone in a shop: one box for a title, UPC or ASIN, a barcode scanner,
+   and one card per title saying what Riparr and Plex hold and whether the thing in your hand is an upgrade. *@
+
+<PageTitle>Search</PageTitle>
+
+<div class="lib-search">
+    <PageHeader Title="Search your library" Subtitle="Check Riparr and Plex for a title, or scan a box's barcode." />
+
+    <form class="lib-searchbar" @onsubmit="SubmitAsync" role="search">
+        <input type="search" class="form-control" placeholder="Title, UPC or ASIN" aria-label="Title, UPC or ASIN"
+               @bind="_text" @bind:event="oninput" autocomplete="off" autocapitalize="off" enterkeyhint="search" />
+        <button type="submit" class="btn btn-primary" disabled="@string.IsNullOrWhiteSpace(_text)">
+            <SearchIcon /> <span class="lib-btn-label">Search</span>
+        </button>
+        <BarcodeScanner OnCode="OnScannedAsync" />
+    </form>
+
+    @if (_searching)
+    {
+        <p class="text-secondary mt-3" role="status">Searching…</p>
+    }
+    else if (_result is { } result)
+    {
+        @foreach (var note in result.Notes)
+        {
+            <div class="lib-note" role="status">@note</div>
+        }
+
+        @if (result.Product is { } product)
+        {
+            <div class="lib-product">
+                @if (!string.IsNullOrWhiteSpace(product.CoverUrl))
+                {
+                    <img class="lib-thumb" src="@product.CoverUrl" alt="" loading="lazy" />
+                }
+                <div class="lib-product-text">
+                    <div class="lib-kicker">@(result.Query.Kind == LibraryQueryKind.Upc ? "Barcode" : "ASIN") @product.Code · from @product.Source</div>
+                    <div class="lib-product-title">@product.Title@(product.Year is int y ? $" ({y})" : "")</div>
+                    @if (!string.IsNullOrWhiteSpace(product.ReleaseTitle) && product.ReleaseTitle != product.Title)
+                    {
+                        <div class="lib-product-sub">@product.ReleaseTitle</div>
+                    }
+                    @if (product.Formats.Count > 0)
+                    {
+                        <div class="lib-formats">
+                            @foreach (var f in product.Formats)
+                            {
+                                <span class="lib-format">@f</span>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+
+        @if (result.Hits.Count == 0 && result.Query.Kind == LibraryQueryKind.Title)
+        {
+            <div class="lib-empty">Nothing called “@result.Query.Text” in Riparr@(Plex.IsConfigured ? " or Plex" : "").</div>
+        }
+
+        <div class="lib-hits">
+            @foreach (var hit in result.Hits)
+            {
+                <article class="lib-hit verdict-@VerdictClass(hit.Verdict)">
+                    @if (Thumb(hit, result.Product) is { } thumb)
+                    {
+                        <img class="lib-thumb" src="@thumb" alt="" loading="lazy" />
+                    }
+                    else
+                    {
+                        <div class="lib-thumb lib-thumb-blank" aria-hidden="true">💿</div>
+                    }
+                    <div class="lib-hit-body">
+                        <div class="lib-hit-head">
+                            <span class="lib-hit-title">@hit.Title@(hit.Year is int y ? $" ({y})" : "")</span>
+                            @if (IsSeries(hit.MediaType))
+                            {
+                                <span class="lib-type">TV</span>
+                            }
+                        </div>
+                        <div class="lib-verdict">@VerdictText(hit)</div>
+
+                        @foreach (var r in hit.Riparr)
+                        {
+                            <div class="lib-source">
+                                <span class="lib-source-name">Riparr</span>
+                                <span class="lib-source-detail">
+                                    @(r.Formats.Count > 0 ? string.Join(" · ", r.Formats) : "Disc") — @r.State
+                                    @if (r.Name != hit.Title && !r.Name.StartsWith(hit.Title, StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        <span class="text-secondary"> (in @r.Name)</span>
+                                    }
+                                </span>
+                                <a class="lib-source-link" href="@($"release/{r.ReleaseId}/photos")">Photos</a>
+                            </div>
+                        }
+
+                        @foreach (var p in hit.Plex)
+                        {
+                            <div class="lib-source">
+                                <span class="lib-source-name">Plex</span>
+                                <span class="lib-source-detail">
+                                    @(p.Formats.Count > 0 ? string.Join(" · ", p.Formats) : "In Plex")
+                                    @if (!string.IsNullOrWhiteSpace(p.Edition))
+                                    {
+                                        <span> — @p.Edition</span>
+                                    }
+                                    <span class="text-secondary"> (@p.Library)</span>
+                                    @if (p.Seasons is { Count: > 0 } seasons)
+                                    {
+                                        <span class="lib-seasons">
+                                            @foreach (var s in seasons)
+                                            {
+                                                <span class="lib-season" title="@s.EpisodeCount episode@(s.EpisodeCount == 1 ? "" : "s")">@(s.Number == 0 ? "Specials" : $"S{s.Number}") · @s.EpisodeCount</span>
+                                            }
+                                        </span>
+                                    }
+                                </span>
+                            </div>
+                        }
+
+                        @if (hit.Plex.Count == 0 && Plex.IsConfigured && Plex.RefreshedAt is not null)
+                        {
+                            <div class="lib-source lib-source-missing">
+                                <span class="lib-source-name">Plex</span>
+                                <span class="lib-source-detail">Not in Plex</span>
+                            </div>
+                        }
+                    </div>
+                </article>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "q")] public string? Q { get; set; }
+
+    private string _text = "";
+    private string? _searchedFor;
+    private bool _searching;
+    private LibrarySearchResponse? _result;
+
+    // The query lives in the address (?q=), so Back returns to the previous search and a search can be bookmarked.
+    protected override async Task OnParametersSetAsync()
+    {
+        var q = Q?.Trim() ?? "";
+        if (q == _searchedFor) return;
+        _searchedFor = q;
+        _text = q;
+        if (q.Length == 0)
+        {
+            _result = null;
+            return;
+        }
+
+        _searching = true;
+        StateHasChanged();
+        try
+        {
+            _result = await Library.SearchAsync(q);
+        }
+        finally
+        {
+            _searching = false;
+        }
+    }
+
+    private Task SubmitAsync()
+    {
+        var q = _text.Trim();
+        if (q.Length == 0) return Task.CompletedTask;
+        if (q == _searchedFor)
+        {
+            // Same text again: search again (Plex may have refreshed), without stacking history.
+            _searchedFor = null;
+            return OnParametersSetAsync();
+        }
+        Nav.NavigateTo($"search?q={Uri.EscapeDataString(q)}");
+        return Task.CompletedTask;
+    }
+
+    private Task OnScannedAsync(string code)
+    {
+        _text = code;
+        return SubmitAsync();
+    }
+
+    private static bool IsSeries(string? mediaType) =>
+        mediaType is not null && (mediaType.Equals("Series", StringComparison.OrdinalIgnoreCase)
+            || mediaType.Equals("TV", StringComparison.OrdinalIgnoreCase)
+            || mediaType.Equals("show", StringComparison.OrdinalIgnoreCase));
+
+    private static string VerdictClass(LibraryVerdict v) => v switch
+    {
+        LibraryVerdict.HaveIt => "have",
+        LibraryVerdict.Upgrade => "upgrade",
+        _ => "missing",
+    };
+
+    private static string VerdictText(LibraryHit hit) => hit.Verdict switch
+    {
+        LibraryVerdict.Upgrade =>
+            $"Upgrade — this is {MediaFormats.RankLabel(hit.ProductRank)}, you have {MediaFormats.RankLabel(hit.OwnedRank)}",
+        LibraryVerdict.HaveIt => hit.OwnedRank > MediaFormats.Unknown
+            ? $"You have it ({MediaFormats.RankLabel(hit.OwnedRank)})"
+            : "You have it",
+        _ => "Not in your library",
+    };
+
+    // Riparr's own cover first, then the scanned product's, then Plex's poster (fetched through Riparr).
+    private static string? Thumb(LibraryHit hit, ScannedProduct? product) =>
+        hit.Riparr.Select(r => r.CoverUrl).FirstOrDefault(u => !string.IsNullOrWhiteSpace(u))
+        ?? (product is not null && !hit.Owned ? product.CoverUrl : null)
+        ?? (hit.Plex.Count > 0 ? $"api/plex/thumb/{hit.Plex[0].RatingKey}" : null)
+        ?? product?.CoverUrl;
+}

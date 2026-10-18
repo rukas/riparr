@@ -1,0 +1,209 @@
+@using Riparr.Core.Abstractions
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject IBarcodeDecoder Decoder
+
+@* Reads a retail barcode with the phone's camera. On a secure page (https, or localhost) it opens a live
+   viewfinder; anywhere else the button is itself a "take a photo" input, so one tap still opens the camera.
+   Either way the code goes to OnCode. *@
+
+@if (_canUseCamera)
+{
+    <button type="button" class="btn btn-outline-secondary scan-btn" @onclick="OpenAsync" disabled="@_open">
+        <BarcodeIcon /> <span>@Label</span>
+    </button>
+}
+else
+{
+    <label class="btn btn-outline-secondary scan-btn mb-0 @(_reading ? "disabled" : "")">
+        <BarcodeIcon /> <span>@(_reading ? "Reading…" : Label)</span>
+        <InputFile OnChange="OnPhotoAsync" accept="image/*" capture="environment" class="d-none" disabled="@_reading" />
+    </label>
+}
+
+@if (_open)
+{
+    <div class="scanner-panel" role="dialog" aria-label="Scan a barcode">
+        <div class="scanner-frame">
+            <video @ref="_video" class="scanner-video" playsinline muted></video>
+            <div class="scanner-guide" aria-hidden="true"></div>
+        </div>
+        <p class="scanner-hint">@(_status ?? "Point the camera at the barcode and hold steady.")</p>
+        <div class="scanner-actions">
+            <label class="btn btn-sm btn-outline-secondary mb-0">
+                Take a photo instead
+                <InputFile OnChange="OnPhotoAsync" accept="image/*" capture="environment" class="d-none" />
+            </label>
+            <button type="button" class="btn btn-sm btn-link" @onclick="CloseAsync">Cancel</button>
+        </div>
+    </div>
+}
+
+@if (_error is not null)
+{
+    <div class="form-text text-warning scanner-error" role="status">@_error</div>
+}
+
+@code {
+    [Parameter] public EventCallback<string> OnCode { get; set; }
+    [Parameter] public string Label { get; set; } = "Scan";
+
+    private IJSObjectReference? _module;
+    private DotNetObjectReference<BarcodeScanner>? _self;
+    private ElementReference _video;
+    private bool _canUseCamera;
+    private bool _open;
+    private bool _starting;
+    private bool _reading;
+    private string? _status;
+    private string? _error;
+    private CancellationTokenSource? _frames;
+
+    // Photos are scaled down in the browser before upload (quicker over a VPN on mobile data) — 2000 px still
+    // leaves a barcode plenty of pixels.
+    private const int PhotoEdge = 2000;
+    private const long MaxPhotoBytes = 20 * 1024 * 1024;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/barcode-scanner.js");
+            _canUseCamera = await _module.InvokeAsync<bool>("canUseCamera");
+            if (_canUseCamera) StateHasChanged();
+            return;
+        }
+
+        if (_open && _starting && _module is not null)
+        {
+            _starting = false;
+            _self ??= DotNetObjectReference.Create(this);
+            var started = await _module.InvokeAsync<StartResult>("start", _video, _self);
+            if (!started.Ok)
+            {
+                // From now on the button takes a photo instead, so the next tap still gets somewhere.
+                _open = false;
+                _canUseCamera = false;
+                _error = started.Error == "denied"
+                    ? "Camera access was refused — allow it in the browser, or take a photo instead."
+                    : "The camera couldn't be opened — take a photo instead.";
+                StateHasChanged();
+                return;
+            }
+            // Without the browser's own detector, frames are read here.
+            if (!started.Native) _ = ReadFramesAsync();
+        }
+    }
+
+    private sealed record StartResult(bool Ok, bool Native, string? Error);
+
+    private void OpenAsync()
+    {
+        _error = null;
+        _status = null;
+        _open = true;
+        _starting = true;
+    }
+
+    private async Task CloseAsync()
+    {
+        _frames?.Cancel();
+        _open = false;
+        if (_module is not null)
+        {
+            try { await _module.InvokeVoidAsync("stop"); }
+            catch (JSDisconnectedException) { }
+        }
+    }
+
+    private async Task ReadFramesAsync()
+    {
+        _frames?.Cancel();
+        var cts = _frames = new CancellationTokenSource();
+        while (!cts.IsCancellationRequested && _open && _module is not null)
+        {
+            try
+            {
+                await Task.Delay(500, cts.Token);
+                var frame = await _module.InvokeAsync<IJSStreamReference>("grabFrame", cts.Token);
+                if (frame.Length == 0) continue;
+                await using var stream = await frame.OpenReadStreamAsync(MaxPhotoBytes, cts.Token);
+                using var buffer = new MemoryStream();
+                await stream.CopyToAsync(buffer, cts.Token);
+                var bytes = buffer.ToArray();
+                var code = await Task.Run(() => Decoder.Decode(bytes), cts.Token);
+                if (code is not null)
+                {
+                    await InvokeAsync(() => FoundAsync(code));
+                    return;
+                }
+            }
+            catch (OperationCanceledException) { return; }
+            catch (JSDisconnectedException) { return; }
+            catch (JSException) { /* a frame that couldn't be grabbed; try the next */ }
+        }
+    }
+
+    [JSInvokable]
+    public Task OnLiveCode(string code) => InvokeAsync(() => FoundAsync(code));
+
+    private async Task FoundAsync(string code)
+    {
+        await CloseAsync();
+        _error = null;
+        StateHasChanged();
+        await OnCode.InvokeAsync(code);
+    }
+
+    private async Task OnPhotoAsync(InputFileChangeEventArgs e)
+    {
+        _error = null;
+        _reading = true;
+        _status = "Reading the photo…";
+        try
+        {
+            var file = e.File;
+            if (!file.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+            {
+                _error = "That isn't a photo.";
+                return;
+            }
+            var resized = await file.RequestImageFileAsync("image/jpeg", PhotoEdge, PhotoEdge);
+            await using var stream = resized.OpenReadStream(MaxPhotoBytes);
+            using var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer);
+            var bytes = buffer.ToArray();
+            var code = await Task.Run(() => Decoder.Decode(bytes));
+            if (code is null)
+            {
+                _error = "Couldn't read a barcode in that photo — fill the frame with it, hold steady and avoid glare.";
+                return;
+            }
+            await FoundAsync(code);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or JSException)
+        {
+            _error = $"Couldn't read the photo: {ex.Message}";
+        }
+        finally
+        {
+            _reading = false;
+            _status = null;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _frames?.Cancel();
+        if (_module is not null)
+        {
+            try
+            {
+                await _module.InvokeVoidAsync("stop");
+                await _module.DisposeAsync();
+            }
+            catch (JSDisconnectedException) { }
+        }
+        _self?.Dispose();
+    }
+}
