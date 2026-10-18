@@ -27,6 +27,10 @@ class RiparrApiDisabledError(RiparrError):
     """The status API is off: no key is set in Riparr's settings (404)."""
 
 
+class RiparrRequestError(RiparrError):
+    """Riparr refused a control request and said why (409: the drive is ripping, no disc is scanned, …)."""
+
+
 class RiparrClient:
     """Talks to one Riparr server."""
 
@@ -50,6 +54,45 @@ class RiparrClient:
             ) as resp:
                 _raise_for_status(resp)
                 return await resp.json(content_type=None)
+        except RiparrError:
+            raise
+        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+            raise RiparrConnectionError(str(err) or type(err).__name__) from err
+
+    async def async_eject(self, drive_index: int) -> None:
+        """Eject the disc in a drive."""
+        await self._async_post(f"drives/{drive_index}/eject")
+
+    async def async_scan(self, drive_index: int) -> None:
+        """Scan the disc in a drive again."""
+        await self._async_post(f"drives/{drive_index}/scan")
+
+    async def async_rip(self, drive_index: int) -> dict[str, Any]:
+        """Rip a drive's scanned disc with Riparr's defaults; returns the queued job (jobId, release, titles)."""
+        return await self._async_post(f"drives/{drive_index}/rip")
+
+    async def async_cancel_job(self, job_id: str) -> None:
+        """Cancel a queued or running rip."""
+        await self._async_post(f"jobs/{job_id}/cancel")
+
+    async def async_set_queue_paused(self, paused: bool) -> None:
+        """Pause or resume the rip queue."""
+        await self._async_post("queue/pause" if paused else "queue/resume")
+
+    async def _async_post(self, path: str) -> dict[str, Any]:
+        try:
+            async with self._session.post(
+                f"{self._url}/api/v1/{path}",
+                headers=self._headers,
+                timeout=aiohttp.ClientTimeout(total=30),
+            ) as resp:
+                text = await resp.text()
+                body = json.loads(text) if text.strip() else None
+                # A refusal carries {"error": "…"}; a bare 404 means the API itself is off.
+                if resp.status in (404, 409) and isinstance(body, dict) and body.get("error"):
+                    raise RiparrRequestError(body["error"])
+                _raise_for_status(resp)
+                return body if isinstance(body, dict) else {}
         except RiparrError:
             raise
         except (aiohttp.ClientError, TimeoutError, ValueError) as err:

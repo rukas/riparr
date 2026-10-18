@@ -1,0 +1,92 @@
+blueprint:
+  name: Riparr – disc ready, rip it from your phone
+  description: >-
+    When Riparr finishes scanning a disc, send a phone notification with Rip and Eject buttons.
+    Rip rips the disc with Riparr's defaults: what its Review screen would rip if you opened it and pressed
+    Rip. Discs that aren't in TheDiscDB rip to the identify staging folder, as they would from Riparr.
+  domain: automation
+  source_url: https://github.com/rukas/riparr/blob/main/blueprints/automation/riparr/disc_ready_notification.yaml
+  input:
+    notify_device:
+      name: Phone
+      description: The phone (Home Assistant Companion app) to notify.
+      selector:
+        device:
+          filter:
+            integration: mobile_app
+    only_identified:
+      name: Only discs found in TheDiscDB
+      description: >-
+        Skip the notification for discs Riparr couldn't identify (they need naming in Riparr anyway).
+      default: false
+      selector:
+        boolean:
+    timeout:
+      name: Answer within
+      description: How long the buttons stay live. After that the disc waits in Riparr as usual.
+      default: { hours: 1 }
+      selector:
+        duration:
+
+mode: parallel
+max: 10
+
+triggers:
+  - trigger: event
+    event_type: riparr_event
+    event_data:
+      type: scan_ready
+
+variables:
+  only_identified: !input only_identified
+  drive_device: "{{ trigger.event.data.device_id }}"
+  drive_name: "{{ trigger.event.data.drive_name or 'Riparr' }}"
+  disc: "{{ trigger.event.data.disc_label or 'A disc' }}"
+  # The drive's Disc sensor says whether the disc was identified (its `identified` attribute).
+  disc_entity: >-
+    {{ device_entities(drive_device) | select('match', 'sensor\..*_disc$') | first | default('') }}
+  identified: "{{ disc_entity != '' and state_attr(disc_entity, 'identified') == true }}"
+  action_rip: "{{ 'RIPARR_RIP_' ~ context.id }}"
+  action_eject: "{{ 'RIPARR_EJECT_' ~ context.id }}"
+
+conditions:
+  - condition: template
+    value_template: "{{ drive_device is not none and (not only_identified or identified) }}"
+
+actions:
+  - domain: mobile_app
+    type: notify
+    device_id: !input notify_device
+    title: "{{ disc }} is ready"
+    message: >-
+      {{ drive_name }}:
+      {{ 'found in TheDiscDB' if identified else 'not in TheDiscDB (rips to staging for naming)' }}.
+    data:
+      tag: "{{ 'riparr_' ~ drive_device }}"
+      actions:
+        - action: "{{ action_rip }}"
+          title: Rip
+        - action: "{{ action_eject }}"
+          title: Eject
+  - wait_for_trigger:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: "{{ action_rip }}"
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: "{{ action_eject }}"
+    timeout: !input timeout
+    continue_on_timeout: false
+  - choose:
+      - conditions: "{{ wait.trigger.event.data.action == action_rip }}"
+        sequence:
+          - action: riparr.rip
+            data:
+              device_id: "{{ drive_device }}"
+      - conditions: "{{ wait.trigger.event.data.action == action_eject }}"
+        sequence:
+          - action: riparr.eject
+            data:
+              device_id: "{{ drive_device }}"
