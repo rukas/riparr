@@ -123,7 +123,9 @@ public static class RiparrEvents
     {
         var e = new RiparrEvent(type, now);
         e.Data["driveIndex"] = d.Index;
-        e.Data["driveName"] = d.Name;
+        e.Data["driveName"] = d.DisplayName;
+        e.Data["driveAlias"] = d.Alias;
+        e.Data["hardwareId"] = d.HardwareId;
         e.Data["discLabel"] = d.MatchLabel ?? d.Scan?.DiscName;
         return e;
     }

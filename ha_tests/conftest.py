@@ -19,6 +19,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry  # noqa
 from custom_components.riparr.const import CONF_API_KEY, DOMAIN  # noqa: E402
 
 URL = "http://riparr.test:5039"
+HW0 = "BW-16D1HT#KZ123"  # drive 0's hardware id; drive 1 has none (a Riparr build before drive aliases)
 KEY = "test-key"
 
 STATUS: dict[str, Any] = {
@@ -33,6 +34,10 @@ STATUS: dict[str, Any] = {
         {
             "index": 0,
             "name": "E:",
+            "hardwareId": HW0,
+            "alias": "Upstairs",
+            "displayName": "Upstairs",
+            "hardware": {"vendor": "ASUS", "model": "BW-16D1HT", "firmware": "3.10", "serial": "KZ123", "connection": "USB"},
             "state": "ripping",
             "discLabel": "Heat (1995)",
             "identified": True,
