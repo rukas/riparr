@@ -12,6 +12,7 @@ public sealed class RiparrOptions
     public OutputOptions Output { get; set; } = new();
     public DiscDbOptions DiscDb { get; set; } = new();
     public TmdbOptions Tmdb { get; set; } = new();
+    public PlexOptions Plex { get; set; } = new();
     public NamingOptions Naming { get; set; } = new();
     public ContributionOptions Contribution { get; set; } = new();
     public TrackSelectionOptions Tracks { get; set; } = new();
@@ -189,6 +190,23 @@ public sealed class TmdbOptions
 
     /// <summary>Base for poster thumbnails; <c>w92</c> is the smallest size, enough for a result-list thumb.</summary>
     public string ImageBaseUrl { get; set; } = "https://image.tmdb.org/t/p/w92";
+}
+
+/// <summary>
+/// Read-only access to a Plex Media Server, so the library search can say which titles (and in which
+/// resolutions) are already in Plex. Riparr only reads the library — it never changes anything in Plex.
+/// Blank <see cref="BaseUrl"/> or <see cref="Token"/> leaves Plex out of the search.
+/// </summary>
+public sealed class PlexOptions
+{
+    /// <summary>The server's address as Riparr can reach it, e.g. <c>http://192.168.1.10:32400</c>.</summary>
+    public string BaseUrl { get; set; } = "";
+
+    /// <summary>An <c>X-Plex-Token</c> for an account that can see the libraries.</summary>
+    public string Token { get; set; } = "";
+
+    /// <summary>Minutes between library refreshes. Clamped to ≥ 1; a refresh is one request per library.</summary>
+    public int RefreshMinutes { get; set; } = 10;
 }
 
 /// <summary>

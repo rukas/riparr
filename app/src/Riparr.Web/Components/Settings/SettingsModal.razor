@@ -11,6 +11,7 @@
 @inject UiState Ui
 @inject IJSRuntime JS
 @inject Riparr.Infrastructure.Identify.AiIdentifyService AiService
+@inject Riparr.Infrastructure.Plex.PlexLibraryIndex PlexIndex
 
 @* Settings as an overlay rather than a route: it's a place you dip into and come back from, not a
    destination. Opening it in place also means the contextual "change this setting" links elsewhere
@@ -329,6 +330,58 @@
             </Hint>
         </SettingText>
     }
+    @* ─────────────── PLEX ─────────────── *@
+    else if (_tab == "plex")
+    {
+        <h3 class="panel-title">Plex</h3>
+        <p class="text-secondary panel-lede">
+            Lets the <a href="search">library search</a> say which titles are already in Plex, and in what resolution.
+            Riparr only reads the library — it never changes anything in Plex.
+        </p>
+
+        <SettingText Label="Server address" Value="@_opts.Plex.BaseUrl" Mono
+                     Placeholder="http://192.168.1.10:32400"
+                     Locked="@Locked("Plex:BaseUrl")" EnvVar="@Env("Plex:BaseUrl")"
+                     OnCommit='v => Save("Plex:BaseUrl", v)'>
+            <Hint>The address Riparr can reach Plex Media Server on — usually its LAN address and port <code>32400</code>.</Hint>
+        </SettingText>
+
+        <SettingText Label="Token" Type="password" Value="@_opts.Plex.Token" Mono
+                     Placeholder="X-Plex-Token"
+                     Locked="@Locked("Plex:Token")" EnvVar="@Env("Plex:Token")"
+                     OnCommit='v => Save("Plex:Token", v)'>
+            <Hint>
+                In Plex Web, open any movie → <strong>⋯</strong> → <strong>Get Info</strong> → <strong>View XML</strong>; the
+                address that opens ends in <code>X-Plex-Token=…</code> — copy that value.
+                <a href="https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/" target="_blank" rel="noopener">Plex's guide ↗</a>
+                @if (string.IsNullOrEmpty(_opts.Plex.Token))
+                {
+                    <span class="text-success fw-semibold">Not set.</span>
+                }
+            </Hint>
+        </SettingText>
+
+        <SettingText Label="Refresh every (minutes)" Type="number" Min="1" Step="1" Value="@Fmt(_opts.Plex.RefreshMinutes)"
+                     Locked="@Locked("Plex:RefreshMinutes")" EnvVar="@Env("Plex:RefreshMinutes")"
+                     OnCommit='v => SaveNumber("Plex:RefreshMinutes", v)'>
+            <Hint>Riparr keeps a copy of the library list so a search doesn't wait on Plex. Changing the address or token reads it again straight away.</Hint>
+        </SettingText>
+
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="TestPlexAsync"
+                    disabled="@(_plexTesting || string.IsNullOrWhiteSpace(_opts.Plex.BaseUrl) || string.IsNullOrWhiteSpace(_opts.Plex.Token))">
+                @(_plexTesting ? "Reading Plex…" : "Read the library now")
+            </button>
+            @if (PlexIndex.LastError is { } plexError)
+            {
+                <span class="small text-warning">@plexError</span>
+            }
+            else if (PlexIndex.RefreshedAt is { } at)
+            {
+                <span class="small text-success">@PlexIndex.MovieCount movies and @PlexIndex.ShowCount shows, read @at.ToLocalTime().ToString("t").</span>
+            }
+        </div>
+    }
     @* ─────────────── HOME ASSISTANT ─────────────── *@
     else if (_tab == "homeassistant")
     {
@@ -613,6 +666,7 @@
         ("naming", "Naming"),
         ("discdb", "TheDiscDB"),
         ("tmdb", "TMDB"),
+        ("plex", "Plex"),
         ("homeassistant", "Home Assistant"),
         ("features", "Features"),
         ("ai", "AI"),
@@ -672,6 +726,15 @@
     }
 
     private void SaveBool(string key, bool value) => Save(key, SettingsWriter.Format(value));
+
+    private bool _plexTesting;
+
+    private async Task TestPlexAsync()
+    {
+        _plexTesting = true;
+        try { await PlexIndex.RefreshAsync(); }
+        finally { _plexTesting = false; }
+    }
 
     // ---- AI model list ----
 

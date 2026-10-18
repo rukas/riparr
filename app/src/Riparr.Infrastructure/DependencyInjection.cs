@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Riparr.Core.Abstractions;
 using Riparr.Infrastructure.Configuration;
+using Riparr.Infrastructure.Covers;
 using Riparr.Infrastructure.Degraded;
 using Riparr.Infrastructure.DiscDb;
 using Riparr.Infrastructure.Drives;
@@ -8,8 +9,10 @@ using Riparr.Core.Identify;
 using Riparr.Infrastructure.Evidence;
 using Riparr.Infrastructure.Identify;
 using Riparr.Infrastructure.Jobs;
+using Riparr.Infrastructure.Library;
 using Riparr.Infrastructure.MakeMkv;
 using Riparr.Infrastructure.Mock;
+using Riparr.Infrastructure.Plex;
 using Riparr.Infrastructure.Promotion;
 using Riparr.Infrastructure.Releases;
 using Riparr.Infrastructure.Services;
@@ -89,6 +92,22 @@ public static class DependencyInjection
         {
             c.Timeout = TimeSpan.FromSeconds(15);
         });
+
+        // Plex, read-only: the library index (refreshed in the background) answers "is it in Plex?" for the
+        // library search. Always the real client — it no-ops until an address and token are set.
+        services.AddHttpClient<IPlexClient, PlexClient>(c =>
+        {
+            c.Timeout = TimeSpan.FromSeconds(20);
+        });
+        services.AddSingleton<PlexLibraryIndex>();
+        services.AddHostedService<PlexLibraryWorker>();
+        services.AddScoped<LibrarySearchService>();
+
+        // Cover photos (front and back of the box) as files under the data folder, and the barcode reader the
+        // search scanner and the back-cover photo use.
+        services.AddSingleton<ICoverStore, FileCoverStore>();
+        services.AddSingleton<IBarcodeDecoder, ZxingBarcodeDecoder>();
+        services.AddHostedService<CoverMaintenanceWorker>();
 
         // Process-lifetime cache so the next disc of a set reuses the first disc's resolved release.
         services.AddSingleton<IReleaseCache, InMemoryReleaseCache>();
