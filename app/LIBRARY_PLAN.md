@@ -78,6 +78,7 @@ Both are written up on the Docs page ("Search, barcodes & box photos").
   half second and read on the server like a photo. *Changed:* no zxing-wasm is vendored — the server-side
   reader covers browsers without `BarcodeDetector`.
 - If the camera can't be opened, the button falls back to taking a photo.
+- The same scanner (`Compact`, icon-only, viewfinder over the page) sits beside the editor's UPC box and fills it.
 - *Changed:* images are decoded with **SkiaSharp** (MIT). ImageSharp 4 needs a Six Labors licence key for
   Release builds (and every ImageSharp 3.x has open advisories), so it was dropped. The Docker image gets
   Skia's native library from `SkiaSharp.NativeAssets.Linux.NoDependencies`.
@@ -92,9 +93,10 @@ Both are written up on the Docs page ("Search, barcodes & box photos").
   releases that no longer exist. The status API (`CoverUrls.ForApi`) never sends a `data:` image; Home
   Assistant turns Riparr's relative cover paths into full URLs (`RiparrCoordinator.absolute_url`).
 - `/release/{id}/photos` — phone page with a card per side (Take photo / Choose image / Remove).
-- The contribution editor gains a back-cover row, saves uploads to the cover store, and shows a **QR code**
-  for the photo page (a `localhost` address is swapped for the machine's LAN address). Photos saved on the
-  phone appear in the open editor at once (`ICoverStore.Announce` → `Changed`).
+- The contribution editor gains a back-cover row and saves uploads to the cover store. Each side has **Take
+  photo** (`capture="environment"`, opens the phone camera) and **Upload image**. A photo saved on one device
+  appears at once wherever the release is open (`ICoverStore.Announce` → `Changed`). *Changed:* the QR code
+  for handing off to a phone was dropped — the user runs the web app on the phone directly.
 - A back photo is read for a barcode: it fills an empty UPC, and a different UPC is only offered, never
   overwritten.
 - Contributions upload both images under one `storageId`: `/api/contribute/images/{front|back}/upload/{id}`
@@ -107,7 +109,7 @@ Both are written up on the Docs page ("Search, barcodes & box photos").
 - Unit tests: `LibraryLogicTests`, `PlexClientTests`, `LibrarySearchServiceTests`, `CoverStoreTests` (incl.
   EXIF orientation, inline-cover migration, barcode reading at 0° and 90°). Full suite green.
 - Mock-mode browser check against a fake Plex server: title/TV/UPC search, phone layout, photo page upload,
-  back-photo barcode → UPC offer, live update of the open editor, QR code, Settings → Plex.
+  back-photo barcode → UPC offer, live update of the open editor, Settings → Plex.
 - **Not verified:** a real phone camera (the browser pane blocks the camera), a real Plex server, a live
   TheDiscDB contribution with a back image, the Docker image build, and `ha_tests` (needs MSVC build tools on
   Windows to install).
