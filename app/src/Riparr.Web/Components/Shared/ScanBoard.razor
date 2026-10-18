@@ -1,5 +1,5 @@
 @rendermode InteractiveServer
-@implements IDisposable
+@implements IAsyncDisposable
 @using Riparr.Core.Abstractions
 @using Riparr.Core.Models
 @using Riparr.Core.Releases
@@ -8,10 +8,13 @@
 @inject SessionState Session
 @inject IDriveService Drives
 @inject DriveMonitor Monitor
+@inject IJSRuntime JS
 
 @* The drive board: the monitor's per-drive pipeline state (insertion → identify → auto-scan),
    shared across circuits. One card per row so it can live in the sticky left rail and stay in
-   view while the rips list scrolls. Transient scan notices live in ScanAlerts, above the grid. *@
+   view while the rips list scrolls. Transient scan notices live in ScanAlerts, above the grid.
+   The cards can be dragged into the user's order by their grip (ScanBoard.razor.js), which the monitor
+   saves by hardware id — so every page, and the status API, lists the drives the same way. *@
 
 @if (_driveBoard.Count == 0)
 {
@@ -21,12 +24,19 @@
 }
 else
 {
-    <div class="drive-stack">
+    <div class="drive-stack" @ref="_stack">
         @foreach (var d in _driveBoard)
         {
-            <div class="card">
+            <div class="card" @key="d.Index" data-drive="@d.Index">
                 <div class="card-body py-2">
                     <div class="d-flex align-items-baseline gap-2 mb-1">
+                        @if (_driveBoard.Count > 1 && d.HardwareId is not null)
+                        {
+                            <button type="button" class="drive-handle" data-drag-handle title="Drag to reorder"
+                                    aria-label="Reorder @d.DisplayName" aria-describedby="drive-reorder-help">
+                                <svg viewBox="0 0 12 20" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="4" r="1.6" /><circle cx="8.5" cy="4" r="1.6" /><circle cx="3.5" cy="10" r="1.6" /><circle cx="8.5" cy="10" r="1.6" /><circle cx="3.5" cy="16" r="1.6" /><circle cx="8.5" cy="16" r="1.6" /></svg>
+                            </button>
+                        }
                         <span class="fw-semibold text-nowrap">@d.DisplayName</span>
                         @if (d.Alias is not null)
                         {
@@ -164,6 +174,8 @@ else
             </div>
         }
     </div>
+    <div id="drive-reorder-help" class="visually-hidden">Drag, or press the up and down arrow keys, to move this drive.</div>
+    <div class="visually-hidden" role="status" aria-live="polite">@_announcement</div>
 
     @if (_settingsFor is { } open && _driveBoard.FirstOrDefault(d => d.Index == open) is { } settingsDrive)
     {
@@ -177,6 +189,14 @@ else
 
     // The drive whose settings dialog is open, if any.
     private int? _settingsFor;
+
+    // Drag-to-reorder: the stack the JS module is bound to (re-bound when the stack is re-created, e.g.
+    // after the last drive went away and one came back), and the screen-reader note for the last move.
+    private ElementReference _stack;
+    private string? _boundTo;
+    private IJSObjectReference? _sortModule;
+    private DotNetObjectReference<ScanBoard>? _self;
+    private string? _announcement;
 
     private static bool IsLikelyUpc(string upc) => upc.Length is 12 or 13 && upc.All(char.IsDigit);
 
@@ -268,11 +288,47 @@ else
         _ = Monitor.PollOnceAsync();
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_driveBoard.Count == 0 || _stack.Id is null || _stack.Id == _boundTo) return;
+        try
+        {
+            _sortModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/ScanBoard.razor.js");
+            _self ??= DotNetObjectReference.Create(this);
+            await _sortModule.InvokeVoidAsync("init", _stack, _self);
+            _boundTo = _stack.Id;
+        }
+        catch (JSDisconnectedException) { }
+        catch (InvalidOperationException) { }   // prerendering
+    }
+
+    /// <summary>A card dropped (or arrow-keyed) into place <paramref name="toPosition"/> on the board.</summary>
+    [JSInvokable]
+    public void Move(int driveIndex, int toPosition)
+    {
+        if (!Monitor.MoveDrive(driveIndex, toPosition)) return;
+        RefreshBoard();
+        var position = _driveBoard.ToList().FindIndex(d => d.Index == driveIndex);
+        if (position >= 0)
+            _announcement = $"{_driveBoard[position].DisplayName} moved to position {position + 1} of {_driveBoard.Count}.";
+        StateHasChanged();
+    }
+
     private void OnMonitorChanged() => InvokeAsync(() => { RefreshBoard(); StateHasChanged(); });
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         Monitor.Changed -= OnMonitorChanged;
         foreach (var cts in _lookupCts.Values) cts.Cancel();
+        if (_sortModule is not null)
+        {
+            try
+            {
+                await _sortModule.InvokeVoidAsync("dispose", _stack);
+                await _sortModule.DisposeAsync();
+            }
+            catch (JSDisconnectedException) { }
+        }
+        _self?.Dispose();
     }
 }

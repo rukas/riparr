@@ -49,3 +49,86 @@
         transition: none;
     }
 }
+
+/* The drag-to-reorder grip (ScanBoard.razor.js). touch-action: none hands its touches to the drag
+   instead of page scrolling; the rest of the card still scrolls. */
+.drive-handle {
+    appearance: none;
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    align-self: center;
+    width: 1.25rem;
+    height: 1.75rem;
+    margin-left: -0.4rem;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 0.45rem;
+    background: transparent;
+    color: var(--bs-secondary-color);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    transition: background-color 0.15s, color 0.15s;
+}
+
+.drive-handle:hover {
+    background: var(--rip-accent-subtle);
+    color: var(--bs-body-color);
+}
+
+.drive-handle:focus-visible {
+    outline: 2px solid var(--rip-accent);
+    outline-offset: 2px;
+}
+
+.drive-handle svg {
+    width: 0.55rem;
+    height: 0.9rem;
+}
+
+/* A fingertip-sized grip on touch screens. */
+@media (pointer: coarse) {
+    .drive-handle {
+        width: 1.75rem;
+        height: 2.25rem;
+        margin-left: -0.55rem;
+    }
+}
+
+/* While sorting, the other cards glide out of the dragged card's way; the dragged one follows the
+   pointer exactly and lifts above them. */
+.drive-sorting {
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.drive-sorting > .card {
+    transition: transform 0.15s ease;
+}
+
+.drive-sorting > .card.drive-dragging {
+    position: relative;
+    z-index: 2;
+    transition: none;
+    border-color: var(--rip-accent);
+    box-shadow: 0 0.5rem 1.25rem rgba(0, 0, 0, 0.25);
+}
+
+.drive-sorting .drive-handle {
+    cursor: grabbing;
+}
+
+/* Blazor has just put the cards in their new order: drop the transforms without animating back. */
+.drive-settling > .card {
+    transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .drive-handle,
+    .drive-sorting > .card {
+        transition: none;
+    }
+}
