@@ -642,6 +642,8 @@ h1:focus {
 .scanner-video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .scanner-guide { position: absolute; left: 12%; right: 12%; top: 35%; bottom: 35%; border: 2px solid rgba(255, 255, 255, .85); border-radius: .4rem; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .3); }
 .scanner-hint { margin: .5rem 0 .25rem; font-size: .85rem; color: var(--bs-secondary-color); }
+.scanner-overlay { position: fixed; left: 1rem; right: 1rem; bottom: 1rem; z-index: 1050; max-width: 32rem; margin: 0 auto; box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
+.upc-input { flex: 1 1 0; min-width: 0; }
 .scanner-actions { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
 
 /* Box photos: one card per side. */
@@ -651,6 +653,3 @@ h1:focus {
 .cover-capture-img { width: 100%; aspect-ratio: 3 / 4; object-fit: contain; border-radius: .35rem; background: var(--bs-secondary-bg); }
 .cover-capture-empty { display: grid; place-items: center; font-size: .85rem; color: var(--bs-secondary-color); }
 .cover-capture-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
-.phone-qr { display: flex; gap: .75rem; align-items: center; margin-top: .5rem; padding: .6rem; border: 1px dashed var(--bs-border-color); border-radius: .5rem; }
-.phone-qr img { width: 8.5rem; height: 8.5rem; image-rendering: pixelated; background: #fff; padding: .35rem; border-radius: .35rem; flex: none; }
-.phone-qr-text { font-size: .82rem; min-width: 0; word-break: break-all; }
