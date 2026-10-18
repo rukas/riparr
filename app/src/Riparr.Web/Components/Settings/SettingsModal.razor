@@ -351,12 +351,12 @@
                      Locked="@Locked("Plex:Token")" EnvVar="@Env("Plex:Token")"
                      OnCommit='v => Save("Plex:Token", v)'>
             <Hint>
-                In Plex Web, open any movie → <strong>⋯</strong> → <strong>Get Info</strong> → <strong>View XML</strong>; the
+                In Plex Web, open any movie → the <strong>⋯</strong> menu → <strong>Get Info</strong> → <strong>View XML</strong>; the
                 address that opens ends in <code>X-Plex-Token=…</code> — copy that value.
                 <a href="https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/" target="_blank" rel="noopener">Plex's guide ↗</a>
                 @if (string.IsNullOrEmpty(_opts.Plex.Token))
                 {
-                    <span class="text-success fw-semibold">Not set.</span>
+                    <span class="text-success fw-semibold">&nbsp;Not set.</span>
                 }
             </Hint>
         </SettingText>
