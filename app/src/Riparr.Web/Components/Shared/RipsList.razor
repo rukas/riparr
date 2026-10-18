@@ -7,6 +7,7 @@
 @using Riparr.Infrastructure.Jobs
 @using Riparr.Web.Services
 @inject IRipJobStore JobStore
+@inject Riparr.Infrastructure.Services.DriveMonitor Monitor
 @inject IRipJobQueue Queue
 @inject IReleaseStore ReleaseStore
 @inject IJSRuntime JS
@@ -290,6 +291,10 @@ else
                         && j.CompletedAt is { } done && DateTimeOffset.UtcNow - done < RecentWindow))
         .ToList();
 
+    // The drive as the board names it (its alias, else its letter/node); jobs only record the index.
+    private string DriveLabel(int index) =>
+        Monitor.GetStatuses().FirstOrDefault(d => d.Index == index)?.DisplayName ?? $"drive {index}";
+
     // Drives currently mid-rip — a queued job on one of these is waiting its turn.
     private HashSet<int> RunningDrives() =>
         [.. JobStore.GetAll().Where(j => j.Status == RipJobStatus.Running).Select(j => j.DriveIndex)];
@@ -360,7 +365,7 @@ else
                 <strong>@j.DiscName</strong>
                 @DiscBadge(ctx.Grouped || discCount > 1, j.DiscNumber, discCount)
                 <span class="badge bg-@StatusColors.ForJob(j.Status)">@j.Status</span>
-                <span class="text-muted small">drive @j.DriveIndex · @j.CreatedAt.LocalDateTime.ToString("HH:mm:ss")</span>
+                <span class="text-muted small">@DriveLabel(j.DriveIndex) · @j.CreatedAt.LocalDateTime.ToString("HH:mm:ss")</span>
                 @if (!terminal)
                 {
                     <button class="btn btn-outline-danger btn-sm ms-auto" @onclick="() => Cancel(j)">Cancel</button>
@@ -373,7 +378,7 @@ else
 
             @if (j.Status == RipJobStatus.Queued && RunningDrives().Contains(j.DriveIndex))
             {
-                <div class="text-muted small mt-1">Queued — waiting for drive @j.DriveIndex</div>
+                <div class="text-muted small mt-1">Queued — waiting for @DriveLabel(j.DriveIndex)</div>
             }
             else if (j.Status is RipJobStatus.Queued or RipJobStatus.Running)
             {

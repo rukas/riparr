@@ -15,7 +15,9 @@ public sealed class MockDriveService(MockFixtureProvider fixtures) : IDriveServi
         // Fixture drives always carry a disc, so the insertion monitor sees media at startup and
         // auto-scans them — the mock-mode demo of the "insert a disc" flow.
         IReadOnlyList<OpticalDrive> drives = fixtures.Fixture.Drives
-            .Select(d => new OpticalDrive(d.Index, d.Name, d.Description, HasMedia: true))
+            .Select(d => new OpticalDrive(d.Index, d.Name, d.Description, HasMedia: true, HardwareId: $"MOCK#{d.Index}",
+                Hardware: new DriveHardwareInfo("MOCK", "BD-RE", "1.00", $"MOCK{d.Index:000}", Connection: "Virtual",
+                    DevicePath: $@"MOCK\CDROM&VEN_MOCK&PROD_BD-RE\{d.Index}")))
             .ToList();
         return Task.FromResult(drives);
     }
