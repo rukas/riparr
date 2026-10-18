@@ -52,7 +52,10 @@ public sealed record StatusLibrary(string Name, string Path, long? FreeBytes, lo
     public bool Low => MinFreeBytes > 0 && FreeBytes is long free && free < MinFreeBytes;
 }
 
-/// <summary>One optical drive and the disc in it. <see cref="Job"/> is the drive's queued or running rip.</summary>
+/// <summary>One optical drive and the disc in it. <see cref="Job"/> is the drive's queued or running rip.
+/// <see cref="Name"/> is the platform name (drive letter or device node), which can change when drives are
+/// replugged; <see cref="HardwareId"/> doesn't, so clients key a drive by it when it's there.
+/// <see cref="Alias"/> is the user's name for the drive, and <see cref="DisplayName"/> is that or the platform name.</summary>
 public sealed record StatusDrive(
     int Index,
     string Name,
@@ -61,7 +64,17 @@ public sealed record StatusDrive(
     bool Identified,
     string? MatchedBy,
     string? Error,
-    StatusJob? Job);
+    StatusJob? Job,
+    string? HardwareId = null,
+    string? Alias = null,
+    StatusDriveHardware? Hardware = null)
+{
+    public string DisplayName => Alias ?? Name;
+}
+
+/// <summary>What the drive reports about itself. <see cref="Serial"/> is left out when several drives share it
+/// (some USB enclosures report the bridge chip's serial, not the drive's).</summary>
+public sealed record StatusDriveHardware(string? Vendor, string? Model, string? Firmware, string? Serial, string? Connection);
 
 /// <summary>A queued or running rip. <see cref="Percent"/> and <see cref="EtaSeconds"/> come from
 /// <see cref="RipJobProgress"/>.</summary>

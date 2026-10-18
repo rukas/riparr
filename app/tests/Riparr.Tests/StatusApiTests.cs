@@ -264,6 +264,39 @@ public class StatusApiTests
         Assert.NotNull(release.Discs[0].RippedAt);
     }
 
+    // ---- drive aliases ----
+
+    [Fact]
+    public void DrivesCarryTheirAliasAndHardware()
+    {
+        var hardware = new DriveHardwareInfo("ASUS", "BW-16D1HT", "3.10", "KZ123", Connection: "USB");
+        var aliased = Drive(0, DriveDiscState.NoDisc) with { HardwareId = "BW-16D1HT#KZ123", Alias = "Upstairs", Hardware = hardware };
+        // Identical enclosures sharing one bridge serial: the serial says nothing about the drive.
+        var shared = Drive(1, DriveDiscState.NoDisc) with { HardwareId = "pnp:usbstor-1", Hardware = hardware with { SerialShared = true } };
+
+        var status = StatusComposer.Compose("1.0.0", new StatusHealth(true, true), [], [aliased, shared], [],
+            new StatusReleaseCounts(0, 0, 0, 0), Now);
+
+        Assert.Equal(("Upstairs", "Upstairs", "BW-16D1HT#KZ123"), (status.Drives[0].Alias, status.Drives[0].DisplayName, status.Drives[0].HardwareId));
+        Assert.Equal("KZ123", status.Drives[0].Hardware?.Serial);
+        Assert.Equal("Drive 1", status.Drives[1].DisplayName);
+        Assert.Null(status.Drives[1].Hardware?.Serial);
+
+        using var doc = JsonDocument.Parse(StatusJson.Serialize(status));
+        Assert.Equal("Upstairs", doc.RootElement.GetProperty("drives")[0].GetProperty("displayName").GetString());
+    }
+
+    [Fact]
+    public void DriveEventsNameTheDriveByItsAlias()
+    {
+        var before = Drive(0, DriveDiscState.NoDisc) with { HardwareId = "hw", Alias = "Upstairs" };
+        var after = before with { State = DriveDiscState.Reading };
+
+        var e = Assert.Single(RiparrEvents.ForDrives([before], [after], Now));
+
+        Assert.Equal(("Upstairs", "Upstairs", "hw"), (e.Data["driveName"], e.Data["driveAlias"], e.Data["hardwareId"]));
+    }
+
     // ---- busy and release tasks ----
 
     private static RiparrStatus StatusWith(

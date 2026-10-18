@@ -18,7 +18,7 @@ from custom_components.riparr.api import RiparrAuthError, parse_sse
 from custom_components.riparr.const import DOMAIN, EVENT_RIPARR
 from custom_components.riparr.coordinator import drive_identifier, server_identifier
 
-from .conftest import FakeStream
+from .conftest import HW0, FakeStream
 
 
 async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
@@ -43,14 +43,14 @@ async def test_setup_creates_server_and_drive_entities(
     await _setup(hass, config_entry)
     assert config_entry.state is ConfigEntryState.LOADED
 
-    assert _state(hass, config_entry, "sensor", "drive_0_status").state == "ripping"
-    assert _state(hass, config_entry, "sensor", "drive_0_disc").state == "Heat (1995)"
-    progress = _state(hass, config_entry, "sensor", "drive_0_rip_progress")
+    assert _state(hass, config_entry, "sensor", "drive_" + HW0 + "_status").state == "ripping"
+    assert _state(hass, config_entry, "sensor", "drive_" + HW0 + "_disc").state == "Heat (1995)"
+    progress = _state(hass, config_entry, "sensor", "drive_" + HW0 + "_rip_progress")
     assert progress.state == "42"
     assert progress.attributes["titles_done"] == 1
-    assert _state(hass, config_entry, "sensor", "drive_0_rip_eta").state not in ("unknown", "unavailable")
-    assert _state(hass, config_entry, "binary_sensor", "drive_0_disc_inserted").state == "on"
-    assert _state(hass, config_entry, "binary_sensor", "drive_0_needs_attention").state == "off"
+    assert _state(hass, config_entry, "sensor", "drive_" + HW0 + "_rip_eta").state not in ("unknown", "unavailable")
+    assert _state(hass, config_entry, "binary_sensor", "drive_" + HW0 + "_disc_inserted").state == "on"
+    assert _state(hass, config_entry, "binary_sensor", "drive_" + HW0 + "_needs_attention").state == "off"
 
     assert _state(hass, config_entry, "sensor", "drive_1_status").state == "scan_failed"
     assert _state(hass, config_entry, "sensor", "drive_1_rip_progress").state == "unknown"
@@ -72,10 +72,14 @@ async def test_setup_creates_server_and_drive_entities(
     # Each drive is its own device, under the server.
     devices = dr.async_get(hass)
     server = devices.async_get_device(identifiers={server_identifier(config_entry.entry_id)})
-    drive = devices.async_get_device(identifiers={drive_identifier(config_entry.entry_id, 0)})
+    drive = devices.async_get_device(identifiers={drive_identifier(config_entry.entry_id, HW0)})
     assert server and drive
     assert drive.via_device_id == server.id
-    assert drive.name == "Riparr drive E:"
+    # Named after its alias, with what the drive reports about itself.
+    assert drive.name == "Riparr drive Upstairs"
+    assert (drive.manufacturer, drive.model, drive.sw_version, drive.serial_number) == ("ASUS", "BW-16D1HT", "3.10", "KZ123")
+    # A drive without a hardware id (older Riparr) is keyed by its position.
+    assert devices.async_get_device(identifiers={drive_identifier(config_entry.entry_id, "1")}).name == "Riparr drive F:"
 
 
 async def test_status_events_update_entities_and_add_new_drives(
@@ -94,8 +98,8 @@ async def test_status_events_update_entities_and_add_new_drives(
     await stream.queue.put(("status", status))
     await hass.async_block_till_done()
 
-    assert _state(hass, config_entry, "sensor", "drive_0_status").state == "no_disc"
-    assert _state(hass, config_entry, "binary_sensor", "drive_0_disc_inserted").state == "off"
+    assert _state(hass, config_entry, "sensor", "drive_" + HW0 + "_status").state == "no_disc"
+    assert _state(hass, config_entry, "binary_sensor", "drive_" + HW0 + "_disc_inserted").state == "off"
     assert _state(hass, config_entry, "sensor", "drive_2_status").state == "reading"
 
 
@@ -116,10 +120,11 @@ async def test_lifecycle_events_fire_on_the_bus_with_the_drive_device(
 
     assert [e.data["type"] for e in events] == ["rip_completed", "disk_space_low"]
     devices = dr.async_get(hass)
-    drive = devices.async_get_device(identifiers={drive_identifier(config_entry.entry_id, 0)})
+    drive = devices.async_get_device(identifiers={drive_identifier(config_entry.entry_id, HW0)})
     server = devices.async_get_device(identifiers={server_identifier(config_entry.entry_id)})
     assert events[0].data["device_id"] == drive.id
     assert events[0].data["titles_completed"] == 3  # camelCase payload → snake_case
+    assert events[0].data["drive_name"] == "Upstairs"  # rip events only carry the position: named from the status
     assert events[0].data["release"] == "Heat (1995)"
     assert events[1].data["device_id"] == server.id
 
@@ -129,7 +134,7 @@ async def test_device_triggers(
 ) -> None:
     await _setup(hass, config_entry)
     devices = dr.async_get(hass)
-    drive = devices.async_get_device(identifiers={drive_identifier(config_entry.entry_id, 0)})
+    drive = devices.async_get_device(identifiers={drive_identifier(config_entry.entry_id, HW0)})
     server = devices.async_get_device(identifiers={server_identifier(config_entry.entry_id)})
 
     drive_types = {
@@ -153,7 +158,7 @@ async def test_device_trigger_runs_an_automation(
 
     _, stream = mock_riparr
     await _setup(hass, config_entry)
-    drive = dr.async_get(hass).async_get_device(identifiers={drive_identifier(config_entry.entry_id, 0)})
+    drive = dr.async_get(hass).async_get_device(identifiers={drive_identifier(config_entry.entry_id, HW0)})
     calls = async_capture_events(hass, "riparr_test_fired")
 
     assert await async_setup_component(
@@ -208,3 +213,45 @@ async def test_parse_sse() -> None:
         ("ping", "{}"),
         ("message", '{"b":2}'),
     ]
+
+
+async def test_renaming_a_drive_in_riparr_renames_its_device(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_riparr: Any, status: dict[str, Any]
+) -> None:
+    _, stream = mock_riparr
+    await _setup(hass, config_entry)
+
+    status["drives"][0]["alias"] = status["drives"][0]["displayName"] = "Office"
+    await stream.queue.put(("status", status))
+    await hass.async_block_till_done()
+
+    drive = dr.async_get(hass).async_get_device(identifiers={drive_identifier(config_entry.entry_id, HW0)})
+    assert drive.name == "Riparr drive Office"
+
+
+async def test_drives_set_up_by_position_move_to_their_hardware_id(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_riparr: Any
+) -> None:
+    """An install from before drive aliases keeps its entity ids and device when Riparr starts sending hardware ids."""
+    config_entry.add_to_hass(hass)
+    entities = er.async_get(hass)
+    devices = dr.async_get(hass)
+    old_device = devices.async_get_or_create(
+        config_entry_id=config_entry.entry_id,
+        identifiers={drive_identifier(config_entry.entry_id, "0")},
+        name="Riparr drive E:",
+    )
+    old = entities.async_get_or_create(
+        "sensor", DOMAIN, f"{config_entry.entry_id}_drive_0_status",
+        config_entry=config_entry, device_id=old_device.id, suggested_object_id="riparr_drive_e_status",
+    )
+
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    moved = entities.async_get(old.entity_id)
+    assert moved.unique_id == f"{config_entry.entry_id}_drive_{HW0}_status"
+    assert hass.states.get("sensor.riparr_drive_e_status").state == "ripping"
+    device = devices.async_get(old_device.id)
+    assert drive_identifier(config_entry.entry_id, HW0) in device.identifiers
+    assert device.name == "Riparr drive Upstairs"

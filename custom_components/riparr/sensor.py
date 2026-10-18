@@ -66,7 +66,12 @@ DRIVE_SENSORS: tuple[RiparrSensorDescription, ...] = (
         device_class=SensorDeviceClass.ENUM,
         options=DRIVE_STATES,
         value_fn=lambda d: d.get("state") if d.get("state") in DRIVE_STATES else None,
-        attrs_fn=lambda d: {"error": d.get("error")},
+        attrs_fn=lambda d: {
+            "error": d.get("error"),
+            "alias": d.get("alias"),
+            "drive_name": d.get("name"),
+            "hardware_id": d.get("hardwareId"),
+        },
     ),
     RiparrSensorDescription(
         key="disc",
@@ -209,7 +214,7 @@ async def async_setup_entry(
     async_track_drives(
         coordinator,
         async_add_entities,
-        lambda index: [RiparrDriveSensor(coordinator, index, d) for d in DRIVE_SENSORS],
+        lambda key: [RiparrDriveSensor(coordinator, key, d) for d in DRIVE_SENSORS],
     )
 
 
@@ -274,10 +279,10 @@ class RiparrDriveSensor(RiparrDriveEntity, SensorEntity):
     def __init__(
         self,
         coordinator: RiparrCoordinator,
-        index: int,
+        key: str,
         description: RiparrSensorDescription,
     ) -> None:
-        super().__init__(coordinator, index, description.key)
+        super().__init__(coordinator, key, description.key)
         self.entity_description = description
 
     @property

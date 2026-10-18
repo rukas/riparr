@@ -37,9 +37,9 @@ async def async_setup_entry(
     async_track_drives(
         coordinator,
         async_add_entities,
-        lambda index: [
-            RiparrDiscInsertedSensor(coordinator, index),
-            RiparrNeedsAttentionSensor(coordinator, index),
+        lambda key: [
+            RiparrDiscInsertedSensor(coordinator, key),
+            RiparrNeedsAttentionSensor(coordinator, key),
         ],
     )
 
@@ -106,8 +106,8 @@ class RiparrDiscInsertedSensor(RiparrDriveEntity, BinarySensorEntity):
 
     _attr_translation_key = "disc_inserted"
 
-    def __init__(self, coordinator: RiparrCoordinator, index: int) -> None:
-        super().__init__(coordinator, index, "disc_inserted")
+    def __init__(self, coordinator: RiparrCoordinator, key: str) -> None:
+        super().__init__(coordinator, key, "disc_inserted")
 
     @property
     def is_on(self) -> bool | None:
@@ -121,8 +121,8 @@ class RiparrNeedsAttentionSensor(RiparrDriveEntity, BinarySensorEntity):
     _attr_translation_key = "needs_attention"
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
 
-    def __init__(self, coordinator: RiparrCoordinator, index: int) -> None:
-        super().__init__(coordinator, index, "needs_attention")
+    def __init__(self, coordinator: RiparrCoordinator, key: str) -> None:
+        super().__init__(coordinator, key, "needs_attention")
 
     @property
     def is_on(self) -> bool | None:
