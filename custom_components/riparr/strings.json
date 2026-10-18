@@ -126,6 +126,67 @@
       "last_rip_cover": {
         "name": "Last rip cover"
       }
+    },
+    "button": {
+      "rip": {
+        "name": "Rip"
+      },
+      "eject": {
+        "name": "Eject"
+      },
+      "scan": {
+        "name": "Scan disc"
+      },
+      "cancel_rip": {
+        "name": "Cancel rip"
+      }
+    },
+    "switch": {
+      "pause_queue": {
+        "name": "Pause rip queue"
+      }
+    }
+  },
+  "services": {
+    "rip": {
+      "name": "Rip disc",
+      "description": "Rips the scanned disc in a drive with Riparr's defaults: what the Review screen would rip if you opened it and pressed Rip.",
+      "fields": {
+        "device_id": {
+          "name": "Drive",
+          "description": "The Riparr drive device."
+        }
+      }
+    },
+    "eject": {
+      "name": "Eject disc",
+      "description": "Ejects the disc in a drive. Refused while the drive is ripping.",
+      "fields": {
+        "device_id": {
+          "name": "Drive",
+          "description": "The Riparr drive device."
+        }
+      }
+    },
+    "scan": {
+      "name": "Scan disc",
+      "description": "Scans the disc in a drive again.",
+      "fields": {
+        "device_id": {
+          "name": "Drive",
+          "description": "The Riparr drive device."
+        }
+      }
+    },
+    "cancel_rip": {
+      "name": "Cancel rip",
+      "description": "Cancels the drive's queued or running rip.",
+      "fields": {
+        "device_id": {
+          "name": "Drive",
+          "description": "The Riparr drive device."
+        }
+      }
     }
   }
 }
