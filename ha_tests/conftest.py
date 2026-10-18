@@ -29,6 +29,8 @@ STATUS: dict[str, Any] = {
     "libraries": [
         {"name": "movies", "path": "D:\\Movies", "freeBytes": 500_000_000_000, "minFreeBytes": 0, "low": False},
         {"name": "tv", "path": "D:\\TV", "freeBytes": 500_000_000_000, "minFreeBytes": 0, "low": False},
+        {"name": "identify", "path": "C:\\temp\\rips\\_identify", "freeBytes": 80_000_000_000, "minFreeBytes": 0,
+         "low": False, "usedBytes": 45_000_000_000},
     ],
     "drives": [
         {

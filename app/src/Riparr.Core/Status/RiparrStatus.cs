@@ -45,9 +45,11 @@ public sealed record StatusHealth(bool MakeMkv, bool DriveAccess)
     public bool Healthy => MakeMkv && DriveAccess;
 }
 
-/// <summary>Free space on one library root's volume. <see cref="Low"/> uses
-/// <c>Output:MinFreeSpaceGb</c>, so it's never true while that floor is 0.</summary>
-public sealed record StatusLibrary(string Name, string Path, long? FreeBytes, long MinFreeBytes)
+/// <summary>Free space on one output root's volume: the movie and TV libraries, and the identify staging folder
+/// unmatched discs rip into. <see cref="Low"/> uses <c>Output:MinFreeSpaceGb</c>, so it's never true while that
+/// floor is 0. <see cref="UsedBytes"/> is how much the folder holds, reported for staging only (rips waiting to
+/// be named and promoted); adding up a whole library, often on a NAS, every minute would be too slow.</summary>
+public sealed record StatusLibrary(string Name, string Path, long? FreeBytes, long MinFreeBytes, long? UsedBytes = null)
 {
     public bool Low => MinFreeBytes > 0 && FreeBytes is long free && free < MinFreeBytes;
 }

@@ -163,6 +163,37 @@ public class StatusApiTests
     }
 
     [Fact]
+    public void StagingIsListedWithHowMuchItHolds()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "Riparr-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root, "Some Disc"));
+        try
+        {
+            File.WriteAllBytes(Path.Combine(root, "Some Disc", "title_t00.mkv"), new byte[3000]);
+            File.WriteAllBytes(Path.Combine(root, "loose.mkv"), new byte[500]);
+            var options = new Riparr.Core.Configuration.RiparrOptions();
+            options.Output.IdentifyPath = root;
+
+            var staging = Assert.Single(StatusSnapshotService.Libraries(options), l => l.Name == "identify");
+
+            Assert.Equal(3500, staging.UsedBytes);
+            Assert.NotNull(staging.FreeBytes);
+            Assert.All(StatusSnapshotService.Libraries(options).Where(l => l.Name != "identify"), l => Assert.Null(l.UsedBytes));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void StagingThatDoesNotExistYetHoldsNothing()
+    {
+        var missing = Path.Combine(Path.GetTempPath(), "Riparr-tests", Guid.NewGuid().ToString("N"));
+        Assert.Equal(0, StatusSnapshotService.FolderSize(missing));
+    }
+
+    [Fact]
     public void ReleaseAttentionFollowsTheContributionWorkflow()
     {
         Release Ripped(string? name) => new()
@@ -330,7 +361,7 @@ public class StatusApiTests
         var ai = new FakeTaskSource("ai_identify");
         ai.Running[heat.Id] = "Asking the AI (1 of 3)";
         var (provider, options) = MockTestHelpers.ProviderFor(MockTestHelpers.SampleFixture());
-        options.Output.MoviesPath = options.Output.SeriesPath = "invalid\0path";
+        options.Output.MoviesPath = options.Output.SeriesPath = options.Output.IdentifyPath = "invalid\0path";
         var monitorOptions = TestOptionsMonitor.Of(options);
         var jobs = new InMemoryRipJobStore();
         var monitor = new DriveMonitor(new MockDriveService(provider), new MockDiscDbClient(provider), jobs,
@@ -354,7 +385,7 @@ public class StatusApiTests
         var heat = new Release { MediaTitle = "Heat", Year = 1995 };
         var sheets = new FakeTaskSource("contact_sheets");
         var (provider, options) = MockTestHelpers.ProviderFor(MockTestHelpers.SampleFixture());
-        options.Output.MoviesPath = options.Output.SeriesPath = "invalid\0path";
+        options.Output.MoviesPath = options.Output.SeriesPath = options.Output.IdentifyPath = "invalid\0path";
         var monitor = new DriveMonitor(new MockDriveService(provider), new MockDiscDbClient(provider), new InMemoryRipJobStore(),
             new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), TestOptionsMonitor.Of(options),
             NullLogger<DriveMonitor>.Instance);
@@ -507,7 +538,7 @@ public class StatusApiTests
         var (provider, options) = MockTestHelpers.ProviderFor(MockTestHelpers.SampleFixture());
         // Unresolvable library paths (free space null): real free space moves while tests run, which would
         // change the status between polls.
-        options.Output.MoviesPath = options.Output.SeriesPath = "invalid\0path";
+        options.Output.MoviesPath = options.Output.SeriesPath = options.Output.IdentifyPath = "invalid\0path";
         var monitorOptions = TestOptionsMonitor.Of(options);
         var jobs = new InMemoryRipJobStore();
         var scopes = new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();

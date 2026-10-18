@@ -137,16 +137,49 @@ public sealed class StatusSnapshotService
         return at;
     }
 
-    /// <summary>Free space on the movie and TV library roots. Both are listed even when they share a volume,
-    /// so the integration's entities don't come and go with the folder layout.</summary>
+    /// <summary>Free space on the movie and TV library roots and the identify staging folder. All are listed even
+    /// when they share a volume, so the integration's entities don't come and go with the folder layout.</summary>
     public static IReadOnlyList<StatusLibrary> Libraries(RiparrOptions options)
     {
         var floor = (long)(Math.Max(0, options.Output.MinFreeSpaceGb) * BytesPerGb);
+        var staging = options.Output.IdentifyPath;
         return
         [
             new StatusLibrary("movies", options.Output.MoviesPath, CachedFreeBytes(options.Output.MoviesPath), floor),
             new StatusLibrary("tv", options.Output.SeriesPath, CachedFreeBytes(options.Output.SeriesPath), floor),
+            new StatusLibrary("identify", staging, CachedFreeBytes(staging), floor, CachedUsedBytes(staging)),
         ];
+    }
+
+    private static readonly TimeSpan UsedSpaceTtl = TimeSpan.FromMinutes(1);
+    private static readonly Dictionary<string, (long? Bytes, DateTimeOffset At)> UsedSpaceCache = [];
+
+    // Size of everything under the staging folder, in-progress rips included. Walked at most once a minute.
+    private static long? CachedUsedBytes(string path)
+    {
+        var now = DateTimeOffset.UtcNow;
+        lock (UsedSpaceCache)
+            if (UsedSpaceCache.TryGetValue(path, out var hit) && now - hit.At < UsedSpaceTtl) return hit.Bytes;
+        var bytes = FolderSize(path);
+        lock (UsedSpaceCache) UsedSpaceCache[path] = (bytes, now);
+        return bytes;
+    }
+
+    /// <summary>Total size of the files under <paramref name="path"/>: 0 when it doesn't exist yet (staging is
+    /// created on the first identify rip), <c>null</c> when it can't be read.</summary>
+    public static long? FolderSize(string path)
+    {
+        try
+        {
+            var dir = new DirectoryInfo(path);
+            if (!dir.Exists) return 0;
+            var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
+            return dir.EnumerateFiles("*", options).Sum(f => f.Length);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
     }
 
     private static readonly TimeSpan FreeSpaceTtl = TimeSpan.FromSeconds(30);
