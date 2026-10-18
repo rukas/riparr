@@ -137,6 +137,7 @@ public static class DependencyInjection
         // singleton holds the shared drive board; the worker polls it. Platform-agnostic (it works
         // through IDriveService), so it runs in mock and degraded modes too.
         services.AddSingleton<IDriveAliasStore, SqliteDriveAliasStore>();
+        services.AddSingleton<IDriveOrderStore, SqliteDriveOrderStore>();
         services.AddSingleton<DriveMonitor>();
         services.AddHostedService<DriveMonitorWorker>();
         return services;
