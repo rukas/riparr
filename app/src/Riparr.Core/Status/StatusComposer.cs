@@ -28,7 +28,8 @@ public static class StatusComposer
         StatusReleaseCounts releases,
         DateTimeOffset now,
         StatusLastRip? historyLastRip = null,
-        IReadOnlyList<StatusTask>? tasks = null)
+        IReadOnlyList<StatusTask>? tasks = null,
+        bool queuePaused = false)
     {
         var active = jobs.Where(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running).ToList();
 
@@ -47,7 +48,8 @@ public static class StatusComposer
             statusDrives,
             new StatusQueue(
                 active.Count(j => j.Status == RipJobStatus.Queued),
-                active.Count(j => j.Status == RipJobStatus.Running)),
+                active.Count(j => j.Status == RipJobStatus.Running),
+                queuePaused),
             // Jobs live in memory, so they cover rips since Riparr started; release history covers the ones before.
             last is null ? historyLastRip : new StatusLastRip(
                 last.Id, ReleaseName(last), last.DiscNumber, last.Status, last.CompletedAt!.Value, last.CoverUrl, JobError(last)),
