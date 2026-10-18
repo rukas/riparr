@@ -49,6 +49,8 @@ async def test_buttons_are_only_available_when_they_apply(
     assert state(HW0, "cancel_rip") != "unavailable"
     assert state(HW0, "rip") == "unavailable"
     assert state(HW0, "eject") == "unavailable"
+    # Drive 0 reads "ripping"; a drive whose rip is only queued may still read "scanned": no Scan either way.
+    assert state(HW0, "scan") == "unavailable"
     # Drive 1's scan failed: scan again or eject, nothing to rip or cancel.
     assert state("1", "scan") != "unavailable"
     assert state("1", "eject") != "unavailable"

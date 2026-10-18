@@ -49,7 +49,8 @@ DRIVE_BUTTONS: tuple[RiparrButtonDescription, ...] = (
         key="scan",
         translation_key="scan",
         icon="mdi:disc-alert",
-        available_fn=lambda d: d.get("state") in ("detected", "scanned", "scan_failed"),
+        # A drive with a rip queued can still read "scanned" until Riparr's next poll: no rescanning it.
+        available_fn=lambda d: d.get("state") in ("detected", "scanned", "scan_failed") and not d.get("job"),
         press_fn=lambda c, d: c.async_scan(d["index"]),
     ),
     RiparrButtonDescription(
