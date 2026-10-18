@@ -11,8 +11,10 @@ TheDiscDB's rules:
 - year: the movie's release year, or a TV show's first-air year (Smallville is 2001). Not the year
   this disc set came out.
 - type: "Movie" or "TV series", matching what the title is.
-- tmdb_id: TMDB's numeric id for that movie or show. Flag it only if you are confident it belongs to
-  something else; you may not know every id.
+- tmdb_id: TMDB's numeric id for that movie or show. tmdb_id_is, when given, is what TMDB itself has
+  under that id, and tmdb_search is TMDB's search results for the title: trust them over memory. Only
+  ever suggest an id taken from tmdb_search; never one from memory. Without either, flag the id only if
+  you are confident it belongs to something else, and leave the suggestion empty.
 - release_date: when this edition came out (YYYY-MM-DD). Flag one in the future, or one before the format
   existed (DVD 1997, Blu-ray 2006, 4K UHD 2016).
 - upc: 12 digits (UPC-A) or 13 (EAN-13). If upc_check_digit_valid is false it is mistyped: an error.
