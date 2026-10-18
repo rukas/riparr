@@ -102,6 +102,8 @@ public static class DependencyInjection
         // finished job's results back onto its persistent Release).
         services.AddSingleton<IRipJobQueue, ChannelRipJobQueue>();
         services.AddSingleton<IRipJobStore, InMemoryRipJobStore>();
+        // Holds queued rips while paused (Home Assistant's pause switch, the Rips page).
+        services.AddSingleton<RipQueuePause>();
         // Unified system of record: one Release aggregate owns disc metadata for both rip + contribute,
         // and is the durable backing for rip history and the contributions view.
         services.AddSingleton<IReleaseStore, SqliteReleaseStore>();
