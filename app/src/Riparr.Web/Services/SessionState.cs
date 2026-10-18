@@ -713,7 +713,7 @@ public sealed class SessionState
         CurrentRelease = release;
         CurrentDisc = disc;
         _submittingDisc = disc;
-        Contribution = ContributionPlanBuilder.BuildFromRelease(release, disc, _options.CurrentValue.Contribution.BaseUrl);
+        Contribution = ContributionPlanBuilder.BuildFromRelease(release, disc, _options.CurrentValue.Contribution.BaseUrl, ContributionDefaults);
         LogsUrlInput = "";
         ContributionUploaded = disc.ContributeSubmitted;
         ContributionError = null;
@@ -827,7 +827,7 @@ public sealed class SessionState
             CurrentDisc = updated.FindDisc(hash) ?? CurrentDisc;
             _submittingDisc = updated.FindDisc(hash) ?? _submittingDisc;
             Contribution = ContributionPlanBuilder.BuildFromRelease(
-                updated, _submittingDisc, _options.CurrentValue.Contribution.BaseUrl);
+                updated, _submittingDisc, _options.CurrentValue.Contribution.BaseUrl, ContributionDefaults);
         }
 
         ContributionError = null;
@@ -843,6 +843,7 @@ public sealed class SessionState
     public async Task SubmitContributionAutomaticallyAsync()
     {
         if (Contribution is null || ContributionBusy || _submittingDisc is null) return;
+        if (CurrentRelease is not null && RefuseIncomplete(CurrentRelease)) return;
         var plan = Contribution;
         var disc = _submittingDisc;
         await RunContributionAsync(() => SubmitDiscCoreAsync(plan, disc));
@@ -879,6 +880,17 @@ public sealed class SessionState
         ContributionError = result.Success ? null : result.Error ?? "Submit failed.";
     }
 
+    // The last word before anything is sent: the UI disables Submit while details are missing, but TheDiscDB
+    // stores whatever it gets (a malformed locale or region code included), so refuse here too.
+    private bool RefuseIncomplete(Release release)
+    {
+        var missing = ContributionRequirements.Missing(release, ContributionDefaults);
+        if (missing.Count == 0) return false;
+        ContributionError = $"TheDiscDB needs {ContributionRequirements.Describe(missing)} before this can be submitted.";
+        Notify();
+        return true;
+    }
+
     /// <summary>Discs of the current release that carry titles to contribute (skip empty discs).</summary>
     private List<ReleaseDisc> ReleaseDiscsToSubmit =>
         CurrentRelease?.Discs.Where(d => d.Titles.Any(t => t.Included)).OrderBy(d => d.DiscNumber).ToList() ?? [];
@@ -887,9 +899,12 @@ public sealed class SessionState
     public int ContributionReleaseDiscCount => ReleaseDiscsToSubmit.Count;
 
     /// <summary>Build a contribution plan for every disc in the release (for auto-submit's all-disc view).</summary>
+    /// <summary>The locale/region a contribution falls back to (Settings → TheDiscDB → Contributing).</summary>
+    public ContributionDefaults ContributionDefaults => ContributionDefaults.From(_options.CurrentValue.Contribution);
+
     public IReadOnlyList<ContributionPlan> ContributionAllDiscPlans =>
         CurrentRelease is { } rel
-            ? ReleaseDiscsToSubmit.Select(d => ContributionPlanBuilder.BuildFromRelease(rel, d, _options.CurrentValue.Contribution.BaseUrl)).ToList()
+            ? ReleaseDiscsToSubmit.Select(d => ContributionPlanBuilder.BuildFromRelease(rel, d, _options.CurrentValue.Contribution.BaseUrl, ContributionDefaults)).ToList()
             : [];
 
     /// <summary>
@@ -902,6 +917,7 @@ public sealed class SessionState
     public async Task SubmitReleaseAutomaticallyAsync()
     {
         if (CurrentRelease is null || ContributionBusy) return;
+        if (RefuseIncomplete(CurrentRelease)) return;
         if (CurrentRelease.IsBoxset)
         {
             await SubmitBoxsetReleaseAutomaticallyAsync();
@@ -922,7 +938,7 @@ public sealed class SessionState
 
         foreach (var disc in discs)
         {
-            var plan = ContributionPlanBuilder.BuildFromRelease(release, disc, baseUrl);
+            var plan = ContributionPlanBuilder.BuildFromRelease(release, disc, baseUrl, ContributionDefaults);
 
             // Only resume this disc's own disc-id when it belongs to the contribution we're building;
             // a disc from a different/old contribution is re-created fresh in the shared one.
@@ -1003,7 +1019,7 @@ public sealed class SessionState
         var boxsetId = release.BoxsetContributionId;
         if (string.IsNullOrEmpty(boxsetId))
         {
-            var created = await _contrib.CreateBoxsetAsync(ContributionPlanBuilder.BuildBoxsetPlan(release));
+            var created = await _contrib.CreateBoxsetAsync(ContributionPlanBuilder.BuildBoxsetPlan(release, ContributionDefaults));
             if (!created.Success)
             {
                 ContributionError = $"createBoxset: {created.Error ?? "failed."}";
@@ -1025,7 +1041,7 @@ public sealed class SessionState
             var owner = BoxsetMovies.OwnerOf(release, disc) ?? movies[0];
             cidByMovie.TryGetValue(owner.Id, out var cid);
 
-            var plan = ContributionPlanBuilder.BuildFromReleaseForMovie(release, disc, owner, boxsetId, baseUrl);
+            var plan = ContributionPlanBuilder.BuildFromReleaseForMovie(release, disc, owner, boxsetId, baseUrl, ContributionDefaults);
             var resumeDiscId = !string.IsNullOrEmpty(cid) && cid == disc.ContributionId ? disc.ContributionDiscId : null;
             var result = await _contrib.SubmitContributionAsync(plan, disc.RawLog, cid ?? disc.ContributionId, resumeDiscId);
 

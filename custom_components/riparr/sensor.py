@@ -99,6 +99,33 @@ DRIVE_SENSORS: tuple[RiparrSensorDescription, ...] = (
 )
 
 
+_TASK_BYTE_FIELDS = {
+    "percent": "percent",
+    "bytes_done": "bytesDone",
+    "bytes_total": "bytesTotal",
+    "bytes_per_second": "bytesPerSecond",
+    "eta_seconds": "etaSeconds",
+}
+
+
+def _copy_task(status: dict[str, Any]) -> dict[str, Any] | None:
+    """The running promote (copy to the library), when there is one."""
+    return next((t for t in status.get("tasks") or [] if t.get("kind") == "promote"), None)
+
+
+def _copy_attrs(status: dict[str, Any]) -> dict[str, Any]:
+    task = _copy_task(status) or {}
+    rate = task.get("bytesPerSecond")
+    return {
+        "release": task.get("release"),
+        "progress": task.get("progress"),
+        "bytes_done": task.get("bytesDone"),
+        "bytes_total": task.get("bytesTotal"),
+        "speed_mb_s": round(rate / 1_000_000, 1) if isinstance(rate, (int, float)) else None,
+        "finishes_at": eta_timestamp(task.get("etaSeconds")),
+    }
+
+
 def _tasks_attrs(status: dict[str, Any]) -> dict[str, Any]:
     tasks = status.get("tasks") or []
     return {
@@ -108,6 +135,12 @@ def _tasks_attrs(status: dict[str, Any]) -> dict[str, Any]:
                 "kind": t.get("kind"),
                 "task": TASK_KINDS.get(t.get("kind"), t.get("kind")),
                 "progress": t.get("progress"),
+                # Set only for work measured in bytes (a promote copying to the library).
+                **{
+                    attr: t[key]
+                    for attr, key in _TASK_BYTE_FIELDS.items()
+                    if t.get(key) is not None
+                },
             }
             for t in tasks
         ],
@@ -153,6 +186,14 @@ SERVER_SENSORS: tuple[RiparrSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda s: len(s.get("tasks") or []),
         attrs_fn=_tasks_attrs,
+    ),
+    RiparrSensorDescription(
+        key="library_copy_progress",
+        translation_key="library_copy_progress",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda s: (_copy_task(s) or {}).get("percent"),
+        attrs_fn=_copy_attrs,
     ),
     RiparrSensorDescription(
         key="last_rip",

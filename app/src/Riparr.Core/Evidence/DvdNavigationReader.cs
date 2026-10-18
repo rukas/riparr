@@ -44,7 +44,16 @@ public static class DvdNavigationReader
         }
 
         titles = titles.Select(t => t with { Seconds = durations.GetValueOrDefault((t.TitleSet, t.TitleSetTitle)) }).ToList();
-        return new DvdHints(titles, menus);
+        return new DvdHints(titles, menus, ReadRegions(vmg));
+    }
+
+    /// <summary>VMG_CAT (VMGI 0x22, u32): its second byte is the region mask, one bit per region 1-8, and a
+    /// set bit means the disc does <em>not</em> play there.</summary>
+    internal static IReadOnlyList<int>? ReadRegions(byte[] vmg)
+    {
+        if (vmg.Length <= 0x23) return null;
+        var mask = vmg[0x23];
+        return [.. Enumerable.Range(1, 8).Where(region => (mask & (1 << (region - 1))) == 0)];
     }
 
     // ---- Title table ---------------------------------------------------------------------------
