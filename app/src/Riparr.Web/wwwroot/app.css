@@ -705,6 +705,44 @@ h1:focus {
 .cover-capture-empty { display: grid; place-items: center; font-size: .85rem; color: var(--bs-secondary-color); }
 .cover-capture-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
 
+/* Crop step for box photos: full screen, fits a phone without page scroll, big touch handles. Dark in both themes
+   (it's a photo viewer), so the photo reads true. */
+.crop-overlay { position: fixed; inset: 0; z-index: 1080; display: flex; flex-direction: column; height: 100vh; height: 100dvh; background: #0b0c10; color: #f1f2f5; outline: none; }
+.crop-head { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; padding: .6rem 1rem; padding-top: max(.6rem, env(safe-area-inset-top)); }
+.crop-hint { font-size: .85rem; color: rgba(241, 242, 245, .72); }
+.crop-stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.crop-stage img { display: block; max-width: 100%; max-height: 100%; }
+.crop-loading { position: absolute; inset: 0; display: grid; place-items: center; font-size: .95rem; color: rgba(241, 242, 245, .8); }
+.crop-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding: .6rem 1rem; padding-bottom: max(.75rem, env(safe-area-inset-bottom)); border-top: 1px solid rgba(255, 255, 255, .12); }
+.crop-tools, .crop-main { display: flex; flex-wrap: wrap; gap: .5rem; }
+.crop-actions .btn { min-height: 2.75rem; min-width: 2.75rem; }
+.crop-tool { font-size: 1.1rem; font-weight: 600; }
+.crop-save { min-width: 6rem; font-weight: 600; }
+@media (max-width: 560px) {
+    .crop-actions { justify-content: center; }
+    .crop-main { flex: 1 1 100%; }
+    .crop-main .btn { flex: 1; }
+    .crop-tools { flex: 1 1 100%; justify-content: center; }
+}
+/* Cropper.js handles: 5 px by default — too small for a thumb. */
+.crop-overlay .cropper-view-box { outline: 2px solid var(--rip-accent); outline-color: rgba(157, 133, 255, .95); }
+.crop-overlay .cropper-point { width: 22px; height: 22px; opacity: 1; border-radius: 50%; background: #fff; border: 3px solid var(--rip-accent); }
+.crop-overlay .cropper-point.point-n { top: -11px; margin-left: -11px; }
+.crop-overlay .cropper-point.point-s { bottom: -11px; margin-left: -11px; }
+.crop-overlay .cropper-point.point-e { right: -11px; margin-top: -11px; }
+.crop-overlay .cropper-point.point-w { left: -11px; margin-top: -11px; }
+.crop-overlay .cropper-point.point-ne { top: -11px; right: -11px; }
+.crop-overlay .cropper-point.point-nw { top: -11px; left: -11px; }
+.crop-overlay .cropper-point.point-se { bottom: -11px; right: -11px; width: 22px; height: 22px; opacity: 1; }
+.crop-overlay .cropper-point.point-sw { bottom: -11px; left: -11px; }
+.crop-overlay .cropper-point.point-se::before { display: none; }
+/* Wide invisible edges, so an edge can be dragged anywhere along it. */
+.crop-overlay .cropper-line { opacity: 0; }
+.crop-overlay .cropper-line.line-n { top: -12px; height: 24px; }
+.crop-overlay .cropper-line.line-s { bottom: -12px; height: 24px; }
+.crop-overlay .cropper-line.line-e { right: -12px; width: 24px; }
+.crop-overlay .cropper-line.line-w { left: -12px; width: 24px; }
+
 /* Sign in with Plex — Plex's own amber, so it reads as their button. */
 .plex-signin-btn { background: #e5a00d; border-color: #e5a00d; color: #1f1f1f; font-weight: 600; }
 .plex-signin-btn:hover, .plex-signin-btn:focus-visible { background: #cc8f0b; border-color: #cc8f0b; color: #1f1f1f; }

@@ -258,8 +258,8 @@ public sealed class WishListService(
     };
 }
 
-/// <summary>Ticks the wish list off in the background: after every Plex library or Watchlist refresh, and every few
-/// minutes for rips that land in Riparr.</summary>
+/// <summary>Ticks the wish list off in the background: after every Plex library or Watchlist refresh, after the list
+/// changes (something added may already be owned), and every few minutes for rips that land in Riparr.</summary>
 public sealed class WishListWorker(
     WishListService wishList,
     PlexLibraryIndex plex,
@@ -274,6 +274,7 @@ public sealed class WishListWorker(
         void Nudge() { if (nudge.CurrentCount == 0) nudge.Release(); }
         plex.Changed += Nudge;
         watchlist.Changed += Nudge;
+        wishList.Changed += Nudge;
         try
         {
             while (!stoppingToken.IsCancellationRequested)
@@ -305,6 +306,7 @@ public sealed class WishListWorker(
         {
             plex.Changed -= Nudge;
             watchlist.Changed -= Nudge;
+            wishList.Changed -= Nudge;
         }
     }
 }
