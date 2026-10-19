@@ -5,8 +5,9 @@
 @inject IBarcodeDecoder Decoder
 
 @* One side of the box (front or back) for a release: the current image, and buttons to take a photo or pick
-   one. Saves straight to the cover store and the release, so it works on its own page on a phone. A back
-   photo is also read for a barcode, which fills the release's UPC when it has none. *@
+   one, each followed by a crop step (CoverPhotoInput). Saves straight to the cover store and the release, so it
+   works on its own page on a phone. A back photo is also read for a barcode — from the uncropped photo, so a tight
+   crop can't cut it off — which fills the release's UPC when it has none. *@
 
 <div class="cover-capture">
     <div class="cover-capture-head">
@@ -27,14 +28,10 @@
     }
 
     <div class="cover-capture-actions">
-        <label class="btn btn-sm btn-primary mb-0 @(_busy ? "disabled" : "")">
-            @(_busy ? "Saving…" : string.IsNullOrWhiteSpace(CurrentUrl) ? "Take photo" : "Retake")
-            <InputFile OnChange="OnFileAsync" accept="image/*" capture="environment" class="d-none" disabled="@_busy" />
-        </label>
-        <label class="btn btn-sm btn-outline-secondary mb-0 @(_busy ? "disabled" : "")">
-            Choose image…
-            <InputFile OnChange="OnFileAsync" accept="image/*" class="d-none" disabled="@_busy" />
-        </label>
+        <CoverPhotoInput SideName="@(Side == CoverSide.Front ? "front" : "back")"
+                         TakeLabel="@(_busy ? "Saving…" : string.IsNullOrWhiteSpace(CurrentUrl) ? "Take photo" : "Retake")"
+                         Disabled="_busy" WantUncropped="Side == CoverSide.Back"
+                         OnPhoto="SaveAsync" OnError="Fail" />
     </div>
 
     @if (_message is not null)
@@ -64,32 +61,17 @@
     private string? _otherUpc;
     private string? _currentUpc;
 
-    // Scaled in the browser before upload: a phone photo is 3–8 MB, this makes it a few hundred KB.
-    private const int UploadEdge = 2400;
-    private const long MaxBytes = 25 * 1024 * 1024;
-
-    private async Task OnFileAsync(InputFileChangeEventArgs e)
+    // The cropped photo comes from the browser already scaled (2400 px edge) and upright.
+    private async Task SaveAsync(CoverPhoto photo)
     {
         _message = null;
         _otherUpc = null;
-        var file = e.File;
-        if (!file.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
-        {
-            Fail("That isn't an image — pick a JPG or PNG.");
-            return;
-        }
-
         _busy = true;
         try
         {
-            var resized = await file.RequestImageFileAsync("image/jpeg", UploadEdge, UploadEdge);
-            await using var upload = resized.OpenReadStream(MaxBytes);
-            using var buffer = new MemoryStream();
-            await upload.CopyToAsync(buffer);
-
-            buffer.Position = 0;
+            using var buffer = new MemoryStream(photo.Cropped);
             var url = await Covers.SaveAsync(ReleaseId, Side, buffer);
-            var scanned = Side == CoverSide.Back ? Decoder.Decode(buffer.ToArray()) : null;
+            var scanned = Side == CoverSide.Back ? Decoder.Decode(photo.Uncropped ?? photo.Cropped) : null;
 
             var filledUpc = false;
             var saved = await Releases.UpdateAsync(ReleaseId, r =>
