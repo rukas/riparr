@@ -213,7 +213,7 @@ public class LibrarySearchServiceTests : IDisposable
         };
     }
 
-    private sealed class FakePlex : IPlexClient
+    internal sealed class FakePlex : IPlexClient
     {
         public IReadOnlyList<PlexItem> Items { get; set; } = [];
         public PlexShowDetail? Show { get; set; }
@@ -228,7 +228,7 @@ public class LibrarySearchServiceTests : IDisposable
         public Task<PlexImage?> GetThumbAsync(string ratingKey, CancellationToken ct = default) => Task.FromResult<PlexImage?>(null);
     }
 
-    private sealed class FakeDiscDb : IDiscDbClient
+    internal sealed class FakeDiscDb : IDiscDbClient
     {
         public Dictionary<string, ReleaseResult> ByUpc { get; } = [];
         public List<string> UpcLookups { get; } = [];

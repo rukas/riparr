@@ -105,8 +105,28 @@ public static class DependencyInjection
             c.Timeout = TimeSpan.FromSeconds(20);
         });
         services.AddSingleton<PlexLibraryIndex>();
+        // The Plex Watchlist (plex.tv Discover), an optional extra source for the wish list.
+        services.AddHttpClient<PlexWatchlistClient>(c =>
+        {
+            c.Timeout = TimeSpan.FromSeconds(20);
+        });
+        services.AddSingleton<PlexWatchlist>();
         services.AddHostedService<PlexLibraryWorker>();
         services.AddScoped<LibrarySearchService>();
+        // The wish list (titles wanted, checked when a scan comes up) and its background tick-off.
+        services.AddSingleton<IWishListStore, SqliteWishListStore>();
+        services.AddSingleton<WishListService>();
+        services.AddHostedService<WishListWorker>();
+        // UPCitemdb: names a UPC TheDiscDB doesn't know (free trial endpoint without a key; cached per UPC). A
+        // singleton, so a rate-limit hold applies to every caller.
+        services.AddHttpClient(nameof(UpcItemDbClient), c =>
+        {
+            c.Timeout = TimeSpan.FromSeconds(15);
+        });
+        services.AddSingleton<IUpcLookupClient>(sp => new UpcItemDbClient(
+            sp.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(UpcItemDbClient)),
+            sp.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<Riparr.Core.Configuration.RiparrOptions>>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<UpcItemDbClient>>()));
 
         // Cover photos (front and back of the box) as files under the data folder, and the barcode reader the
         // search scanner and the back-cover photo use.

@@ -24,6 +24,10 @@ public interface ITmdbClient
     Task<TmdbSeason?> GetSeasonAsync(string tvId, int season, CancellationToken ct = default) =>
         Task.FromResult<TmdbSeason?>(null);
 
+    /// <summary>The season numbers TMDB lists for a show (specials included as 0), or null when unavailable.</summary>
+    Task<IReadOnlyList<int>?> GetSeasonNumbersAsync(string tvId, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<int>?>(null);
+
     /// <summary>The movie (<paramref name="mediaType"/> <c>"Movie"</c>) or show (<c>"Series"</c>) with this id:
     /// one hit when it exists, none when TMDB has no such id; not <see cref="TmdbSearchResult.Ok"/> when it
     /// couldn't be asked (no token, network failure).</summary>

@@ -116,20 +116,21 @@ public sealed class PlexLibraryIndex(IPlexClient client, ILogger<PlexLibraryInde
         items.Select(i => (TitleKey.Normalize(i.Title), i)).ToList());
 }
 
-/// <summary>Refreshes the <see cref="PlexLibraryIndex"/> at start-up, every <see cref="PlexOptions.RefreshMinutes"/>,
-/// and straight away when the Plex settings change.</summary>
+/// <summary>Refreshes the <see cref="PlexLibraryIndex"/> (and the <see cref="PlexWatchlist"/>, when the wish list uses it)
+/// at start-up, every <see cref="PlexOptions.RefreshMinutes"/>, and straight away when the Plex settings change.</summary>
 public sealed class PlexLibraryWorker(
     PlexLibraryIndex index,
+    PlexWatchlist watchlist,
     IOptionsMonitor<RiparrOptions> options,
     ILogger<PlexLibraryWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var settingsChanged = new SemaphoreSlim(0);
-        var last = Fingerprint(options.CurrentValue.Plex);
+        var last = Fingerprint(options.CurrentValue);
         using var subscription = options.OnChange(o =>
         {
-            var now = Fingerprint(o.Plex);
+            var now = Fingerprint(o);
             if (now == last) return;
             last = now;
             settingsChanged.Release();
@@ -140,6 +141,7 @@ public sealed class PlexLibraryWorker(
             try
             {
                 await index.RefreshAsync(stoppingToken);
+                await watchlist.RefreshAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -163,5 +165,6 @@ public sealed class PlexLibraryWorker(
         }
     }
 
-    private static string Fingerprint(PlexOptions plex) => $"{plex.BaseUrl}|{plex.Token}";
+    private static string Fingerprint(RiparrOptions o) =>
+        $"{o.Plex.BaseUrl}|{o.Plex.Token}|{o.Plex.AccountToken}|{o.WishList.UsePlexWatchlist}";
 }

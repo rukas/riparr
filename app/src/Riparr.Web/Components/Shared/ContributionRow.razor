@@ -22,6 +22,7 @@
 @using Riparr.Web.Services
 @inject IDiscDbContributionClient Contrib
 @inject ITmdbClient Tmdb
+@inject IUpcLookupClient UpcLookup
 @inject IReleaseStore ReleaseStore
 @inject ICoverStore Covers
 @inject IBarcodeDecoder Barcodes
@@ -369,6 +370,36 @@
                                 <option value="Series">TV series</option>
                             </select>
                         </div>
+                        @if (UpcSuggestion(release) is { } upc && upc.Hints is { } upcHints)
+                        {
+                            @* TheDiscDB doesn't know this UPC: UPCitemdb's product name, as a place to start. *@
+                            <div class="col-12">
+                                <div class="upc-suggestion">
+                                    <span class="text-secondary">UPCitemdb lists this UPC as</span>
+                                    <strong>“@upc.Title”</strong>@(upc.Brand is { } brand ? $" ({brand})" : "").
+                                    @if (Tmdb.IsConfigured && !release.IsBoxset && upcHints.Title.Length > 0)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-link p-0 align-baseline"
+                                                @onclick="() => SearchFromUpcAsync(release, upcHints)">Search TMDB for “@upcHints.Title”</button>
+                                    }
+                                    else if (string.IsNullOrWhiteSpace(release.MediaTitle) && upcHints.Title.Length > 0)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-link p-0 align-baseline"
+                                                @onclick="() => release.MediaTitle = upcHints.Title">Use “@upcHints.Title” as the title</button>
+                                    }
+                                    @if (upcHints.ReleaseTitle is { } suggestedReleaseTitle && string.IsNullOrWhiteSpace(ReleaseTitleInput(release)))
+                                    {
+                                        <span> · </span>
+                                        <button type="button" class="btn btn-sm btn-link p-0 align-baseline"
+                                                @onclick="() => SetReleaseTitle(release, suggestedReleaseTitle)">Use “@suggestedReleaseTitle” as the release title</button>
+                                    }
+                                </div>
+                            </div>
+                        }
+                        else if (_upcLookup is { Status: UpcLookupStatus.Unavailable } down && _upcLookupFor == release.Upc && !string.IsNullOrWhiteSpace(release.Upc))
+                        {
+                            <div class="col-12"><div class="form-text mt-0">UPC lookup unavailable: @down.Error</div></div>
+                        }
                         @* A box set has no single TMDB id — each movie carries its own in the movies panel — so the
                            release-level field goes once it's marked as a box set (it's ignored on submit anyway). *@
                         @if (!release.IsBoxset)
@@ -1415,6 +1446,39 @@
         _wasPromoting = Promoting;
         _autoSave = new System.Threading.Timer(_ => _ = InvokeAsync(AutoSaveTickAsync), null,
             TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+    }
+
+    // ---- UPCitemdb: a name for a UPC TheDiscDB doesn't know ----
+    private string? _upcLookupFor;
+    private UpcLookupResult? _upcLookup;
+
+    // Only for releases TheDiscDB didn't identify — a catalogued release already has its real title.
+    private static bool WantsUpcLookup(Release release) =>
+        release.Source != ReleaseSource.DiscDb && !string.IsNullOrWhiteSpace(release.Upc);
+
+    private UpcLookupResult? UpcSuggestion(Release release) =>
+        WantsUpcLookup(release) && _upcLookupFor == release.Upc && _upcLookup is { Status: UpcLookupStatus.Found } found ? found : null;
+
+    // Looked up once the details are on screen, and again when the UPC changes. Cached per UPC by the client.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_open || !WantsUpcLookup(Release) || Release.Upc == _upcLookupFor) return;
+        var upc = Release.Upc;
+        _upcLookupFor = upc;
+        _upcLookup = null;
+        var result = await UpcLookup.LookupAsync(upc!);
+        if (_upcLookupFor != upc) return;
+        _upcLookup = result;
+        StateHasChanged();
+    }
+
+    // Put UPCitemdb's cleaned title in a blank Title box, and show TMDB's matches for it under the box.
+    private async Task SearchFromUpcAsync(Release release, Riparr.Core.Library.TitleHints hints)
+    {
+        if (string.IsNullOrWhiteSpace(release.MediaTitle)) release.MediaTitle = hints.Title;
+        if (release.Year is null && hints.Year is int year) release.Year = year;
+        var type = hints.Seasons.Count > 0 || hints.AllSeasons ? "Series" : null;
+        await SearchAsYouTypeAsync(Guid.Empty, hints.Title, type ?? release.MediaType);
     }
 
     // The host page hands a fresh release object after each reload: save anything still pending on the old
