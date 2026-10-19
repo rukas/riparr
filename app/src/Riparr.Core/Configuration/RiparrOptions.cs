@@ -247,19 +247,6 @@ public sealed class ContributionOptions
 
     /// <summary>When the browser extension successfully pushed a session cookie last.</summary>
     public DateTimeOffset? CookieLastSyncedAt { get; set; }
-
-    /// <summary>The locale a contribution gets when the release doesn't have one: where the discs were sold,
-    /// as TheDiscDB writes it (lowercase, e.g. <c>en-us</c>, <c>en-gb</c>, <c>de-de</c>). Unset by default, so
-    /// nobody submits a US locale for a disc bought elsewhere just because they never opened Settings: until
-    /// it's set (or the release has its own), submit is blocked.</summary>
-    public string DefaultLocale { get; set; } = "";
-
-    /// <summary>The region code a contribution gets when the release doesn't have one and no DVD in it says.
-    /// TheDiscDB's catalogue mostly writes the market's DVD region number here even for Blu-ray (<c>1</c> for
-    /// the US and Canada, <c>2</c> for Europe and Japan), sometimes <c>A</c>/<c>B</c>/<c>C</c> or
-    /// <c>Region free</c>. Unset by default for the same reason as <see cref="DefaultLocale"/>; a DVD's own
-    /// region (read from the disc) still applies without it.</summary>
-    public string DefaultRegionCode { get; set; } = "";
 }
 
 /// <summary>

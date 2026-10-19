@@ -96,9 +96,7 @@ public static class ReleaseCheckInput
                 release_slug_submitted = firstDisc is null ? null : ContributionPlanBuilder.BuildFromRelease(release, firstDisc, "https://thediscdb.com").ReleaseSlug,
                 release_slug_is_conventional = ContributionPlanBuilder.IsConventionReleaseSlug(release.ReleaseSlug),
                 cover = string.IsNullOrWhiteSpace(release.CoverUrl) ? "missing" : "set",
-                // Locale and region come from Settings, which this check doesn't see: leave them to the submit gate.
-                missing_for_submit = ContributionRequirements.Missing(release, ContributionDefaults.None)
-                    .Where(m => m is not ("Locale" or "Region code")).ToList(),
+                missing_for_submit = ContributionRequirements.Missing(release),
                 box_set = release.IsBoxset,
             },
             discs,
