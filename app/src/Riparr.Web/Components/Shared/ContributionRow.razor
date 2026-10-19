@@ -23,6 +23,8 @@
 @inject IDiscDbContributionClient Contrib
 @inject ITmdbClient Tmdb
 @inject IReleaseStore ReleaseStore
+@inject ICoverStore Covers
+@inject IBarcodeDecoder Barcodes
 @inject SessionState Session
 @inject NavigationManager Nav
 @inject PromotionService Promoter
@@ -510,7 +512,10 @@
                         </div>
                         <div class="col-6 col-md-3">
                             <label class="form-label form-label-sm text-muted mb-1">UPC</label>
-                            <input class="form-control form-control-sm @Needed(release, "UPC")" @bind="release.Upc" />
+                            <div class="d-flex flex-wrap gap-1">
+                                <input class="form-control form-control-sm upc-input @Needed(release, "UPC")" @bind="release.Upc" />
+                                <BarcodeScanner Compact Label="Scan the UPC barcode" OnCode="code => release.Upc = code" />
+                            </div>
                         </div>
                         <div class="col-6 col-md-3">
                             <label class="form-label form-label-sm text-muted mb-1"
@@ -586,17 +591,22 @@
                         <div class="flex-grow-1">
                             <input class="form-control form-control-sm @Needed(release, "Cover image")" @bind="release.CoverUrl"
                                    placeholder="https://…jpg — paste a box-cover image URL" />
-                            <div class="d-flex align-items-center gap-2 mt-1">
-                                <label class="btn btn-sm btn-outline-secondary mb-0">
+                            <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
+                                @* On a phone, Take photo opens the camera; on a computer it's another file picker. *@
+                                <label class="btn btn-sm btn-outline-secondary mb-0 text-nowrap">
+                                    Take photo
+                                    <InputFile OnChange="e => OnCoverFileSelectedAsync(CoverSide.Front, e)" accept="image/*" capture="environment" class="d-none" />
+                                </label>
+                                <label class="btn btn-sm btn-outline-secondary mb-0 text-nowrap">
                                     Upload image…
-                                    <InputFile OnChange="OnCoverFileSelectedAsync" accept="image/*" class="d-none" />
+                                    <InputFile OnChange="e => OnCoverFileSelectedAsync(CoverSide.Front, e)" accept="image/*" class="d-none" />
                                 </label>
                                 @if (!string.IsNullOrWhiteSpace(release.CoverUrl))
                                 {
                                     <button class="btn btn-sm btn-link text-danger p-0" type="button"
-                                            @onclick="() => ClearCover(release)">Remove</button>
+                                            @onclick="() => ClearCover(release, CoverSide.Front)">Remove</button>
                                 }
-                                <span class="form-text mb-0">Paste a URL or upload your own (max 5 MB).</span>
+                                <span class="form-text mb-0">Paste a URL, or photograph or upload your own.</span>
                             </div>
                             @* Suppress the "couldn't pull a cover" warning once a cover exists — it's only actionable
                                while there's no image. Success messages still show. *@
@@ -604,6 +614,34 @@
                             {
                                 <div class="form-text mt-1 mb-0 @(_coverMessageIsError ? "text-warning" : "text-success")">@_coverMessage</div>
                             }
+                        </div>
+                    </div>
+
+                    <div class="details-section">Back cover <span class="fw-normal text-secondary">— optional</span></div>
+                    <div class="d-flex gap-2 align-items-start">
+                        @if (!string.IsNullOrWhiteSpace(release.BackCoverUrl))
+                        {
+                            <img src="@release.BackCoverUrl" alt="back cover" style="height: 4rem; border-radius: .25rem;" />
+                        }
+                        <div class="flex-grow-1">
+                            <input class="form-control form-control-sm" @bind="release.BackCoverUrl"
+                                   placeholder="https://…jpg — or upload a photo of the back of the box" />
+                            <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
+                                <label class="btn btn-sm btn-outline-secondary mb-0 text-nowrap">
+                                    Take photo
+                                    <InputFile OnChange="e => OnCoverFileSelectedAsync(CoverSide.Back, e)" accept="image/*" capture="environment" class="d-none" />
+                                </label>
+                                <label class="btn btn-sm btn-outline-secondary mb-0 text-nowrap">
+                                    Upload image…
+                                    <InputFile OnChange="e => OnCoverFileSelectedAsync(CoverSide.Back, e)" accept="image/*" class="d-none" />
+                                </label>
+                                @if (!string.IsNullOrWhiteSpace(release.BackCoverUrl))
+                                {
+                                    <button class="btn btn-sm btn-link text-danger p-0" type="button"
+                                            @onclick="() => ClearCover(release, CoverSide.Back)">Remove</button>
+                                }
+                                <span class="form-text mb-0">Sent to TheDiscDB too. Its barcode fills in the UPC when that's empty.</span>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -1227,6 +1265,7 @@
         // in-memory value); a typed value replaces it, a cleared field nulls it.
         yield return new("asin", e.Asin, f => f.Asin = e.Asin);
         yield return new("cover", e.CoverUrl, f => f.CoverUrl = string.IsNullOrWhiteSpace(e.CoverUrl) ? null : e.CoverUrl.Trim());
+        yield return new("back-cover", e.BackCoverUrl, f => f.BackCoverUrl = string.IsNullOrWhiteSpace(e.BackCoverUrl) ? null : e.BackCoverUrl.Trim());
         yield return new("type", e.MediaType, f => f.MediaType = e.MediaType);
         yield return new("boxset", e.IsBoxset.ToString(), f => f.IsBoxset = e.IsBoxset);
         // The box set's movie list: workers never touch it, so the edited copy is authoritative.
@@ -1372,6 +1411,7 @@
         Sheets.Changed += OnSheetsChanged;
         Ai.Changed += OnAiChanged;
         Splits.Changed += OnSplitsChanged;
+        Covers.Changed += OnCoversChanged;
         _wasPromoting = Promoting;
         _autoSave = new System.Threading.Timer(_ => _ = InvokeAsync(AutoSaveTickAsync), null,
             TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
@@ -2413,6 +2453,7 @@
         Sheets.Changed -= OnSheetsChanged;
         Ai.Changed -= OnAiChanged;
         Splits.Changed -= OnSplitsChanged;
+        Covers.Changed -= OnCoversChanged;
         _disposed = true;
         _autoSave?.Dispose();
         _debounceCts?.Cancel();
@@ -2856,14 +2897,14 @@
     private string? _coverMessage;
     private bool _coverMessageIsError;
 
-    // Largest cover we'll inline as a data URI. Box art is small; 5 MB is a generous ceiling that keeps the
-    // base64 out of "bloats the release row" territory while accepting any reasonable scan.
-    private const long MaxCoverBytes = 5 * 1024 * 1024;
+    // Uploads are scaled in the browser first, then stored by the cover store (upright, ≤2000 px, JPEG), so a
+    // phone photo of any size is fine.
+    private const int CoverUploadEdge = 2400;
+    private const long MaxCoverBytes = 25 * 1024 * 1024;
 
-    // Upload path for when the user has no URL to paste: read the picked image and
-    // inline it as a data URI on CoverUrl. Self-contained (no file paths to manage), previews immediately,
-    // and round-trips through the store like any other cover; saved as you go.
-    private async Task OnCoverFileSelectedAsync(InputFileChangeEventArgs e)
+    // Save the picked image as this release's front or back cover. Written to the store straight away (not via
+    // the 1-second autosave) and announced, so the photo page — or this release open on another device — shows it too.
+    private async Task OnCoverFileSelectedAsync(CoverSide side, InputFileChangeEventArgs e)
     {
         var file = e.File;
         if (file is null) return;
@@ -2877,32 +2918,85 @@
                 _coverMessage = "That's not an image file — pick a JPG or PNG.";
                 return;
             }
-            if (file.Size > MaxCoverBytes)
-            {
-                _coverMessageIsError = true;
-                _coverMessage = $"Image is {file.Size / (1024 * 1024)} MB — keep it under 5 MB.";
-                return;
-            }
 
-            using var stream = file.OpenReadStream(MaxCoverBytes);
+            var resized = await file.RequestImageFileAsync("image/jpeg", CoverUploadEdge, CoverUploadEdge);
+            await using var stream = resized.OpenReadStream(MaxCoverBytes);
             using var buffer = new MemoryStream();
             await stream.CopyToAsync(buffer);
-            var base64 = Convert.ToBase64String(buffer.ToArray());
-            Release.CoverUrl = $"data:{file.ContentType};base64,{base64}";
+            buffer.Position = 0;
+            var url = await Covers.SaveAsync(Release.Id, side, buffer);
+            var scanned = side == CoverSide.Back ? Barcodes.Decode(buffer.ToArray()) : null;
+            var fillUpc = scanned is not null && string.IsNullOrWhiteSpace(Release.Upc);
+
+            await ReleaseStore.UpdateAsync(Release.Id, r =>
+            {
+                if (side == CoverSide.Front) r.CoverUrl = url;
+                else r.BackCoverUrl = url;
+                if (fillUpc && string.IsNullOrWhiteSpace(r.Upc)) r.Upc = scanned;
+            });
+            Adopt(side == CoverSide.Front ? "cover" : "back-cover", url, v =>
+            {
+                if (side == CoverSide.Front) Release.CoverUrl = v;
+                else Release.BackCoverUrl = v;
+            }, force: true);
+            if (fillUpc) Adopt("upc", scanned, v => Release.Upc = v, force: true);
+            Covers.Announce(Release.Id);
+
             _coverMessageIsError = false;
-            _coverMessage = "Image added.";
+            _coverMessage = fillUpc ? $"Image added. UPC set to {scanned} from the barcode."
+                : scanned is not null && !UpcCode.Same(Release.Upc, scanned) ? $"Image added. Its barcode reads {scanned}, which isn't this release's UPC."
+                : "Image added.";
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is InvalidDataException or IOException or InvalidOperationException or JSException)
         {
             _coverMessageIsError = true;
-            _coverMessage = $"Couldn't read the image: {ex.Message}";
+            _coverMessage = $"Couldn't use the image: {ex.Message}";
         }
     }
 
-    private void ClearCover(Release release)
+    private void ClearCover(Release release, CoverSide side)
     {
-        release.CoverUrl = null;
+        // The field change is saved by the autosave; a stored photo is removed with it.
+        if (side == CoverSide.Front)
+        {
+            if (CoverUrls.IsLocal(release.CoverUrl)) Covers.Delete(release.Id, side);
+            release.CoverUrl = null;
+        }
+        else
+        {
+            if (CoverUrls.IsLocal(release.BackCoverUrl)) Covers.Delete(release.Id, side);
+            release.BackCoverUrl = null;
+        }
         _coverMessage = null;
+    }
+
+    // A cover (or the UPC its barcode filled) saved elsewhere — the photo page, or this editor on another
+    // device: show it here, unless this editor
+    // has its own unsaved change to that field.
+    private void OnCoversChanged(Guid releaseId)
+    {
+        if (_disposed || Release is null || releaseId != Release.Id) return;
+        _ = InvokeAsync(async () =>
+        {
+            var fresh = await ReleaseStore.GetAsync(releaseId);
+            if (fresh is null || _disposed) return;
+            Adopt("cover", fresh.CoverUrl, v => Release.CoverUrl = v);
+            Adopt("back-cover", fresh.BackCoverUrl, v => Release.BackCoverUrl = v);
+            Adopt("upc", fresh.Upc, v => Release.Upc = v);
+            StateHasChanged();
+        });
+    }
+
+    // Take a value already in the store as this editor's value and its saved baseline (so the autosave doesn't
+    // write it back) — skipped when the field has an unsaved edit here, unless forced.
+    private void Adopt(string key, string? stored, Action<string?> set, bool force = false)
+    {
+        if (!force && _tracked is { } tracked && ReferenceEquals(tracked, Release)
+            && _saved.TryGetValue(key, out var was)
+            && EditEntries(Release).FirstOrDefault(x => x.Key == key)?.Value != was)
+            return;
+        set(stored);
+        _saved[key] = stored;
     }
 
     // The dropdowns' blank entry: what's submitted when nothing is picked.

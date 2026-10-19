@@ -1,0 +1,68 @@
+@page "/release/{Id:guid}/photos"
+@rendermode InteractiveServer
+@using Riparr.Core.Abstractions
+@using Riparr.Core.Releases
+@implements IDisposable
+@inject IReleaseStore Releases
+@inject ICoverStore Covers
+
+@* A phone-sized page for photographing one release's box: front and back. Reached from a search result's
+   Photos link. *@
+
+<PageTitle>Box photos</PageTitle>
+
+@if (_loading)
+{
+    <p class="text-secondary">Loading…</p>
+}
+else if (_release is null)
+{
+    <PageHeader Title="Box photos" />
+    <div class="alert alert-warning">That release doesn't exist any more. <a href="search">Search the library</a></div>
+}
+else
+{
+    <PageHeader Title="Box photos" Subtitle="@_release.DisplayName" />
+    <p class="text-secondary small mb-3">
+        Photos are scaled down and saved to Riparr straight away. The front becomes the release's cover; both are sent
+        to TheDiscDB when you contribute. A photo of the back also fills in the UPC from its barcode.
+    </p>
+    <div class="cover-capture-grid">
+        <CoverCapture ReleaseId="_release.Id" Side="CoverSide.Front" CurrentUrl="@_release.CoverUrl" OnChanged="OnChanged" />
+        <CoverCapture ReleaseId="_release.Id" Side="CoverSide.Back" CurrentUrl="@_release.BackCoverUrl" OnChanged="OnChanged" />
+    </div>
+    @if (!string.IsNullOrWhiteSpace(_release.Upc))
+    {
+        <p class="small text-secondary mt-3 mb-0">UPC <code>@_release.Upc</code></p>
+    }
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private Release? _release;
+    private bool _loading = true;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _release = await Releases.GetAsync(Id);
+        _loading = false;
+    }
+
+    protected override void OnInitialized() => Covers.Changed += OnCoversChanged;
+
+    private void OnChanged(Release saved) => _release = saved;
+
+    // A photo added from another device (the desktop editor) shows here too.
+    private void OnCoversChanged(Guid releaseId)
+    {
+        if (releaseId != Id) return;
+        _ = InvokeAsync(async () =>
+        {
+            _release = await Releases.GetAsync(Id);
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose() => Covers.Changed -= OnCoversChanged;
+}

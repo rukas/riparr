@@ -18,7 +18,7 @@ namespace Riparr.Infrastructure.DiscDb;
 /// The server re-parses the uploaded log and recomputes the disc hash, so the mutations only carry
 /// identity + the per-title summary, not the log itself.
 /// </summary>
-public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<RiparrOptions> options)
+public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<RiparrOptions> options, ICoverStore? covers = null)
     : IDiscDbContributionClient
 {
     private ContributionOptions Config => options.CurrentValue.Contribution;
@@ -65,11 +65,14 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
                 if (string.IsNullOrWhiteSpace(plan.ExternalId))
                     return (new(false, "This release has no TMDB id, which TheDiscDB requires to create a contribution. Match it to a DiscDB title first."), false);
 
-                var (frontImageUrl, storageId) = await ResolveCoverAsync(plan.CoverUrl, ct);
+                // Both photos are uploaded under one storageId, which the server moves into the new contribution.
+                var storageId = Guid.NewGuid();
+                var frontImageUrl = await ResolveCoverAsync(plan.CoverUrl, "front", storageId, ct);
+                var backImageUrl = await ResolveCoverAsync(plan.BackCoverUrl, "back", storageId, ct);
 
                 var r = await MutateAsync(
                     "mutation($input: CreateContributionInput!){ createContribution(input:$input){ userContribution{ encodedId } errors{ code:__typename ... on Error{ message } } } }",
-                    new { input = new { input = BuildContributionInput(plan, frontImageUrl, storageId) } },
+                    new { input = new { input = BuildContributionInput(plan, frontImageUrl, backImageUrl, storageId) } },
                     "createContribution", "userContribution", ct);
                 if (!r.Ok) return (new(false, r.Error, ContributionId: cid, CookieExpired: r.CookieExpired), false);
                 cid = r.Id;
@@ -189,10 +192,10 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
 
     // ---- GraphQL payload builders ------------------------------------------------------------------
 
-    // frontImageUrl is either a remote http(s) URL (server downloads it) or a "{storageId}/front.jpg" path
-    // backed by a pre-uploaded blob — both resolved by ResolveCoverAsync, which also owns the storageId the
-    // upload was keyed by, so the server's post-create MoveImages step finds the uploaded cover.
-    private static object BuildContributionInput(ContributionPlan plan, string frontImageUrl, Guid storageId) => new
+    // Each image url is either a remote http(s) URL (server downloads it) or a "{storageId}/front.jpg" /
+    // "{storageId}/back.jpg" path backed by a pre-uploaded blob — both resolved by ResolveCoverAsync with the
+    // storageId the uploads were keyed by, so the server's post-create MoveImages step finds them.
+    private static object BuildContributionInput(ContributionPlan plan, string frontImageUrl, string backImageUrl, Guid storageId) => new
     {
         mediaType = NormalizeMediaType(plan.MediaType),
         externalId = plan.ExternalId,
@@ -201,6 +204,7 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
         asin = plan.Asin ?? "",
         upc = plan.Upc ?? "",
         frontImageUrl,
+        backImageUrl,
         releaseTitle = plan.ReleaseTitle ?? plan.MediaTitle ?? "",
         releaseSlug = plan.ReleaseSlug ?? "",
         regionCode = plan.RegionCode ?? "",
@@ -322,31 +326,37 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
     };
 
     /// <summary>
-    /// Resolve the <c>createContribution</c> cover into a (frontImageUrl, storageId) pair, mirroring the
-    /// site's own flow. A remote http(s) cover is passed straight through — the server downloads it — with a
-    /// throwaway storageId. A locally-uploaded cover is a multi-MB <c>data:</c> URI the server can't fetch, so
-    /// its bytes are uploaded to the authed image endpoint (keyed by a fresh storageId) and then referenced as
-    /// <c>{storageId}/front.jpg</c>; the server's post-create MoveImages step promotes it. If the upload fails
-    /// the cover is dropped (empty url) rather than failing the whole contribution.
+    /// Resolve one <c>createContribution</c> image (<paramref name="side"/> "front" or "back"), mirroring the
+    /// site's own flow. A remote http(s) image is passed straight through — the server downloads it. A photo
+    /// Riparr holds (a stored cover file, or an older inline <c>data:</c> image) can't be fetched by the server,
+    /// so its bytes are uploaded to the authed image endpoint under <paramref name="storageId"/> and referenced as
+    /// <c>{storageId}/{side}.jpg</c>; the server's post-create MoveImages step promotes it. If the upload fails
+    /// the image is dropped (empty url) rather than failing the whole contribution.
     /// </summary>
-    private async Task<(string frontImageUrl, Guid storageId)> ResolveCoverAsync(string? coverUrl, CancellationToken ct)
+    private async Task<string> ResolveCoverAsync(string? coverUrl, string side, Guid storageId, CancellationToken ct)
     {
-        var storageId = Guid.NewGuid();
         if (IsHttpUrl(coverUrl))
-            return (coverUrl!, storageId);
+            return coverUrl!;
 
-        if (DataUri.TryDecodeBase64(coverUrl, out var bytes, out var mediaType) && bytes.Length > 0
-            && await UploadFrontImageAsync(storageId, bytes, mediaType, ct))
-            return ($"{storageId}/front.jpg", storageId);
+        // Stored covers are always JPEG; an inline image says what it is.
+        byte[]? bytes = null;
+        var mediaType = "image/jpeg";
+        if (DataUri.TryDecodeBase64(coverUrl, out var inline, out var declared))
+            (bytes, mediaType) = (inline, declared);
+        else if (covers is not null)
+            bytes = await covers.ReadAsync(coverUrl, ct);
 
-        // No cover, an unfetchable data URI we couldn't upload, or a non-image value — omit it.
-        return ("", storageId);
+        if (bytes is { Length: > 0 } && await UploadImageAsync(side, storageId, bytes, mediaType, ct))
+            return $"{storageId}/{side}.jpg";
+
+        // No image, one we couldn't upload, or a value that isn't an image — omit it.
+        return "";
     }
 
-    /// <summary>POST the cover bytes to the authed front-image upload endpoint (keyed by storageId), replaying
-    /// the session cookie. The handler takes the first file of the multipart body, so the field name is
-    /// arbitrary; returns whether the upload succeeded (best-effort — the caller drops the cover on failure).</summary>
-    private async Task<bool> UploadFrontImageAsync(Guid storageId, byte[] bytes, string mediaType, CancellationToken ct)
+    /// <summary>POST image bytes to the authed upload endpoint for <paramref name="side"/> (keyed by storageId),
+    /// replaying the session cookie. The handler takes the first file of the multipart body, so the field name
+    /// is arbitrary; returns whether the upload succeeded (best-effort — the caller drops the image on failure).</summary>
+    private async Task<bool> UploadImageAsync(string side, Guid storageId, byte[] bytes, string mediaType, CancellationToken ct)
     {
         try
         {
@@ -354,9 +364,9 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
             var file = new ByteArrayContent(bytes);
             if (MediaTypeHeaderValue.TryParse(mediaType, out var parsed))
                 file.Headers.ContentType = parsed;
-            content.Add(file, "front", "front.jpg");
+            content.Add(file, side, $"{side}.jpg");
 
-            using var req = new HttpRequestMessage(HttpMethod.Post, $"{BaseUrl.TrimEnd('/')}/api/contribute/images/front/upload/{storageId}")
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"{BaseUrl.TrimEnd('/')}/api/contribute/images/{side}/upload/{storageId}")
             {
                 Content = content,
             };

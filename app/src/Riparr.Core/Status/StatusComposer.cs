@@ -52,7 +52,7 @@ public static class StatusComposer
                 queuePaused),
             // Jobs live in memory, so they cover rips since Riparr started; release history covers the ones before.
             last is null ? historyLastRip : new StatusLastRip(
-                last.Id, ReleaseName(last), last.DiscNumber, last.Status, last.CompletedAt!.Value, last.CoverUrl, JobError(last)),
+                last.Id, ReleaseName(last), last.DiscNumber, last.Status, last.CompletedAt!.Value, Releases.CoverUrls.ForApi(last.CoverUrl), JobError(last)),
             releases,
             tasks ?? []);
     }
@@ -97,7 +97,7 @@ public static class StatusComposer
             release.DiscCount > 1 ? disc.DiscNumber : null,
             disc.RipState == RipDiscState.Ripped ? RipJobStatus.Completed : RipJobStatus.Failed,
             latest.At,
-            release.CoverUrl,
+            Releases.CoverUrls.ForApi(release.CoverUrl),
             disc.Titles.FirstOrDefault(t => t.Included && t.RipStatus == RipJobStatus.Failed)?.Error);
     }
 

@@ -36,7 +36,9 @@ public sealed record ContributionPlan(
     string? MediaType = null,
     // Box set: the TheDiscDB boxset (encoded) id this contribution belongs to — passed as the
     // optional boxsetId on createContribution so the per-movie contributions link into one set.
-    string? BoxsetId = null);
+    string? BoxsetId = null,
+    // The back of the box (a stored photo or a remote URL); optional on TheDiscDB.
+    string? BackCoverUrl = null);
 
 /// <summary>What a contribution falls back to for fields TheDiscDB wants but a release often lacks (Settings →
 /// TheDiscDB → Contributing). Blank or malformed settings come through as null, so they can't reach a submit.</summary>
@@ -135,7 +137,8 @@ public static partial class ContributionPlanBuilder
             SummaryText: BuildSummary(items),
             ExternalId: !string.IsNullOrWhiteSpace(release.TmdbId) ? release.TmdbId : null,
             ExternalProvider: !string.IsNullOrWhiteSpace(release.TmdbId) ? "TMDB" : null,
-            MediaType: release.MediaType);
+            MediaType: release.MediaType,
+            BackCoverUrl: release.BackCoverUrl);
     }
 
     /// <summary>

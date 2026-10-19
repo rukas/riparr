@@ -54,6 +54,11 @@ public sealed class Release
     public string? ReleaseSlug { get; set; }
     public string? ReleaseDate { get; set; }
     public string? CoverUrl { get; set; }
+
+    /// <summary>The back of the box: a photo stored by Riparr (<see cref="CoverUrls.Local"/>) or a remote URL.
+    /// Sent to TheDiscDB with the contribution; not copied into the library.</summary>
+    public string? BackCoverUrl { get; set; }
+
     public ReleaseSource? Source { get; set; }
 
     /// <summary>"Movie" or "Series" (DiscDB's media-item vocabulary); null when never determined.

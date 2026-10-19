@@ -39,6 +39,11 @@
             </a>
         }
 
+        @* The library search ("do I already have this?") — its own page, so it works as a phone bookmark. *@
+        <a class="iconbtn" href="search" title="Search your library" aria-label="Search your library">
+            <SearchIcon />
+        </a>
+
         @* Settings opens in place rather than routing: it's a dip-in-and-back surface, and opening
            it over the current page means a mid-workflow visit doesn't discard unsaved work. *@
         @* aria-expanded is spelled out rather than bound to the bool: Blazor renders a false bool
@@ -108,6 +113,25 @@
                                     }
                                 </dd>
                             }
+                            @if (PlexIndex.IsConfigured)
+                            {
+                                <dt>Plex</dt>
+                                <dd>
+                                    @if (PlexIndex.RefreshedAt is not null && PlexIndex.LastError is null)
+                                    {
+                                        <span class="badge bg-success">Yes</span>
+                                        <span class="text-secondary small ms-1">@PlexIndex.MovieCount movies, @PlexIndex.ShowCount shows</span>
+                                    }
+                                    else if (PlexIndex.LastError is { } plexError)
+                                    {
+                                        <span class="badge bg-warning text-dark" title="@plexError">Problem</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-secondary small">reading…</span>
+                                    }
+                                </dd>
+                            }
                             <dt>Extension</dt>
                             <dd>@ExtensionLabel()</dd>
                         </dl>
@@ -152,6 +176,7 @@
     [Inject] private DiscDbRecheckService Recheck { get; set; } = default!;
     [Inject] private NavigationManager Nav { get; set; } = default!;
     [Inject] private Riparr.Infrastructure.Promotion.PromotionService Promoter { get; set; } = default!;
+    [Inject] private Riparr.Infrastructure.Plex.PlexLibraryIndex PlexIndex { get; set; } = default!;
 
     private string? _logoPath;
     private int _reidentifiedCount;
