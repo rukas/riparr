@@ -36,7 +36,9 @@ public sealed record ContributionPlan(
     string? MediaType = null,
     // Box set: the TheDiscDB boxset (encoded) id this contribution belongs to — passed as the
     // optional boxsetId on createContribution so the per-movie contributions link into one set.
-    string? BoxsetId = null);
+    string? BoxsetId = null,
+    // The back of the box (a stored photo or a remote URL); optional on TheDiscDB.
+    string? BackCoverUrl = null);
 
 /// <summary>The createBoxset payload for a box-set release: set-level identity only — a boxset has
 /// no external (TMDB) id of its own; each member movie's contribution carries one.</summary>
@@ -123,7 +125,8 @@ public static partial class ContributionPlanBuilder
             SummaryText: BuildSummary(items),
             ExternalId: !string.IsNullOrWhiteSpace(release.TmdbId) ? release.TmdbId : null,
             ExternalProvider: !string.IsNullOrWhiteSpace(release.TmdbId) ? "TMDB" : null,
-            MediaType: release.MediaType);
+            MediaType: release.MediaType,
+            BackCoverUrl: release.BackCoverUrl);
     }
 
     /// <summary>
