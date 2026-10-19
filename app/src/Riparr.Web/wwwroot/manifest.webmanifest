@@ -1,0 +1,14 @@
+{
+  "name": "Riparr",
+  "short_name": "Riparr",
+  "description": "Rip discs, and check your library before buying another.",
+  "start_url": "search",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#12141a",
+  "theme_color": "#7c5cff",
+  "icons": [
+    { "src": "favicon.png", "sizes": "128x128", "type": "image/png" },
+    { "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

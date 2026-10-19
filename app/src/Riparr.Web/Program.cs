@@ -74,6 +74,7 @@ app.MapStaticAssets();
 app.MapMediaEndpoints();
 app.MapContributionEndpoints();
 app.MapStatusEndpoints();
+app.MapLibraryEndpoints();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
