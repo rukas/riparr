@@ -18,7 +18,7 @@ from custom_components.riparr.api import RiparrAuthError, parse_sse
 from custom_components.riparr.const import DOMAIN, EVENT_RIPARR
 from custom_components.riparr.coordinator import drive_identifier, server_identifier
 
-from .conftest import HW0, FakeStream
+from .conftest import HW0, URL, FakeStream
 
 
 async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
@@ -272,3 +272,24 @@ async def test_drives_set_up_by_position_move_to_their_hardware_id(
     device = devices.async_get(old_device.id)
     assert drive_identifier(config_entry.entry_id, HW0) in device.identifiers
     assert device.name == "Riparr drive Upstairs"
+
+
+async def test_cover_photos_stored_on_riparr_get_its_address(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_riparr: Any, status: dict[str, Any]
+) -> None:
+    # A cover photographed with Riparr comes as a path on the server; Home Assistant needs the whole URL.
+    _, stream = mock_riparr
+    events: list[Event] = async_capture_events(hass, EVENT_RIPARR)
+    await _setup(hass, config_entry)
+
+    status["lastRip"]["coverUrl"] = "covers/abc/front.jpg?v=1"
+    await stream.queue.put(("status", status))
+    await stream.queue.put(
+        ("rip_started", {"type": "rip_started", "driveIndex": 0, "release": "Heat (1995)",
+                         "coverUrl": "covers/abc/front.jpg?v=1"})
+    )
+    await hass.async_block_till_done()
+
+    expected = f"{URL}/covers/abc/front.jpg?v=1"
+    assert _state(hass, config_entry, "sensor", "last_rip").attributes["cover_url"] == expected
+    assert events[-1].data["cover_url"] == expected

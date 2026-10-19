@@ -252,6 +252,63 @@
     </p>
 </section>
 
+@* ---------------- Library search ---------------- *@
+<section class="mb-5">
+    <h2 id="search" class="h3 border-bottom pb-1"><span class="kicker">Reference</span> Search, barcodes &amp; box photos</h2>
+    <p>
+        <a href="search">Search</a> (the magnifier in the top bar) answers “do I already have this?” — handy in a shop
+        full of used discs. Type a title, a UPC or an ASIN, or press <strong>Scan</strong> to read the barcode on the
+        box. Each result shows what Riparr has (the discs you've scanned or ripped, and their formats) and what Plex
+        has (the resolutions of its files, and for TV the seasons and episode counts), with a verdict:
+    </p>
+    <ul>
+        <li><strong>You have it</strong> — in Riparr or Plex, in a format at least as good.</li>
+        <li><strong>Upgrade</strong> — a scanned barcode is a better format than what you own (a 4K disc when Plex
+            has 1080p, a Blu-ray when you only have the DVD). Plex only knows a file's resolution, so formats are
+            compared as SD (DVD), HD (Blu-ray) and 4K.</li>
+        <li><strong>Not in your library</strong> — a barcode TheDiscDB knows, which neither Riparr nor Plex has.</li>
+    </ul>
+    <p>
+        A barcode is looked up in TheDiscDB to learn what it is; a barcode TheDiscDB doesn't know only finds a
+        release you've ripped with that UPC, so search by title instead. Plex is read once and refreshed in the
+        background (<button type="button" class="linkish" @onclick='() => Ui.OpenSettings("plex")'>Settings → Plex</button>),
+        so a search doesn't wait on it.
+    </p>
+
+    <h5 class="mt-3">On your phone</h5>
+    <p>
+        Open Riparr on the phone and use <strong>Add to Home Screen</strong> — it opens straight to the search, full
+        screen. Away from home, reach it over your VPN (WireGuard on a UniFi gateway, Tailscale, …). Don't open
+        Riparr's port to the internet: it has no login.
+    </p>
+    <p>
+        <strong>Scanning.</strong> On a plain <code>http://</code> address, <strong>Scan</strong> opens the camera to
+        take a photo of the barcode, and Riparr reads it. Phones only allow a <em>live</em> viewfinder on a secure
+        (<code>https://</code>) page; there, <strong>Scan</strong> reads the barcode as soon as it's in view. To get
+        HTTPS without opening anything to the internet:
+    </p>
+    <ul class="small">
+        <li>Give Riparr a hostname that points at its <em>LAN</em> address — a free DuckDNS subdomain or a domain you
+            own — and get a Let's Encrypt certificate with a <strong>DNS challenge</strong> (it proves you own the name
+            through DNS, so no port is opened).</li>
+        <li>Put a reverse proxy in front of Riparr with that certificate: Nginx Proxy Manager, SWAG or Caddy (all in
+            Unraid's Community Apps). Turn on <strong>WebSocket support</strong> — Riparr's pages need it.</li>
+        <li>If the name doesn't resolve over the VPN, add it as a local DNS record on the gateway (UniFi: Settings →
+            Routing → DNS) and make sure VPN clients use the gateway for DNS.</li>
+    </ul>
+
+    <h5 class="mt-3">Box photos</h5>
+    <p class="mb-0">
+        A release's editor (Contributions) has a front and a back cover, each with <strong>Take photo</strong> — on a
+        phone it opens the camera — and <strong>Upload image</strong>. Search results link to a phone-sized page for
+        the same two photos (<strong>Photos</strong>), and a photo saved on one device shows up on any other that has
+        the release open. The editor's <strong>UPC</strong> box has a scan button too, the same scanner as the search. Photos are
+        turned upright, scaled down and stored in Riparr's data folder (<code>covers/</code>); the front is the
+        release's cover, and both go to TheDiscDB with the contribution. A photo of the back also fills in the UPC from
+        its barcode when the release has none.
+    </p>
+</section>
+
 @* ---------------- Settings ---------------- *@
 <section class="mb-5">
     <h2 id="settings" class="h3 border-bottom pb-1"><span class="kicker">Reference</span> Settings</h2>
@@ -288,6 +345,10 @@
                 <tr>
                     <td><strong>Naming templates</strong></td>
                     <td>Sonarr/Radarr-style format tokens for movie/series folders and files, each with a live preview. See tokens below.</td>
+                </tr>
+                <tr>
+                    <td><strong>Plex — Sign in with Plex</strong></td>
+                    <td>Lets <a href="search">Search</a> check what's in Plex: sign in on Plex's own page and Riparr finds your server's address itself. Read-only; not signed in leaves Plex out.</td>
                 </tr>
                 <tr>
                     <td><strong>TheDiscDB — API / Image URLs</strong></td>
@@ -393,6 +454,7 @@
         ("contributions", "4 · Name, promote & contribute"),
         ("play", "5 · Play rips in VLC"),
         ("rips", "Rips & the home page"),
+        ("search", "Search, barcodes & box photos"),
         ("settings", "Settings"),
         ("deploy", "Deployment (Docker / Unraid)"),
         ("troubleshooting", "Troubleshooting"),

@@ -19,6 +19,8 @@
        column; the vh cap keeps the whole dialog on screen on a laptop. */
     width: min(58rem, calc(100vw - 2rem));
     height: min(42rem, calc(100vh - 3rem));
+    /* dvh is the height actually visible: on a phone, 100vh is measured as if the address bar were hidden. */
+    height: min(42rem, calc(100dvh - 3rem));
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -40,6 +42,10 @@
 
 @keyframes settings-rise {
     from { opacity: 0; transform: translate(-50%, calc(-50% + 8px)); }
+}
+
+@keyframes settings-rise-pinned {
+    from { opacity: 0; transform: translateY(8px); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -225,9 +231,17 @@
 /* Narrow screens: the rail becomes a scrolling strip above the panel, and the dialog
    goes near-fullscreen since there's no page worth showing around it. */
 @media (max-width: 700px) {
+    /* Pinned to the top rather than centred: a fixed dialog taller than the visible screen would put its
+       title and close button under the browser's address bar, where no scrolling reaches. */
     .settings-dialog {
-        width: calc(100vw - 1rem);
-        height: calc(100vh - 1.5rem);
+        top: 0.5rem;
+        left: 0.5rem;
+        right: 0.5rem;
+        transform: none;
+        width: auto;
+        height: calc(100vh - 1rem);
+        height: calc(100dvh - 1rem);
+        animation-name: settings-rise-pinned;
     }
 
     .settings-body {

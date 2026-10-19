@@ -592,3 +592,69 @@ h1:focus {
 .release-choice img, .release-choice-blank { grid-row: 1 / 3; width: 1.8rem; height: 2.5rem; object-fit: cover; border-radius: .2rem; background: var(--bs-secondary-bg); }
 .release-choice-name { font-weight: 600; font-size: .9rem; }
 .release-choice-meta { font-size: .78rem; color: var(--bs-secondary-color); }
+
+/* ---- Library search (/search) — phone first ---- */
+.lib-search { max-width: 46rem; }
+.lib-searchbar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: stretch; }
+.lib-searchbar input[type="search"] { flex: 1 1 14rem; min-width: 0; font-size: 1.05rem; padding: .55rem .8rem; }
+.lib-searchbar .btn { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; }
+.barcode-icon { width: 1.15em; height: 1.15em; flex: none; }
+.scan-btn { display: inline-flex; align-items: center; gap: .4rem; }
+.scanner-error { flex-basis: 100%; }
+.lib-note { margin-top: .75rem; padding: .45rem .7rem; border-radius: .4rem; font-size: .85rem; color: var(--bs-secondary-color); background: var(--bs-tertiary-bg); }
+.lib-empty { margin-top: 1rem; color: var(--bs-secondary-color); }
+.lib-product { display: flex; gap: .85rem; align-items: flex-start; margin-top: 1rem; padding: .75rem; border: 1px solid rgba(var(--bs-primary-rgb), .45); border-radius: var(--bs-border-radius); background: var(--rip-accent-subtle); }
+.lib-product-text { min-width: 0; }
+.lib-kicker { font-size: .75rem; color: var(--bs-secondary-color); font-variant-numeric: tabular-nums; }
+.lib-product-title { font-weight: 650; font-size: 1.05rem; }
+.lib-product-sub { font-size: .85rem; color: var(--bs-secondary-color); }
+.lib-formats { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .35rem; }
+.lib-format, .lib-type, .lib-season { display: inline-block; padding: .05rem .45rem; border-radius: 999px; font-size: .72rem; font-weight: 600; background: var(--bs-secondary-bg); border: 1px solid var(--bs-border-color); white-space: nowrap; }
+.lib-hits { display: flex; flex-direction: column; gap: .6rem; margin-top: 1rem; }
+.lib-hit { display: flex; gap: .85rem; padding: .75rem; border: 1px solid var(--bs-border-color); border-left-width: 4px; border-radius: var(--bs-border-radius); background: var(--rip-surface); }
+.lib-hit.verdict-have { border-left-color: var(--bs-success); }
+.lib-hit.verdict-upgrade { border-left-color: var(--bs-warning); }
+.lib-hit.verdict-missing { border-left-color: var(--bs-border-color); }
+.lib-thumb { width: 3.6rem; height: 5.1rem; object-fit: cover; border-radius: .3rem; flex: none; background: var(--bs-secondary-bg); }
+.lib-thumb-blank { display: grid; place-items: center; font-size: 1.4rem; }
+.lib-hit-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .3rem; }
+.lib-hit-head { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; }
+.lib-hit-title { font-weight: 650; }
+.lib-verdict { font-size: .85rem; font-weight: 600; }
+.verdict-have .lib-verdict { color: var(--bs-success-text-emphasis); }
+.verdict-upgrade .lib-verdict { color: var(--bs-warning-text-emphasis); }
+.verdict-missing .lib-verdict { color: var(--bs-secondary-color); }
+.lib-source { display: flex; align-items: baseline; gap: .5rem; font-size: .85rem; }
+.lib-source-name { flex: none; width: 3.4rem; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--bs-secondary-color); }
+.lib-source-detail { flex: 1; min-width: 0; }
+.lib-source-link { flex: none; font-size: .8rem; }
+.lib-source-missing .lib-source-detail { color: var(--bs-secondary-color); }
+.lib-seasons { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .25rem; }
+@media (max-width: 560px) {
+    .lib-btn-label { display: none; }
+    .lib-searchbar input[type="search"] { flex-basis: 100%; }
+    .lib-searchbar .btn { flex: 1; justify-content: center; }
+}
+
+/* Live barcode viewfinder. */
+.scanner-panel { flex-basis: 100%; margin-top: .25rem; padding: .6rem; border: 1px solid var(--bs-border-color); border-radius: var(--bs-border-radius); background: var(--rip-surface); }
+.scanner-frame { position: relative; overflow: hidden; border-radius: .4rem; background: #000; aspect-ratio: 4 / 3; max-height: 60vh; }
+.scanner-video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scanner-guide { position: absolute; left: 12%; right: 12%; top: 35%; bottom: 35%; border: 2px solid rgba(255, 255, 255, .85); border-radius: .4rem; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .3); }
+.scanner-hint { margin: .5rem 0 .25rem; font-size: .85rem; color: var(--bs-secondary-color); }
+.scanner-overlay { position: fixed; left: 1rem; right: 1rem; bottom: 1rem; z-index: 1050; max-width: 32rem; margin: 0 auto; box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
+.upc-input { flex: 1 1 0; min-width: 0; }
+.scanner-actions { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+
+/* Box photos: one card per side. */
+.cover-capture-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: .75rem; }
+.cover-capture { display: flex; flex-direction: column; gap: .45rem; padding: .65rem; border: 1px solid var(--bs-border-color); border-radius: var(--bs-border-radius); background: var(--rip-surface); }
+.cover-capture-head { display: flex; align-items: baseline; justify-content: space-between; }
+.cover-capture-img { width: 100%; aspect-ratio: 3 / 4; object-fit: contain; border-radius: .35rem; background: var(--bs-secondary-bg); }
+.cover-capture-empty { display: grid; place-items: center; font-size: .85rem; color: var(--bs-secondary-color); }
+.cover-capture-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+
+/* Sign in with Plex — Plex's own amber, so it reads as their button. */
+.plex-signin-btn { background: #e5a00d; border-color: #e5a00d; color: #1f1f1f; font-weight: 600; }
+.plex-signin-btn:hover, .plex-signin-btn:focus-visible { background: #cc8f0b; border-color: #cc8f0b; color: #1f1f1f; }
+.plex-signin-btn:disabled { background: #e5a00d; border-color: #e5a00d; color: #1f1f1f; opacity: .6; }
