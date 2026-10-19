@@ -375,38 +375,37 @@
             {
                 <div class="form-text @(_plexMessageIsError ? "text-warning" : "text-success")" role="status">@_plexMessage</div>
             }
-            <div class="form-text">Your Plex password goes to Plex only; Riparr gets a token for reading the library.
-                Or fill in the two fields below yourself.</div>
+            @if (Locked("Plex:Token"))
+            {
+                <div class="form-text">The token is set by environment variable <code>@Env("Plex:Token")</code>.</div>
+            }
+            else if (!string.IsNullOrEmpty(_opts.Plex.Token))
+            {
+                <div class="form-text">
+                    Signed in.
+                    <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="SignOutOfPlex" disabled="@_plexBusy">Sign out</button>
+                </div>
+            }
+            else
+            {
+                <div class="form-text">Your Plex password goes to Plex only; Riparr gets a token that lets it read the library.</div>
+            }
         </div>
 
         <SettingText Label="Server address" Value="@_opts.Plex.BaseUrl" Mono
                      Placeholder="http://192.168.1.10:32400"
                      Locked="@Locked("Plex:BaseUrl")" EnvVar="@Env("Plex:BaseUrl")"
                      OnCommit='v => Save("Plex:BaseUrl", v)'>
-            <Hint>The address Riparr can reach Plex Media Server on — usually its LAN address and port <code>32400</code>.</Hint>
-        </SettingText>
-
-        <SettingText Label="Token" Type="password" Value="@_opts.Plex.Token" Mono
-                     Placeholder="X-Plex-Token"
-                     Locked="@Locked("Plex:Token")" EnvVar="@Env("Plex:Token")"
-                     OnCommit='v => Save("Plex:Token", v)'>
-            <Hint>
-                Filled in by <strong>Sign in with Plex</strong>. To find it yourself: open Plex Web
-                (<code>http://your-server:32400/web</code>) and sign in, press <kbd>F12</kbd>, and in the
-                <strong>Console</strong> tab run <code>localStorage.getItem('myPlexAccessToken')</code> — paste what it
-                prints, without the quotes. It's as good as your Plex password, so keep it to yourself.
-                <a href="https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/" target="_blank" rel="noopener">Other ways ↗</a>
-                @if (string.IsNullOrEmpty(_opts.Plex.Token))
-                {
-                    <span class="text-success fw-semibold">&nbsp;Not set.</span>
-                }
-            </Hint>
+            <Hint>Filled in automatically when you sign in — Riparr picks the first address your server reports that it can
+                read the library through. Change it only if Riparr can't reach that one (Plex in a Docker container on bridge
+                networking can report an address only the container knows; use the server's LAN address and port
+                <code>32400</code>).</Hint>
         </SettingText>
 
         <SettingText Label="Refresh every (minutes)" Type="number" Min="1" Step="1" Value="@Fmt(_opts.Plex.RefreshMinutes)"
                      Locked="@Locked("Plex:RefreshMinutes")" EnvVar="@Env("Plex:RefreshMinutes")"
                      OnCommit='v => SaveNumber("Plex:RefreshMinutes", v)'>
-            <Hint>Riparr keeps a copy of the library list so a search doesn't wait on Plex. Changing the address or token reads it again straight away.</Hint>
+            <Hint>Riparr keeps a copy of the library list so a search doesn't wait on Plex. Signing in or changing the address reads it again straight away.</Hint>
         </SettingText>
 
         <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -915,6 +914,16 @@
     }
 
     private void CancelPlexSignIn() => _plexSignIn?.Cancel();
+
+    // Forget the token (the address stays, so signing in again lands on the same server). Plex itself keeps
+    // Riparr under Authorized Devices until it's removed there.
+    private void SignOutOfPlex()
+    {
+        Save("Plex:Token", null);
+        _plexServers = null;
+        _plexMessageIsError = false;
+        _plexMessage = "Signed out. To revoke Riparr's access in Plex too, remove it under Settings → Authorized Devices on plex.tv.";
+    }
 
     private async Task ClosePlexPopupAsync()
     {

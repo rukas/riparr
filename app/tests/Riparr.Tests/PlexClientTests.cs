@@ -100,7 +100,7 @@ public class PlexClientTests
     }
 
     [Fact]
-    public async Task A_rejected_token_says_so()
+    public async Task A_rejected_token_asks_to_sign_in_again()
     {
         var (client, handler) = Client();
         handler.Status = HttpStatusCode.Unauthorized;
@@ -108,7 +108,7 @@ public class PlexClientTests
         var result = await client.GetLibraryAsync();
 
         Assert.False(result.Ok);
-        Assert.Contains("token", result.Error);
+        Assert.Contains("Sign in with Plex", result.Error);
     }
 
     [Fact]
