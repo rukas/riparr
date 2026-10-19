@@ -34,7 +34,8 @@ public sealed partial class RipJobWorker(
     AiIdentifyService? aiIdentify = null,
     EpisodeSplitService? episodeSplits = null,
     RiparrEventHub? events = null,
-    RipQueuePause? pause = null) : BackgroundService
+    RipQueuePause? pause = null,
+    ICoverStore? covers = null) : BackgroundService
 {
     // Tail of the processing chain per drive index; touched only from the dispatcher loop.
     private readonly Dictionary<int, Task> _driveTails = [];
@@ -364,7 +365,7 @@ public sealed partial class RipJobWorker(
             e.Data["releaseId"] = release.Id;
             e.Data["release"] = StatusComposer.ReleaseName(job);
             e.Data["discCount"] = release.DiscCount;
-            e.Data["coverUrl"] = release.CoverUrl ?? job.CoverUrl;
+            e.Data["coverUrl"] = CoverUrls.ForApi(release.CoverUrl ?? job.CoverUrl);
             events.Publish(e);
         }
         catch (Exception ex)
@@ -450,15 +451,16 @@ public sealed partial class RipJobWorker(
 
         try
         {
-            // A user-uploaded cover rides inline as a data: URI (no http fetch); http(s) covers
+            // A cover Riparr holds (a stored photo, or an older inline data: image) is copied; http(s) covers
             // (Amazon/DiscDB) are downloaded.
-            byte[] bytes;
-            if (DataUri.TryDecodeBase64(job.CoverUrl, out var inline))
+            byte[]? bytes = covers is not null ? await covers.ReadAsync(job.CoverUrl, ct) : null;
+            if (bytes is null && DataUri.TryDecodeBase64(job.CoverUrl, out var inline))
             {
                 bytes = inline;
             }
-            else
+            else if (bytes is null)
             {
+                if (!job.CoverUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return;
                 using var client = httpClientFactory.CreateClient();
                 client.Timeout = TimeSpan.FromSeconds(30);
                 bytes = await client.GetByteArrayAsync(job.CoverUrl, ct);

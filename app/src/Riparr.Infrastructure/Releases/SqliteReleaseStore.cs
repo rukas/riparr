@@ -87,6 +87,7 @@ public sealed class SqliteReleaseStore : IReleaseStore
         //   RipComplete          — user marked a partly-ripped catalogued release done (NULL reads as false)
         //   ContributionSkipped  — user opted out of contributing (NULL reads as false)
         //   MoviesJson           — explicit box-set movie list (NULL reads as empty; legacy sets migrate on read)
+        //   BackCoverUrl         — photo of the back of the box
         string[] additiveColumns =
         [
             "MediaType TEXT",
@@ -98,6 +99,7 @@ public sealed class SqliteReleaseStore : IReleaseStore
             "RipComplete INTEGER",
             "ContributionSkipped INTEGER",
             "MoviesJson TEXT",
+            "BackCoverUrl TEXT",
         ];
         foreach (var column in additiveColumns)
         {
@@ -151,11 +153,13 @@ public sealed class SqliteReleaseStore : IReleaseStore
             INSERT OR REPLACE INTO releases
                 (Id, MediaTitle, Year, Upc, Asin, RegionCode, Locale, ReleaseTitle, ReleaseSlug, ReleaseDate,
                  CoverUrl, Source, MediaType, Identified, MediaFolder, CatalogDiscCount, Status, CreatedAt, UpdatedAt, DiscsJson,
-                 PromotedAt, TmdbId, IsBoxset, BoxsetContributionId, ReidentifiedAt, RipComplete, ContributionSkipped, MoviesJson)
+                 PromotedAt, TmdbId, IsBoxset, BoxsetContributionId, ReidentifiedAt, RipComplete, ContributionSkipped, MoviesJson,
+                 BackCoverUrl)
             VALUES
                 ($id, $title, $year, $upc, $asin, $region, $locale, $relTitle, $relSlug, $relDate,
                  $cover, $source, $mediaType, $identified, $folder, $catalogCount, $status, $created, $updated, $discs,
-                 $promotedAt, $tmdbId, $isBoxset, $boxsetContributionId, $reidentifiedAt, $ripComplete, $contributionSkipped, $movies);
+                 $promotedAt, $tmdbId, $isBoxset, $boxsetContributionId, $reidentifiedAt, $ripComplete, $contributionSkipped, $movies,
+                 $backCover);
             """;
         cmd.Parameters.AddWithValue("$id", release.Id.ToString());
         cmd.Parameters.AddWithValue("$title", (object?)release.MediaTitle ?? DBNull.Value);
@@ -188,6 +192,7 @@ public sealed class SqliteReleaseStore : IReleaseStore
         cmd.Parameters.AddWithValue("$movies", release.Movies.Count > 0
             ? JsonSerializer.Serialize(release.Movies, JsonOptions)
             : DBNull.Value);
+        cmd.Parameters.AddWithValue("$backCover", (object?)release.BackCoverUrl ?? DBNull.Value);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
@@ -277,7 +282,8 @@ public sealed class SqliteReleaseStore : IReleaseStore
     private const string Columns =
         "Id, MediaTitle, Year, Upc, Asin, RegionCode, Locale, ReleaseTitle, ReleaseSlug, ReleaseDate, " +
         "CoverUrl, Source, Identified, MediaFolder, CatalogDiscCount, Status, CreatedAt, UpdatedAt, DiscsJson, " +
-        "MediaType, PromotedAt, TmdbId, IsBoxset, BoxsetContributionId, ReidentifiedAt, RipComplete, ContributionSkipped, MoviesJson";
+        "MediaType, PromotedAt, TmdbId, IsBoxset, BoxsetContributionId, ReidentifiedAt, RipComplete, ContributionSkipped, MoviesJson, " +
+        "BackCoverUrl";
 
     // Read by column name (not ordinal): adding a column or reordering the SELECT list can no longer
     // silently shift every field and corrupt the mapping — a wrong/missing name throws instead.
@@ -300,6 +306,7 @@ public sealed class SqliteReleaseStore : IReleaseStore
             ReleaseSlug = Str("ReleaseSlug"),
             ReleaseDate = Str("ReleaseDate"),
             CoverUrl = Str("CoverUrl"),
+            BackCoverUrl = Str("BackCoverUrl"),
             Source = Str("Source") is { } src && Enum.TryParse<Core.Models.ReleaseSource>(src, out var parsedSrc)
                 ? parsedSrc
                 : null,
