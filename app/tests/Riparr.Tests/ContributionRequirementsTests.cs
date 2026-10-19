@@ -43,4 +43,54 @@ public class ContributionRequirementsTests
         release.Movies[1].TmdbId = "419680";
         Assert.Empty(ContributionRequirements.Missing(release));
     }
+
+    [Fact]
+    public void Locale_and_region_are_optional_but_normalized_when_set()
+    {
+        var release = new Release
+        {
+            MediaTitle = "Heat", Year = 1995, TmdbId = "949", Upc = "024543617631",
+            ReleaseDate = "2017-05-16", CoverUrl = "https://example.com/front.jpg",
+        };
+
+        Assert.Empty(ContributionRequirements.Missing(release)); // blank is fine: nothing to go on, nothing sent
+
+        release.Locale = "en-GB";
+        release.RegionCode = "b";
+        Assert.Empty(ContributionRequirements.Missing(release)); // normalized: en-gb, B
+    }
+
+    [Theory]
+    [InlineData("english", "1", "Locale")]       // not language-country
+    [InlineData("de", "2", "Locale")]            // a language doesn't say which market
+    [InlineData("en-us", "Regin free", "Region code")]
+    [InlineData("en-us", "A,1", "Region code")]  // Blu-ray and DVD regions mixed up in one set
+    public void Malformed_values_block_the_submit(string locale, string region, string blocked)
+    {
+        var release = new Release
+        {
+            MediaTitle = "Heat", Year = 1995, TmdbId = "949", Upc = "024543617631",
+            ReleaseDate = "2017-05-16", CoverUrl = "https://example.com/front.jpg", Locale = locale, RegionCode = region,
+        };
+
+        Assert.Equal([blocked], ContributionRequirements.Missing(release));
+    }
+
+    [Theory]
+    [InlineData("ABC", "A,B,C")]
+    [InlineData("A + B", "A,B")]
+    [InlineData("region free", "Region free")]
+    [InlineData("0", "Region free")]
+    [InlineData("2,1", "1,2")]
+    [InlineData("A,B,C; 1", "A,B,C; 1")]
+    [InlineData("Regin free", "Regin free")] // left alone, and invalid
+    public void Region_codes_are_spelled_one_way(string input, string expected) =>
+        Assert.Equal(expected, ReleaseRegionChoices.NormalizeRegionCode(input));
+
+    [Theory]
+    [InlineData("en_US", "en-us")]
+    [InlineData("en-uk", "en-gb")]
+    [InlineData(" DE-de ", "de-de")]
+    public void Locales_are_spelled_one_way(string input, string expected) =>
+        Assert.Equal(expected, ReleaseRegionChoices.NormalizeLocale(input));
 }

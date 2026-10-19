@@ -101,6 +101,9 @@
       "background_tasks": {
         "name": "Background tasks"
       },
+      "library_copy_progress": {
+        "name": "Library copy progress"
+      },
       "library_used_space": {
         "name": "{library} used"
       }

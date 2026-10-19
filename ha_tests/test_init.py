@@ -72,9 +72,18 @@ async def test_setup_creates_server_and_drive_entities(
     assert _state(hass, config_entry, "binary_sensor", "host_problem").state == "off"
     assert _state(hass, config_entry, "binary_sensor", "busy").state == "on"
     tasks = _state(hass, config_entry, "sensor", "background_tasks")
-    assert tasks.state == "1"
+    assert tasks.state == "2"
     assert tasks.attributes["tasks"][0]["task"] == "AI suggestions"
-    assert tasks.attributes["summary"] == "MYSTERY_TEAM: Asking the AI (1 of 3)"
+    assert "percent" not in tasks.attributes["tasks"][0]
+    assert tasks.attributes["tasks"][1]["percent"] == 25
+    assert tasks.attributes["summary"] == (
+        "MYSTERY_TEAM: Asking the AI (1 of 3)\nHeat (1995): Copying file 1 of 2 (25%)"
+    )
+    copy = _state(hass, config_entry, "sensor", "library_copy_progress")
+    assert copy.state == "25"
+    assert copy.attributes["release"] == "Heat (1995)"
+    assert copy.attributes["speed_mb_s"] == 100.0
+    assert copy.attributes["finishes_at"] is not None
     assert _state(hass, config_entry, "image", "last_rip_cover") is not None
 
     # Each drive is its own device, under the server.

@@ -544,6 +544,34 @@
                             <input class="form-control form-control-sm @(ContributionPlanBuilder.IsConventionReleaseSlug(release.ReleaseSlug) ? "" : "border-warning")"
                                    @bind="release.ReleaseSlug" placeholder="@ReleaseSlugDefault(release)" />
                         </div>
+                        <div class="col-6 col-md-3">
+                            <label class="form-label form-label-sm text-muted mb-1"
+                                   title="Where this edition was sold, as TheDiscDB writes it: en-us, en-gb, de-de… Optional: filled from the DVD or the UPC's country when they say; otherwise left blank. Other… takes any well-formed value.">
+                                Locale
+                            </label>
+                            <ChoiceInput Small AriaLabel="Locale" Choices="ReleaseRegionChoices.Locales"
+                                         CssClass="@Needed(release, "Locale")"
+                                         Value="@release.Locale" ValueChanged="v => release.Locale = ReleaseRegionChoices.NormalizeLocale(v)"
+                                         DefaultLabel="@DerivedChoiceLabel(ContributionPlanBuilder.DerivedLocale(release))"
+                                         OtherPlaceholder="e.g. pt-pt" />
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <label class="form-label form-label-sm text-muted mb-1"
+                                   title="TheDiscDB mostly writes the market's DVD region number here, Blu-rays included (1 for the US and Canada, 2 for Europe and Japan), or Region free. Optional: filled from the DVD (its region, or the country it's rated for) or the UPC's country when they say; otherwise left blank.">
+                                Region code
+                            </label>
+                            <ChoiceInput Small AriaLabel="Region code" Choices="ReleaseRegionChoices.RegionCodes"
+                                         CssClass="@Needed(release, "Region code")"
+                                         Value="@release.RegionCode" ValueChanged="v => release.RegionCode = ReleaseRegionChoices.NormalizeRegionCode(v)"
+                                         DefaultLabel="@DerivedChoiceLabel(ContributionPlanBuilder.DerivedRegionCode(release))"
+                                         OtherPlaceholder="e.g. A,B" />
+                        </div>
+                        @foreach (var problem in new[] { LocaleProblem(release), RegionProblem(release) }.OfType<string>())
+                        {
+                            <div class="col-12">
+                                <div class="form-text text-warning mt-0 mb-0">@problem</div>
+                            </div>
+                        }
                         @if (!ContributionPlanBuilder.IsConventionReleaseSlug(release.ReleaseSlug))
                         {
                             <div class="col-12">
@@ -1244,6 +1272,8 @@
         yield return new("movies", System.Text.Json.JsonSerializer.Serialize(e.Movies), f => f.Movies = e.Movies);
         yield return new("release-date", e.ReleaseDate, f => f.ReleaseDate = string.IsNullOrWhiteSpace(e.ReleaseDate) ? null : e.ReleaseDate.Trim());
         yield return new("release-title", e.ReleaseTitle, f => f.ReleaseTitle = e.ReleaseTitle);
+        yield return new("locale", e.Locale, f => f.Locale = e.Locale);
+        yield return new("region", e.RegionCode, f => f.RegionCode = e.RegionCode);
         // TMDB id: blank clears it; an id or themoviedb.org URL is stored as the bare id (a URL also sets movie or
         // series). Unparseable text is ignored, so a bad externalId is never stored.
         yield return new("tmdb", e.TmdbId, f =>
@@ -1359,8 +1389,21 @@
     private bool Promoting => Promoter.IsPromoting(Release.Id);
 
     private string PromoteStatus => Promoter.ProgressFor(Release.Id) is { } p
-        ? $"Copying {p.FileName} ({p.Current}/{p.Total})…"
+        ? $"Copying {p.FileName} ({p.Current}/{p.Total}) · {p.Percent}%{CopyRate(p)}…"
         : "Preparing…";
+
+    // " · 112 MB/s, 6 min left" once a cross-volume copy has a rate; nothing for a same-volume rename.
+    private static string CopyRate(PromotionProgress p)
+    {
+        if (p.BytesPerSecond is not > 0) return "";
+        var rate = $" · {p.BytesPerSecond.Value / 1_000_000d:0} MB/s";
+        return p.EtaSeconds switch
+        {
+            null => rate,
+            < 60 => $"{rate}, under a minute left",
+            var s => $"{rate}, {Math.Ceiling(s.Value / 60d):0} min left",
+        };
+    }
 
     protected override void OnInitialized()
     {
@@ -2767,8 +2810,9 @@
         : string.IsNullOrWhiteSpace(m.TmdbId) ? ("Needs TMDB", "info")
         : ("Ready", "success");
 
-    // Outlines a release field TheDiscDB requires while it's empty (not once the user opted out of contributing).
-    private static string? Needed(Release release, string field) =>
+    // Outlines a release field TheDiscDB requires while it's empty or malformed (not once the user opted out of
+    // contributing).
+    private string? Needed(Release release, string field) =>
         !release.ContributionSkipped && ContributionRequirements.Missing(release).Contains(field) ? "border-warning" : null;
 
     // A disc is submit-ready when every included title has a name.
@@ -2954,6 +2998,21 @@
         set(stored);
         _saved[key] = stored;
     }
+
+    // The dropdowns' blank entry: what's submitted when nothing is picked — what the disc or UPC says, or nothing.
+    private static string DerivedChoiceLabel(DerivedValue? derived) =>
+        derived is null ? "Not set" : $"{derived.Value} — from {derived.Source}";
+
+    // Why a set locale / region code would block a submit, or null when it wouldn't (blank never does).
+    private static string? LocaleProblem(Release release) =>
+        ContributionPlanBuilder.ResolveLocale(release) is { } locale && !ReleaseRegionChoices.IsValidLocale(locale)
+            ? $"\"{locale}\" isn't a locale TheDiscDB uses — it needs a language and country, e.g. en-us, de-de. Fix it or pick Not set."
+            : null;
+
+    private static string? RegionProblem(Release release) =>
+        ContributionPlanBuilder.ResolveRegionCode(release) is { } region && !ReleaseRegionChoices.IsValidRegionCode(region)
+            ? $"\"{region}\" isn't a region code TheDiscDB uses — e.g. 1, B, A,B or Region free. Fix it or pick Not set."
+            : null;
 
     // The stored ReleaseDate (which may be a full ISO datetime from DiscDB) as yyyy-MM-dd for the date input.
     private static string ReleaseDateInput(Release release) =>

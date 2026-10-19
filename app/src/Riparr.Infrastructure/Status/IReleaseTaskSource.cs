@@ -1,3 +1,5 @@
+using Riparr.Core.Status;
+
 namespace Riparr.Infrastructure.Status;
 
 /// <summary>
@@ -12,6 +14,9 @@ public interface IReleaseTaskSource
 
     /// <summary>Releases with this work running now, and what it's doing ("Making contact sheets (3 of 30)").</summary>
     IReadOnlyDictionary<Guid, string> RunningTasks { get; }
+
+    /// <summary>Bytes done for a running task that measures itself that way (a promote's copy); null otherwise.</summary>
+    StatusTaskBytes? BytesFor(Guid releaseId) => null;
 
     /// <summary>Raised with the release id when its work starts, progresses or ends.</summary>
     event Action<Guid>? Changed;

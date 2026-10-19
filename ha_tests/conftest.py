@@ -83,6 +83,17 @@ STATUS: dict[str, Any] = {
     "releases": {"needsNaming": 2, "needsDetails": 0, "readyToSubmit": 1, "readyToPromote": 0},
     "tasks": [
         {"releaseId": "b2", "release": "MYSTERY_TEAM", "kind": "ai_identify", "progress": "Asking the AI (1 of 3)"},
+        {
+            "releaseId": "c3",
+            "release": "Heat (1995)",
+            "kind": "promote",
+            "progress": "Copying file 1 of 2 (25%)",
+            "percent": 25,
+            "bytesDone": 10_000_000_000,
+            "bytesTotal": 40_000_000_000,
+            "bytesPerSecond": 100_000_000,
+            "etaSeconds": 300,
+        },
     ],
     "busy": True,
 }
