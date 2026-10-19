@@ -21,7 +21,8 @@ public sealed record RiparrMatch(
     string State,
     string? CoverUrl,
     string? BackCoverUrl,
-    string? Upc);
+    string? Upc,
+    string? ReleaseTitle = null);
 
 /// <summary>A Plex item that answers the search: the resolutions Plex holds and, for shows, the seasons.</summary>
 public sealed record PlexMatch(

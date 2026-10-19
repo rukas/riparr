@@ -98,6 +98,23 @@ public class CoverStoreTests : IDisposable
         Assert.Equal([release.Id], _covers.ListReleases());
     }
 
+    [Fact]
+    public async Task A_photo_its_release_no_longer_uses_is_deleted()
+    {
+        var store = new SqliteReleaseStore(TestOptionsMonitor.Of(new RiparrOptions { DataPath = _dataDir }), NullLogger<SqliteReleaseStore>.Instance);
+        var release = new Release { MediaTitle = "Heat", MediaFolder = "Heat (1995)" };
+        await store.UpsertAsync(release);
+        var front = await _covers.SaveAsync(release.Id, CoverSide.Front, new MemoryStream(Png(5, 5, SKColors.Red)));
+        await _covers.SaveAsync(release.Id, CoverSide.Back, new MemoryStream(Png(5, 5, SKColors.Blue)));
+        // The back photo was replaced by a remote image; the front is still in use.
+        await store.UpdateAsync(release.Id, r => { r.CoverUrl = front; r.BackCoverUrl = "https://example.com/back.jpg"; });
+
+        await new CoverMaintenanceWorker(store, _covers, NullLogger<CoverMaintenanceWorker>.Instance).RunOnceAsync(CancellationToken.None);
+
+        Assert.NotNull(_covers.GetPath(release.Id, CoverSide.Front));
+        Assert.Null(_covers.GetPath(release.Id, CoverSide.Back));
+    }
+
     [Theory]
     [InlineData(BarcodeFormat.UPC_A, "012569828704", 0)]
     [InlineData(BarcodeFormat.EAN_13, "5051892002271", 0)]
