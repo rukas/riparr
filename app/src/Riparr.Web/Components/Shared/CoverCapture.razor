@@ -1,0 +1,171 @@
+@using Riparr.Core.Abstractions
+@using Riparr.Core.Releases
+@inject ICoverStore Covers
+@inject IReleaseStore Releases
+@inject IBarcodeDecoder Decoder
+
+@* One side of the box (front or back) for a release: the current image, and buttons to take a photo or pick
+   one. Saves straight to the cover store and the release, so it works on its own page on a phone. A back
+   photo is also read for a barcode, which fills the release's UPC when it has none. *@
+
+<div class="cover-capture">
+    <div class="cover-capture-head">
+        <strong>@(Side == CoverSide.Front ? "Front" : "Back")</strong>
+        @if (!string.IsNullOrWhiteSpace(CurrentUrl))
+        {
+            <button type="button" class="btn btn-sm btn-link text-danger p-0" @onclick="RemoveAsync" disabled="@_busy">Remove</button>
+        }
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(CurrentUrl))
+    {
+        <img class="cover-capture-img" src="@CurrentUrl" alt="@(Side == CoverSide.Front ? "Front cover" : "Back cover")" />
+    }
+    else
+    {
+        <div class="cover-capture-img cover-capture-empty" aria-hidden="true">@(Side == CoverSide.Front ? "No front photo" : "No back photo")</div>
+    }
+
+    <div class="cover-capture-actions">
+        <label class="btn btn-sm btn-primary mb-0 @(_busy ? "disabled" : "")">
+            @(_busy ? "Saving…" : string.IsNullOrWhiteSpace(CurrentUrl) ? "Take photo" : "Retake")
+            <InputFile OnChange="OnFileAsync" accept="image/*" capture="environment" class="d-none" disabled="@_busy" />
+        </label>
+        <label class="btn btn-sm btn-outline-secondary mb-0 @(_busy ? "disabled" : "")">
+            Choose image…
+            <InputFile OnChange="OnFileAsync" accept="image/*" class="d-none" disabled="@_busy" />
+        </label>
+    </div>
+
+    @if (_message is not null)
+    {
+        <div class="form-text mt-1 mb-0 @(_messageIsError ? "text-warning" : "text-success")" role="status">@_message</div>
+    }
+    @if (_otherUpc is not null)
+    {
+        <div class="form-text mt-1 mb-0">
+            The barcode reads <code>@_otherUpc</code>, but this release has <code>@_currentUpc</code>.
+            <button type="button" class="btn btn-sm btn-link p-0 align-baseline" @onclick="UseScannedUpcAsync">Use @_otherUpc</button>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Guid ReleaseId { get; set; }
+    [Parameter, EditorRequired] public CoverSide Side { get; set; }
+    [Parameter] public string? CurrentUrl { get; set; }
+
+    /// <summary>Called after a save or removal with the release as stored.</summary>
+    [Parameter] public EventCallback<Release> OnChanged { get; set; }
+
+    private bool _busy;
+    private string? _message;
+    private bool _messageIsError;
+    private string? _otherUpc;
+    private string? _currentUpc;
+
+    // Scaled in the browser before upload: a phone photo is 3–8 MB, this makes it a few hundred KB.
+    private const int UploadEdge = 2400;
+    private const long MaxBytes = 25 * 1024 * 1024;
+
+    private async Task OnFileAsync(InputFileChangeEventArgs e)
+    {
+        _message = null;
+        _otherUpc = null;
+        var file = e.File;
+        if (!file.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+        {
+            Fail("That isn't an image — pick a JPG or PNG.");
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var resized = await file.RequestImageFileAsync("image/jpeg", UploadEdge, UploadEdge);
+            await using var upload = resized.OpenReadStream(MaxBytes);
+            using var buffer = new MemoryStream();
+            await upload.CopyToAsync(buffer);
+
+            buffer.Position = 0;
+            var url = await Covers.SaveAsync(ReleaseId, Side, buffer);
+            var scanned = Side == CoverSide.Back ? Decoder.Decode(buffer.ToArray()) : null;
+
+            var filledUpc = false;
+            var saved = await Releases.UpdateAsync(ReleaseId, r =>
+            {
+                if (Side == CoverSide.Front) r.CoverUrl = url;
+                else r.BackCoverUrl = url;
+                if (scanned is not null && string.IsNullOrWhiteSpace(r.Upc))
+                {
+                    r.Upc = scanned;
+                    filledUpc = true;
+                }
+            });
+            if (saved is null)
+            {
+                Covers.Delete(ReleaseId, Side);
+                Fail("This release no longer exists.");
+                return;
+            }
+
+            _messageIsError = false;
+            _message = "Saved.";
+            if (filledUpc)
+                _message = $"Saved. UPC set to {scanned} from the barcode.";
+            else if (scanned is not null && UpcCode.Same(saved.Upc, scanned))
+                _message = "Saved. The barcode matches the release's UPC.";
+            else if (scanned is not null)
+            {
+                // Never overwrite a UPC on a guess — a sticker or a second barcode can read differently.
+                _otherUpc = scanned;
+                _currentUpc = saved.Upc;
+            }
+            Covers.Announce(ReleaseId);
+            await OnChanged.InvokeAsync(saved);
+        }
+        catch (InvalidDataException ex)
+        {
+            Fail(ex.Message);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or JSException)
+        {
+            Fail($"Couldn't save the photo: {ex.Message}");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RemoveAsync()
+    {
+        _message = null;
+        _otherUpc = null;
+        var saved = await Releases.UpdateAsync(ReleaseId, r =>
+        {
+            if (Side == CoverSide.Front) r.CoverUrl = null;
+            else r.BackCoverUrl = null;
+        });
+        Covers.Delete(ReleaseId, Side);
+        Covers.Announce(ReleaseId);
+        if (saved is not null) await OnChanged.InvokeAsync(saved);
+    }
+
+    private async Task UseScannedUpcAsync()
+    {
+        var upc = _otherUpc;
+        _otherUpc = null;
+        var saved = await Releases.UpdateAsync(ReleaseId, r => r.Upc = upc);
+        _messageIsError = false;
+        _message = $"UPC set to {upc}.";
+        Covers.Announce(ReleaseId);
+        if (saved is not null) await OnChanged.InvokeAsync(saved);
+    }
+
+    private void Fail(string message)
+    {
+        _messageIsError = true;
+        _message = message;
+    }
+}
