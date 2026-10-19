@@ -11,6 +11,11 @@
     --rip-accent-active: #5b3bd6;
     --rip-accent-subtle: rgba(124, 92, 255, 0.14);
 
+    /* Wish list — pink, so "on your list" never reads as have/upgrade. */
+    --rip-wish: #d6337f;
+    --rip-wish-text: #a8215f;
+    --rip-wish-subtle: rgba(214, 51, 127, 0.1);
+
     --bs-primary: var(--rip-accent);
     --bs-primary-rgb: 124, 92, 255;
 
@@ -50,6 +55,10 @@
     --rip-surface: #191c24;
     --rip-surface-raised: #20242e;
 
+    --rip-wish: #f06aa8;
+    --rip-wish-text: #f7a1c9;
+    --rip-wish-subtle: rgba(240, 106, 168, 0.14);
+
     --bs-link-color: #9d85ff;
     --bs-link-color-rgb: 157, 133, 255;
     --bs-link-hover-color: #b3a0ff;
@@ -57,6 +66,9 @@
 }
 
 [data-bs-theme="light"] {
+    --rip-wish: #d6337f;
+    --rip-wish-text: #a8215f;
+    --rip-wish-subtle: rgba(214, 51, 127, 0.1);
     --rip-surface: #ffffff;
     --rip-surface-raised: #f6f6f9;
 }
@@ -630,6 +642,45 @@ h1:focus {
 .lib-source-link { flex: none; font-size: .8rem; }
 .lib-source-missing .lib-source-detail { color: var(--bs-secondary-color); }
 .lib-seasons { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .25rem; }
+
+/* UPCitemdb's name for a UPC TheDiscDB doesn't know (Contributions editor). */
+.upc-suggestion { font-size: .82rem; padding: .35rem .6rem; border-radius: .4rem; background: var(--rip-accent-subtle); }
+
+/* Wish list: its own colour (pink) on search hits and the /wishlist page. */
+.lib-hit.verdict-wish { border-left-color: var(--rip-wish); background: linear-gradient(90deg, var(--rip-wish-subtle), transparent 60%), var(--rip-surface); }
+.verdict-wish .lib-verdict { color: var(--rip-wish-text); }
+.lib-wish { display: flex; flex-wrap: wrap; gap: .35rem .6rem; font-size: .8rem; color: var(--bs-secondary-color); }
+.lib-wish:empty { display: none; }
+.lib-wish-badge, .wish-plex-badge { display: inline-block; padding: .05rem .45rem; border-radius: 999px; font-size: .7rem; font-weight: 700; color: var(--rip-wish-text); background: var(--rip-wish-subtle); border: 1px solid var(--rip-wish); }
+.wish-plex-badge { color: #8a5d00; background: rgba(229, 160, 13, .14); border-color: #e5a00d; }
+[data-bs-theme="dark"] .wish-plex-badge { color: #f3c254; }
+.lib-hit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-top: .2rem; }
+.wish-added { font-size: .8rem; font-weight: 600; color: var(--rip-wish-text); }
+.wish-add-form { display: flex; flex-direction: column; gap: .4rem; margin-top: .25rem; padding: .5rem; border: 1px dashed var(--rip-wish); border-radius: .4rem; }
+.wish-add-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.wish-add-row .form-control { flex: 1 1 8rem; min-width: 0; }
+.wish-format { flex: 0 1 11rem; width: auto; }
+.wish-add-row .wish-price { flex: 0 1 6rem; }
+.wish-season-picks { display: flex; flex-wrap: wrap; gap: .3rem; }
+.wish-season-pick { display: inline-flex; align-items: center; gap: .3rem; min-height: 2.25rem; padding: .2rem .6rem; border: 1px solid var(--bs-border-color); border-radius: 999px; font-size: .85rem; cursor: pointer; }
+.wish-season-pick.owned { color: var(--bs-secondary-color); }
+.wish-panel { margin-bottom: 1rem; padding: .75rem; border: 1px solid var(--bs-border-color); border-radius: var(--bs-border-radius); background: var(--rip-surface); }
+.wish-panel-title { font-size: 1rem; font-weight: 650; margin-bottom: .5rem; }
+.wish-section { font-size: 1rem; font-weight: 650; margin: 1.5rem 0 .25rem; }
+.wish-filters { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-top: .75rem; }
+.wish-add-hits { display: flex; flex-direction: column; gap: .5rem; margin-top: .6rem; }
+.wish-add-hit { display: flex; gap: .65rem; align-items: flex-start; }
+.wish-add-hit-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .3rem; align-items: flex-start; }
+.wish-poster { width: 2.6rem; height: 3.7rem; object-fit: cover; border-radius: .25rem; flex: none; background: var(--bs-secondary-bg); }
+.wish-import { display: flex; flex-direction: column; gap: .4rem; margin-top: .75rem; }
+.wish-import-row { display: flex; gap: .5rem; align-items: flex-start; padding: .4rem .5rem; border: 1px solid var(--bs-border-color); border-radius: .4rem; }
+.wish-import-row.skipped { opacity: .75; }
+.wish-import-check { padding-top: .2rem; }
+.wish-import-check .form-check-input { width: 1.25rem; height: 1.25rem; }
+.wish-import-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .25rem; }
+.wish-import-line { font-size: .9rem; overflow-wrap: anywhere; }
+.wish-import-flag { color: var(--bs-warning-text-emphasis); }
+.wish-unmatched { font-size: .85rem; color: var(--bs-secondary-color); }
 @media (max-width: 560px) {
     .lib-btn-label { display: none; }
     .lib-searchbar input[type="search"] { flex-basis: 100%; }

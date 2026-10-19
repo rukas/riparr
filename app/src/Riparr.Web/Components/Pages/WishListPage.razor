@@ -1,0 +1,572 @@
+@page "/wishlist"
+@rendermode InteractiveServer
+@implements IDisposable
+@using Riparr.Core.Abstractions
+@using Riparr.Core.Library
+@using Riparr.Infrastructure.Library
+@using Riparr.Infrastructure.Plex
+@inject WishListService Wishes
+@inject PlexWatchlist Watchlist
+@inject ITmdbClient Tmdb
+@inject Riparr.Web.Services.UiState Ui
+
+@* The wish list: movies and TV seasons you're looking for. Search and the barcode scanner check every result against
+   it; entries tick off when the item turns up in Plex or Riparr. Phone first, like /search. *@
+
+<PageTitle>Wish list</PageTitle>
+
+<div class="lib-search wishlist">
+    <PageHeader Title="Wish list" Subtitle="What you're looking for. Search and the barcode scanner flag anything on it.">
+        <Actions>
+            <a class="btn btn-sm btn-outline-secondary" href="search"><SearchIcon /> Search</a>
+            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _importOpen = !_importOpen">Import…</button>
+        </Actions>
+    </PageHeader>
+
+    @* ---- Import (paste a list, or Google Keep's Takeout export) ---- *@
+    @if (_importOpen)
+    {
+        <section class="wish-panel">
+            <h2 class="wish-panel-title">Import a list</h2>
+            <p class="small text-secondary mb-2">
+                One item per line, e.g. <code>Breaking Bad S3</code>, <code>Dune 4K</code>, <code>The Wire all seasons</code>,
+                <code>Heat 1995 $10</code>. Copy a Google Keep note and paste it here, or upload the note's <code>.json</code>
+                from <a href="https://takeout.google.com/" target="_blank" rel="noopener">Google Takeout ↗</a> (Keep has no API).
+                Each line is matched on TMDB; you confirm anything unclear before it's added.
+            </p>
+            @if (!Tmdb.IsConfigured)
+            {
+                <div class="lib-note">Importing matches each line on TMDB, which needs a TMDB API token.
+                    <button type="button" class="btn btn-sm btn-link p-0 align-baseline" @onclick='() => Ui.OpenSettings("tmdb")'>Add one in Settings</button>
+                </div>
+            }
+            <textarea class="form-control" rows="6" @bind="_importText" placeholder="Paste your list here" aria-label="List to import"></textarea>
+            <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                <button type="button" class="btn btn-sm btn-primary" @onclick="ReadPastedAsync" disabled="@(_importBusy || !Tmdb.IsConfigured)">
+                    @(_importBusy ? "Matching…" : "Match on TMDB")
+                </button>
+                <label class="btn btn-sm btn-outline-secondary mb-0">
+                    Upload Keep .json…
+                    <InputFile OnChange="ReadKeepFilesAsync" accept=".json,application/json" multiple class="d-none" disabled="@(_importBusy || !Tmdb.IsConfigured)" />
+                </label>
+                @if (_importMessage is not null)
+                {
+                    <span class="small text-secondary" role="status">@_importMessage</span>
+                }
+            </div>
+
+            @if (_importRows is { Count: > 0 } rows)
+            {
+                <div class="wish-import">
+                    @foreach (var row in rows)
+                    {
+                        <div class="wish-import-row @(row.Include ? "" : "skipped")">
+                            <label class="wish-import-check">
+                                <input type="checkbox" class="form-check-input" checked="@row.Include" disabled="@(row.Pick is null)"
+                                       @onchange="e => row.Include = (bool)(e.Value ?? false)" aria-label="Add this line" />
+                            </label>
+                            <div class="wish-import-body">
+                                <div class="wish-import-line">
+                                    “@row.Match.Line.Text”
+                                    @if (Hints(row.Match.Line) is { Length: > 0 } hints)
+                                    {
+                                        <span class="text-secondary"> · @hints</span>
+                                    }
+                                </div>
+                                @if (row.Match.Error is { } error)
+                                {
+                                    <div class="small text-warning">@error</div>
+                                }
+                                else if (row.Match.Hits.Count == 0)
+                                {
+                                    <div class="small text-warning">TMDB found nothing for “@row.Match.Line.Hints.Title”.</div>
+                                }
+                                else
+                                {
+                                    <select class="form-select form-select-sm" value="@row.Pick?.Id"
+                                            @onchange="e => Pick(row, e.Value?.ToString())" aria-label="TMDB match">
+                                        @foreach (var hit in row.Match.Hits)
+                                        {
+                                            <option value="@hit.Id">@hit.Title@(hit.Year is int y ? $" ({y})" : "") · @(WishList.IsSeries(hit.MediaType) ? "TV" : "Movie")</option>
+                                        }
+                                    </select>
+                                    @if (!row.Match.Certain)
+                                    {
+                                        <div class="small wish-import-flag">Check this match — tick the box to add it.</div>
+                                    }
+                                    @if (row.Match.AlreadyListed)
+                                    {
+                                        <div class="small text-secondary">Already on your list; adding it again merges the seasons.</div>
+                                    }
+                                }
+                            </div>
+                        </div>
+                    }
+                    <div class="d-flex align-items-center gap-2 mt-2">
+                        <button type="button" class="btn btn-sm btn-primary" @onclick="SaveImportAsync" disabled="@(_importBusy || rows.All(r => !r.Include))">
+                            Add @rows.Count(r => r.Include) to the wish list
+                        </button>
+                        <button type="button" class="btn btn-sm btn-link" @onclick="() => _importRows = null">Discard</button>
+                    </div>
+                </div>
+            }
+        </section>
+    }
+
+    @* ---- Add by name ---- *@
+    <section class="wish-panel">
+        <h2 class="wish-panel-title">Add a title</h2>
+        @if (Tmdb.IsConfigured)
+        {
+            <input type="search" class="form-control" placeholder="Movie or show name" aria-label="Movie or show name"
+                   value="@_addQuery" @oninput="e => OnAddQueryAsync(e.Value?.ToString())" autocomplete="off" />
+            @if (_addError is not null)
+            {
+                <div class="small text-warning mt-1">@_addError</div>
+            }
+            @if (_addHits.Count > 0)
+            {
+                <div class="wish-add-hits">
+                    @foreach (var hit in _addHits)
+                    {
+                        <div class="wish-add-hit" @key="hit.Id">
+                            @if (hit.PosterUrl is { } poster)
+                            {
+                                <img class="wish-poster" src="@poster" alt="" loading="lazy" />
+                            }
+                            else
+                            {
+                                <div class="wish-poster lib-thumb-blank" aria-hidden="true">💿</div>
+                            }
+                            <div class="wish-add-hit-body">
+                                <div><strong>@hit.Title</strong>@(hit.Year is int y ? $" ({y})" : "") <span class="lib-type">@(WishList.IsSeries(hit.MediaType) ? "TV" : "Movie")</span></div>
+                                <WishAdd Title="@hit.Title" Year="hit.Year" MediaType="@hit.MediaType" TmdbId="@hit.Id" PosterUrl="@hit.PosterUrl"
+                                         OnAdded="_ => ReloadAsync()" />
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        }
+        else
+        {
+            <div class="lib-note">Adding by name searches TMDB, which needs an API token.
+                <button type="button" class="btn btn-sm btn-link p-0 align-baseline" @onclick='() => Ui.OpenSettings("tmdb")'>Add one in Settings</button>
+                — or use <strong>Add to wish list</strong> on a <a href="search">search</a> result.
+            </div>
+        }
+    </section>
+
+    @* ---- Plex Watchlist ---- *@
+    @if (Watchlist.Enabled)
+    {
+        <div class="lib-note d-flex flex-wrap align-items-center gap-2">
+            <span>
+                Plex Watchlist:
+                @if (Watchlist.LastError is { } plexError)
+                {
+                    <span class="text-warning">@plexError</span>
+                    @if (Watchlist.RefreshedAt is { } at)
+                    {
+                        <span> Showing the copy from @at.ToLocalTime().ToString("g").</span>
+                    }
+                }
+                else if (Watchlist.RefreshedAt is { } at)
+                {
+                    <span>@Watchlist.All.Count item@(Watchlist.All.Count == 1 ? "" : "s"), read @at.ToLocalTime().ToString("g").</span>
+                }
+                else
+                {
+                    <span>not read yet.</span>
+                }
+            </span>
+            <button type="button" class="btn btn-sm btn-link p-0" @onclick="RefreshPlexAsync" disabled="@_plexBusy">
+                @(_plexBusy ? "Reading…" : "Refresh")
+            </button>
+        </div>
+    }
+
+    @* ---- The list ---- *@
+    <div class="wish-filters" role="group" aria-label="Filter">
+        @foreach (var (id, label) in Filters)
+        {
+            <button type="button" class="btn btn-sm @(_filter == id ? "btn-primary" : "btn-outline-secondary")" @onclick="() => _filter = id">@label</button>
+        }
+        <select class="form-select form-select-sm wish-format" @bind="_formatFilter" aria-label="Format">
+            <option value="">Any format</option>
+            <option value="@WishFormat.BluRayOrBetter">Blu-ray or better</option>
+            <option value="@WishFormat.UhdOnly">4K only</option>
+        </select>
+    </div>
+
+    @if (_entries is null)
+    {
+        <p class="text-secondary mt-3">Loading…</p>
+    }
+    else
+    {
+        var open = Filtered(_entries.Where(e => e.Item.IsOpen)).ToList();
+        var got = Filtered(_entries.Where(e => !e.Item.IsOpen)).OrderByDescending(e => e.Item.GotAt).ToList();
+
+        @if (open.Count == 0)
+        {
+            <div class="lib-empty">@(_entries.Any(e => e.Item.IsOpen) ? "Nothing matches the filter." : "Nothing on your wish list yet.")</div>
+        }
+        <div class="lib-hits">
+            @foreach (var entry in open)
+            {
+                @Row(entry)
+            }
+        </div>
+
+        @if (Watchlist.Unmatched is { Count: > 0 } unmatched)
+        {
+            <h2 class="wish-section">Not matched <span class="text-secondary fw-normal small">— on your Plex Watchlist without a TMDB id, so Riparr can't check them</span></h2>
+            <ul class="wish-unmatched">
+                @foreach (var item in unmatched)
+                {
+                    <li>@item.Title@(item.Year is int y ? $" ({y})" : "")</li>
+                }
+            </ul>
+        }
+
+        @if (got.Count > 0)
+        {
+            <h2 class="wish-section">Got</h2>
+            <div class="lib-hits">
+                @foreach (var entry in got)
+                {
+                    @Row(entry)
+                }
+            </div>
+        }
+    }
+</div>
+
+@code {
+    private static readonly (string Id, string Label)[] Filters = [("all", "All"), ("movies", "Movies"), ("tv", "TV")];
+
+    private IReadOnlyList<WishEntry>? _entries;
+    private string _filter = "all";
+    private string _formatFilter = "";
+    private Guid? _editing;
+    private string? _editSeasons;
+    private WishFormat _editFormat;
+    private string? _editNote;
+    private decimal? _editPrice;
+    private bool _plexBusy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Wishes.Changed += OnChanged;
+        Watchlist.Changed += OnChanged;
+        await ReloadAsync();
+        // Opening the page is a good moment to catch rips that landed since the last background tick.
+        _ = Task.Run(async () =>
+        {
+            try { await Wishes.TickAsync(); }
+            catch (Exception) { /* the background worker retries */ }
+        });
+    }
+
+    public void Dispose()
+    {
+        Wishes.Changed -= OnChanged;
+        Watchlist.Changed -= OnChanged;
+        _addCts?.Cancel();
+    }
+
+    private void OnChanged() => _ = InvokeAsync(async () =>
+    {
+        await ReloadAsync();
+        StateHasChanged();
+    });
+
+    private async Task ReloadAsync() => _entries = await Wishes.GetEntriesAsync();
+
+    private IEnumerable<WishEntry> Filtered(IEnumerable<WishEntry> entries) => entries
+        .Where(e => _filter switch
+        {
+            "movies" => !e.Item.IsSeries,
+            "tv" => e.Item.IsSeries,
+            _ => true,
+        })
+        .Where(e => _formatFilter.Length == 0 || e.Item.Format.ToString() == _formatFilter);
+
+    private RenderFragment Row(WishEntry entry) => __builder =>
+    {
+        var item = entry.Item;
+        <article class="lib-hit wish-row verdict-@(item.IsOpen ? "wish" : "have")" @key="item.Id">
+            @if (item.PosterUrl is { } poster)
+            {
+                <img class="lib-thumb" src="@poster" alt="" loading="lazy" />
+            }
+            else
+            {
+                <div class="lib-thumb lib-thumb-blank" aria-hidden="true">💿</div>
+            }
+            <div class="lib-hit-body">
+                <div class="lib-hit-head">
+                    <span class="lib-hit-title">@item.Title@(item.Year is int y ? $" ({y})" : "")</span>
+                    @if (item.IsSeries)
+                    {
+                        <span class="lib-type">TV</span>
+                    }
+                    @if (entry.FromPlex)
+                    {
+                        <span class="wish-plex-badge" title="@(entry.Origin == WishOrigin.PlexEdited ? "On your Plex Watchlist, with details added in Riparr" : "From your Plex Watchlist")">Plex@(entry.Origin == WishOrigin.PlexEdited ? " · edited" : "")</span>
+                    }
+                </div>
+                <div class="lib-verdict">@Status(item)</div>
+                <div class="lib-wish">
+                    @if (item.Format != WishFormat.Any)
+                    {
+                        <span>@WishList.FormatLabel(item.Format)</span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(item.Note))
+                    {
+                        <span>“@item.Note”</span>
+                    }
+                    @if (item.MaxPrice is decimal price)
+                    {
+                        <span>max @price.ToString("C")</span>
+                    }
+                </div>
+
+                @if (_editing == item.Id)
+                {
+                    <div class="wish-add-form">
+                        @if (item.IsSeries)
+                        {
+                            <input class="form-control form-control-sm" placeholder="Seasons wanted, e.g. 2-4 or 1, 3" @bind="_editSeasons" aria-label="Seasons wanted" />
+                        }
+                        <div class="wish-add-row">
+                            <select class="form-select form-select-sm wish-format" @bind="_editFormat" aria-label="Format wanted">
+                                <option value="@WishFormat.Any">Any format</option>
+                                <option value="@WishFormat.BluRayOrBetter">Blu-ray or better</option>
+                                <option value="@WishFormat.UhdOnly">4K only</option>
+                            </select>
+                            <input class="form-control form-control-sm" placeholder="Note" @bind="_editNote" aria-label="Note" />
+                            <input class="form-control form-control-sm wish-price" type="number" min="0" step="0.01" placeholder="Max $" @bind="_editPrice" aria-label="Max price" />
+                        </div>
+                        <div class="wish-add-row">
+                            <button type="button" class="btn btn-sm btn-primary" @onclick="() => SaveEditAsync(entry)">Save</button>
+                            <button type="button" class="btn btn-sm btn-link" @onclick="() => _editing = null">Cancel</button>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="lib-hit-actions">
+                        @if (item.IsOpen)
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => StartEdit(item)">Edit</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => Wishes.MarkGotAsync(entry)">Got it</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => Wishes.UndoGotAsync(entry)"
+                                    title="Put it back on the list (it won't be ticked off automatically again)">Undo</button>
+                        }
+                        @if (entry.Origin == WishOrigin.Riparr)
+                        {
+                            <button type="button" class="btn btn-sm btn-link text-danger" @onclick="() => Wishes.RemoveAsync(entry)">Remove</button>
+                        }
+                        else if (entry.Origin == WishOrigin.PlexEdited)
+                        {
+                            <button type="button" class="btn btn-sm btn-link" @onclick="() => Wishes.RemoveAsync(entry)"
+                                    title="Forget what was added in Riparr; it stays on the list from your Plex Watchlist">Reset to Plex</button>
+                        }
+                    </div>
+                }
+            </div>
+        </article>
+    };
+
+    private static string Status(WishItem item)
+    {
+        if (!item.IsOpen)
+            return $"Got {item.GotAt!.Value.ToLocalTime():d}" + (item.IsSeries && item.SeasonsGot.Count > 0 ? $" · {WishList.SeasonList(item.SeasonsGot.Keys)}" : "");
+        if (!item.IsSeries) return item.NoAutoTick ? "Wanted · won't tick off by itself" : "Wanted";
+        var parts = new List<string>();
+        if (item.OpenSeasons.Count > 0) parts.Add($"Want {WishList.SeasonList(item.OpenSeasons)}");
+        else if (item.Seasons.Count == 0) parts.Add(item.WholeSeries ? "Want the whole series" : "Wanted");
+        if (item.SeasonsGot.Count > 0) parts.Add($"got {WishList.SeasonList(item.SeasonsGot.Keys)}");
+        if (item.NoAutoTick) parts.Add("won't tick off by itself");
+        return string.Join(" · ", parts);
+    }
+
+    private void StartEdit(WishItem item)
+    {
+        _editing = item.Id;
+        _editSeasons = item.Seasons.Count > 0 ? string.Join(", ", item.Seasons) : null;
+        _editFormat = item.Format;
+        _editNote = item.Note;
+        _editPrice = item.MaxPrice;
+    }
+
+    private async Task SaveEditAsync(WishEntry entry)
+    {
+        var listed = ParseSeasonList(_editSeasons);
+        await Wishes.UpdateAsync(entry, item =>
+        {
+            if (item.IsSeries && listed is not null)
+            {
+                item.Seasons = listed;
+                foreach (var gone in item.SeasonsGot.Keys.Where(k => !listed.Contains(k)).ToList()) item.SeasonsGot.Remove(gone);
+            }
+            item.Format = _editFormat;
+            item.Note = string.IsNullOrWhiteSpace(_editNote) ? null : _editNote.Trim();
+            item.MaxPrice = _editPrice is > 0 ? _editPrice : null;
+        });
+        _editing = null;
+    }
+
+    // "1, 3-5" → [1, 3, 4, 5]; null when left blank (seasons unchanged).
+    private static List<int>? ParseSeasonList(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var seasons = new SortedSet<int>();
+        foreach (var part in text.Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var bits = part.TrimStart('S', 's').Split(['-', '–']);
+            if (bits.Length == 1 && int.TryParse(bits[0], out var one) && one > 0) seasons.Add(one);
+            else if (bits.Length == 2 && int.TryParse(bits[0], out var a) && int.TryParse(bits[1].TrimStart('S', 's'), out var b) && a > 0 && b >= a && b - a < 40)
+                for (var n = a; n <= b; n++) seasons.Add(n);
+        }
+        return seasons.ToList();
+    }
+
+    private async Task RefreshPlexAsync()
+    {
+        _plexBusy = true;
+        try { await Watchlist.RefreshAsync(); }
+        finally { _plexBusy = false; }
+    }
+
+    // ---- Add by name (TMDB typeahead) ----
+    private string _addQuery = "";
+    private IReadOnlyList<TmdbHit> _addHits = [];
+    private string? _addError;
+    private CancellationTokenSource? _addCts;
+
+    private async Task OnAddQueryAsync(string? value)
+    {
+        _addQuery = value ?? "";
+        _addCts?.Cancel();
+        var query = _addQuery.Trim();
+        if (query.Length < 2)
+        {
+            _addHits = [];
+            _addError = null;
+            return;
+        }
+        var cts = _addCts = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(350, cts.Token);
+            var result = await Tmdb.SearchAsync(query, null, cts.Token);
+            if (cts.IsCancellationRequested) return;
+            _addHits = result.Hits;
+            _addError = result.Ok ? null : result.Error;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    // ---- Import ----
+    private sealed class ImportRow(WishImportMatch match)
+    {
+        public WishImportMatch Match { get; } = match;
+        public TmdbHit? Pick { get; set; } = match.Pick;
+        public bool Include { get; set; } = match.Pick is not null && match.Certain && !match.AlreadyListed;
+    }
+
+    private bool _importOpen;
+    private bool _importBusy;
+    private string? _importText;
+    private string? _importMessage;
+    private List<ImportRow>? _importRows;
+
+    private Task ReadPastedAsync() => MatchAsync(WishListImport.ParseText(_importText));
+
+    private async Task ReadKeepFilesAsync(InputFileChangeEventArgs e)
+    {
+        var lines = new List<WishImportLine>();
+        foreach (var file in e.GetMultipleFiles(50))
+        {
+            using var reader = new StreamReader(file.OpenReadStream(2 * 1024 * 1024));
+            lines.AddRange(WishListImport.ParseKeepJson(await reader.ReadToEndAsync()));
+        }
+        if (lines.Count == 0)
+        {
+            _importMessage = "Those files have no unticked Keep items Riparr could read.";
+            return;
+        }
+        await MatchAsync(lines);
+    }
+
+    private async Task MatchAsync(IReadOnlyList<WishImportLine> lines)
+    {
+        if (lines.Count == 0)
+        {
+            _importMessage = "Nothing to import.";
+            return;
+        }
+        _importBusy = true;
+        _importMessage = $"Matching {lines.Count} line{(lines.Count == 1 ? "" : "s")} on TMDB…";
+        StateHasChanged();
+        try
+        {
+            _importRows = (await Wishes.MatchImportAsync(lines)).Select(m => new ImportRow(m)).ToList();
+            var unsure = _importRows.Count(r => !r.Include);
+            _importMessage = unsure == 0 ? "All matched." : $"{unsure} to check.";
+        }
+        finally
+        {
+            _importBusy = false;
+        }
+    }
+
+    private static void Pick(ImportRow row, string? id)
+    {
+        row.Pick = row.Match.Hits.FirstOrDefault(h => h.Id == id);
+        row.Include = row.Pick is not null;
+    }
+
+    private async Task SaveImportAsync()
+    {
+        if (_importRows is null) return;
+        _importBusy = true;
+        try
+        {
+            var added = 0;
+            foreach (var row in _importRows.Where(r => r.Include && r.Pick is not null))
+            {
+                await Wishes.AddAsync(WishListService.ItemFor(row.Match.Line, row.Pick!));
+                added++;
+            }
+            _importRows = null;
+            _importText = null;
+            _importMessage = $"Added {added} to the wish list.";
+            await ReloadAsync();
+        }
+        finally
+        {
+            _importBusy = false;
+        }
+    }
+
+    // What the line asked for besides the title: "S3 · 4K only · max $10".
+    private static string Hints(WishImportLine line)
+    {
+        var parts = new List<string>();
+        if (line.Hints.AllSeasons) parts.Add("all seasons");
+        else if (line.Hints.Seasons.Count > 0) parts.Add(WishList.SeasonList(line.Hints.Seasons));
+        if (WishList.FormatFromRank(line.Hints.BestRank) is var f && f != WishFormat.Any) parts.Add(WishList.FormatLabel(f));
+        if (line.Hints.Year is int y) parts.Add(y.ToString());
+        if (line.MaxPrice is decimal p) parts.Add($"max {p:C}");
+        return string.Join(" · ", parts);
+    }
+}
