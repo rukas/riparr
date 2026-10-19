@@ -14,7 +14,11 @@
 <PageTitle>Search</PageTitle>
 
 <div class="lib-search">
-    <PageHeader Title="Search your library" Subtitle="Check Riparr and Plex for a title, or scan a box's barcode." />
+    <PageHeader Title="Search your library" Subtitle="Check Riparr and Plex for a title, or scan a box's barcode.">
+        <Actions>
+            <a class="btn btn-sm btn-outline-secondary" href="wishlist">♡ Wish list</a>
+        </Actions>
+    </PageHeader>
 
     <form class="lib-searchbar" @onsubmit="SubmitAsync" role="search">
         <input type="search" class="form-control" placeholder="Title, UPC or ASIN" aria-label="Title, UPC or ASIN"
@@ -95,6 +99,24 @@
                             }
                         </div>
                         <div class="lib-verdict">@VerdictText(hit)</div>
+                        @if (hit.Wish is { } wish)
+                        {
+                            <div class="lib-wish">
+                                <span class="lib-wish-badge">@(wish.Entry.FromPlex ? "Plex Watchlist" : "Wish list")</span>
+                                @if (wish.Entry.Item.Format != WishFormat.Any)
+                                {
+                                    <span>@WishList.FormatLabel(wish.Entry.Item.Format)</span>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(wish.Entry.Item.Note))
+                                {
+                                    <span>“@wish.Entry.Item.Note”</span>
+                                }
+                                @if (wish.Entry.Item.MaxPrice is decimal price)
+                                {
+                                    <span>max @price.ToString("C")</span>
+                                }
+                            </div>
+                        }
 
                         @foreach (var r in hit.Riparr)
                         {
@@ -145,6 +167,16 @@
                             <div class="lib-source lib-source-missing">
                                 <span class="lib-source-name">Plex</span>
                                 <span class="lib-source-detail">Not in Plex</span>
+                            </div>
+                        }
+
+                        @if (hit.Wish is null)
+                        {
+                            <div class="lib-hit-actions">
+                                <WishAdd Title="@hit.Title" Year="hit.Year" MediaType="@hit.MediaType" TmdbId="@hit.TmdbId"
+                                         PosterUrl="@(result.Product is not null && !hit.Owned ? result.Product.CoverUrl : null)"
+                                         OwnedSeasons="hit.OwnedSeasons ?? []"
+                                         KnownSeasons="@(hit.Plex.SelectMany(p => p.Seasons ?? []).Select(s => s.Number).ToList())" />
                             </div>
                         }
                     </div>
@@ -231,6 +263,7 @@
 
     private static string VerdictClass(LibraryVerdict v) => v switch
     {
+        LibraryVerdict.OnWishList => "wish",
         LibraryVerdict.HaveIt => "have",
         LibraryVerdict.Upgrade => "upgrade",
         _ => "missing",
@@ -238,6 +271,7 @@
 
     private static string VerdictText(LibraryHit hit) => hit.Verdict switch
     {
+        LibraryVerdict.OnWishList when hit.Wish is { } wish => wish.Summary,
         LibraryVerdict.Upgrade =>
             $"Upgrade — this is {MediaFormats.RankLabel(hit.ProductRank)}, you have {MediaFormats.RankLabel(hit.OwnedRank)}",
         LibraryVerdict.HaveIt => hit.OwnedRank > MediaFormats.Unknown

@@ -11,6 +11,9 @@ public enum LibraryVerdict
 
     /// <summary>Owned, but the scanned product is a better format (a 4K disc when Plex has 1080p).</summary>
     Upgrade,
+
+    /// <summary>On the wish list (and not yet owned in the way the entry asks for). Outranks the others.</summary>
+    OnWishList,
 }
 
 /// <summary>A Riparr release that answers the search.</summary>
@@ -43,7 +46,11 @@ public sealed record ScannedProduct(
     IReadOnlyList<string> Formats,
     string? Code,
     string? CoverUrl,
-    string Source);
+    string Source)
+{
+    /// <summary>Seasons the product has (a TV set), read from its titles; empty when unknown.</summary>
+    public IReadOnlyList<int> Seasons { get; init; } = [];
+}
 
 /// <summary>One title in the results, with everything Riparr and Plex know about it merged.</summary>
 public sealed record LibraryHit(
@@ -55,7 +62,9 @@ public sealed record LibraryHit(
     IReadOnlyList<PlexMatch> Plex,
     LibraryVerdict Verdict,
     int OwnedRank,
-    int ProductRank)
+    int ProductRank,
+    WishMatch? Wish = null,
+    IReadOnlyList<int>? OwnedSeasons = null)
 {
     public bool Owned => Riparr.Count > 0 || Plex.Count > 0;
 }
@@ -74,8 +83,10 @@ public static class LibraryVerdicts
     /// <param name="owned">Riparr or Plex has the title.</param>
     /// <param name="ownedRank">The best format owned (<see cref="MediaFormats"/> scale); 0 when unknown.</param>
     /// <param name="productRank">The best format of the product being looked at; 0 for a plain title search.</param>
-    public static LibraryVerdict Decide(bool owned, int ownedRank, int productRank)
+    /// <param name="wish">The wish-list entry that still applies to the title, if any; it outranks everything else.</param>
+    public static LibraryVerdict Decide(bool owned, int ownedRank, int productRank, WishMatch? wish = null)
     {
+        if (wish is not null) return LibraryVerdict.OnWishList;
         if (!owned) return LibraryVerdict.DontHave;
         if (productRank > MediaFormats.Unknown && ownedRank > MediaFormats.Unknown && productRank > ownedRank)
             return LibraryVerdict.Upgrade;
