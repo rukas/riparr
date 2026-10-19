@@ -45,6 +45,9 @@ Both are written up on the Docs page ("Search, barcodes & box photos").
   the token, list servers (`/api/v2/resources`), then try each server's LAN http address, its plex.direct https
   name and direct remote addresses (never relays) until one reads the library. Saves token + address; a shared
   server's own token is used. `Plex:ClientId` is made once so Plex lists Riparr as one device.
+  *Changed:* there's no token field — sign-in is the way in (an env var still works); the address field stays,
+  filled in by sign-in, for servers that report an address Riparr can't reach (Docker bridge networking).
+  "Sign out" forgets the token.
 - **`IPlexClient` / `PlexClient`** (`Riparr.Infrastructure/Plex`) — `X-Plex-Token` header (never in the URL),
   JSON. Reads `/library/sections`, then each movie/show section's `all?includeGuids=1` in pages of 1000;
   `allLeaves` for a show's seasons and episode resolutions; `/photo/:/transcode` for small posters.
