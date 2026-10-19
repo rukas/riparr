@@ -37,61 +37,105 @@ public class LocaleRegionAndCopyTests
 
     // ---- Resolution ---------------------------------------------------------------------------
 
-    private static readonly ContributionDefaults Defaults = new("en-us", "1");
-
-    private static Release ReleaseWith(params string?[] dvdRegions) => new()
+private static Release ReleaseWith(string? upc = null, params DvdHints[] dvds) => new()
     {
         MediaTitle = "Heat",
-        Discs = [.. dvdRegions.Select((r, i) => new ReleaseDisc
-        {
-            DiscNumber = i + 1,
-            Format = "DVD",
-            Hints = new DiscHints(Dvd: new DvdHints([], [], r is null ? null : r == "free" ? [1, 2, 3, 4, 5, 6] : [int.Parse(r)])),
-        })],
+        Upc = upc,
+        Discs = dvds.Length == 0
+            ? [new ReleaseDisc { DiscNumber = 1, Format = "Blu-ray" }]
+            : [.. dvds.Select((h, i) => new ReleaseDisc { DiscNumber = i + 1, Format = "DVD", Hints = new DiscHints(Dvd: h) })],
     };
+
+    private static DvdHints Dvd(int[]? regions = null, string[]? countries = null) => new([], [], regions, countries);
+
+    // UPCs with valid check digits: a US one (883929… is Warner US) and a UK one (5051892… is Warner UK).
+    private const string UsUpc = "883929548873";
+    private const string UkUpc = "5051892123457";
 
     [Fact]
     public void ReleaseValuesWin()
     {
-        var release = ReleaseWith("2");
+        var release = ReleaseWith(UkUpc, Dvd([2], ["GB"]));
         release.Locale = "de-de";
         release.RegionCode = "B";
-        Assert.Equal("de-de", ContributionPlanBuilder.ResolveLocale(release, Defaults));
-        Assert.Equal("B", ContributionPlanBuilder.ResolveRegionCode(release, Defaults));
+        Assert.Equal("de-de", ContributionPlanBuilder.ResolveLocale(release));
+        Assert.Equal("B", ContributionPlanBuilder.ResolveRegionCode(release));
     }
 
     [Fact]
-    public void ADvdsOwnRegionBeatsTheDefault() =>
-        Assert.Equal("2", ContributionPlanBuilder.ResolveRegionCode(ReleaseWith("2", "2"), Defaults));
-
-    [Fact]
-    public void DvdsThatDisagreeFallBackToTheDefault() =>
-        Assert.Equal("1", ContributionPlanBuilder.ResolveRegionCode(ReleaseWith("2", "free"), Defaults));
-
-    [Fact]
-    public void NoDvdUsesTheDefaults()
+    public void TheDvdBeatsTheUpc()
     {
-        var release = new Release { MediaTitle = "Heat", Discs = [new ReleaseDisc { DiscNumber = 1, Format = "Blu-ray" }] };
-        Assert.Equal("en-us", ContributionPlanBuilder.ResolveLocale(release, Defaults));
-        Assert.Equal("1", ContributionPlanBuilder.ResolveRegionCode(release, Defaults));
-        Assert.Null(ContributionPlanBuilder.ResolveLocale(release, null));
+        var release = ReleaseWith(UsUpc, Dvd([2], ["GB"]));
+        Assert.Equal(new DerivedValue("2", "the DVD"), ContributionPlanBuilder.DerivedRegionCode(release));
+        Assert.Equal(new DerivedValue("en-gb", "the DVD's ratings (the UK)"), ContributionPlanBuilder.DerivedLocale(release));
     }
 
     [Fact]
-    public void BlankSettingsGiveNoDefault()
+    public void ADvdRatedForSeveralCountriesSaysNothingAboutTheLocale()
     {
-        var defaults = ContributionDefaults.From(new ContributionOptions { DefaultLocale = " ", DefaultRegionCode = "" });
-        Assert.Equal((null, null), (defaults.Locale, defaults.RegionCode));
+        var release = ReleaseWith(null, Dvd([1], ["US", "CA"]));
+        Assert.Null(ContributionPlanBuilder.DerivedLocale(release));
+        Assert.Equal("1", ContributionPlanBuilder.ResolveRegionCode(release));
+    }
+
+    [Fact]
+    public void ABluRayFallsBackToTheUpcsCountry()
+    {
+        var us = ReleaseWith(UsUpc);
+        Assert.Equal(("en-us", "1"), (ContributionPlanBuilder.ResolveLocale(us), ContributionPlanBuilder.ResolveRegionCode(us)));
+        Assert.Equal("the UPC (the US)", ContributionPlanBuilder.DerivedLocale(us)!.Source);
+
+        var uk = ReleaseWith(UkUpc);
+        Assert.Equal(("en-gb", "2"), (ContributionPlanBuilder.ResolveLocale(uk), ContributionPlanBuilder.ResolveRegionCode(uk)));
+    }
+
+    [Fact]
+    public void NothingToGoOnLeavesBothBlank()
+    {
+        var release = ReleaseWith(null);
+        Assert.Equal((null, null), (ContributionPlanBuilder.ResolveLocale(release), ContributionPlanBuilder.ResolveRegionCode(release)));
+        // A mistyped UPC (bad check digit) names no country rather than the wrong one.
+        var typo = ReleaseWith("5051892123456");
+        Assert.Null(ContributionPlanBuilder.ResolveLocale(typo));
     }
 
     [Fact]
     public void PlansCarryTheResolvedValues()
     {
-        var release = ReleaseWith("2");
-        var plan = ContributionPlanBuilder.BuildFromRelease(release, release.Discs[0], "https://thediscdb.com", Defaults);
-        Assert.Equal(("en-us", "2"), (plan.Locale, plan.RegionCode));
-        var boxset = ContributionPlanBuilder.BuildBoxsetPlan(release, Defaults);
-        Assert.Equal(("en-us", "2"), (boxset.Locale, boxset.RegionCode));
+        var release = ReleaseWith(UkUpc, Dvd([2]));
+        var plan = ContributionPlanBuilder.BuildFromRelease(release, release.Discs[0], "https://thediscdb.com");
+        Assert.Equal(("en-gb", "2"), (plan.Locale, plan.RegionCode));
+        var boxset = ContributionPlanBuilder.BuildBoxsetPlan(release);
+        Assert.Equal(("en-gb", "2"), (boxset.Locale, boxset.RegionCode));
+    }
+
+    [Theory]
+    [InlineData("883929548873", "US")]   // 12-digit UPC-A
+    [InlineData("0883929548873", "US")]  // the same as EAN-13
+    [InlineData("5051892123457", "GB")]
+    [InlineData("4010232123459", "DE")]
+    [InlineData("5412345678908", "BE")]  // Belgium: region, but no single locale
+    public void UpcPrefixesNameTheirCountry(string upc, string country) =>
+        Assert.Equal(country, ReleaseMarkets.ForUpc(upc)?.Country);
+
+    [Fact]
+    public void AMultilingualCountryGivesARegionButNoLocale()
+    {
+        var release = ReleaseWith("5412345678908");
+        Assert.Null(ContributionPlanBuilder.ResolveLocale(release));
+        Assert.Equal("2", ContributionPlanBuilder.ResolveRegionCode(release));
+    }
+
+    [Fact]
+    public void DvdRatingCountriesAreReadFromTheVmg()
+    {
+        var vmg = new byte[0x1000];
+        vmg[0xCF] = 1;                          // PTL_MAIT at sector 1 (offset 0x800)
+        vmg[0x801] = 2;                         // two countries
+        "US"u8.CopyTo(vmg.AsSpan(0x808));
+        "CA"u8.CopyTo(vmg.AsSpan(0x810));
+        Assert.Equal(["US", "CA"], DvdNavigationReader.ReadRatingCountries(vmg));
+        Assert.Null(DvdNavigationReader.ReadRatingCountries(new byte[0x1000])); // no table
     }
 
     [Fact]

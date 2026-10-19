@@ -44,7 +44,24 @@ public static class DvdNavigationReader
         }
 
         titles = titles.Select(t => t with { Seconds = durations.GetValueOrDefault((t.TitleSet, t.TitleSetTitle)) }).ToList();
-        return new DvdHints(titles, menus, ReadRegions(vmg));
+        return new DvdHints(titles, menus, ReadRegions(vmg), ReadRatingCountries(vmg));
+    }
+
+    /// <summary>PTL_MAIT (VMGI 0xCC): the countries the disc carries parental-rating levels for — a header
+    /// (country count u16, title-set count u16, end byte u32), then 8-byte entries starting with the ISO 3166
+    /// country code as two ASCII letters. Null when the disc has no table (many don't).</summary>
+    internal static IReadOnlyList<string>? ReadRatingCountries(byte[] vmg)
+    {
+        if (SectorOffset(vmg, 0xCC) is not int table || U16(vmg, table) is not int count || count is 0 or > 64) return null;
+        var countries = new List<string>();
+        for (var i = 0; i < count; i++)
+        {
+            var at = table + 8 + i * 8;
+            if (at + 2 > vmg.Length) break;
+            var code = System.Text.Encoding.ASCII.GetString(vmg, at, 2);
+            if (code.All(char.IsAsciiLetterUpper) && !countries.Contains(code)) countries.Add(code);
+        }
+        return countries.Count > 0 ? countries : null;
     }
 
     /// <summary>VMG_CAT (VMGI 0x22, u32): its second byte is the region mask, one bit per region 1-8, and a
