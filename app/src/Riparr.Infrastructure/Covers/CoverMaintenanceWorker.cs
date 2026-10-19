@@ -8,7 +8,9 @@ namespace Riparr.Infrastructure.Covers;
 /// <summary>
 /// Start-up housekeeping for cover photos. Moves covers uploaded before covers were files — inline
 /// <c>data:</c> images on the release row, megabytes each, which also rode along in every status API
-/// response — into the cover store, and deletes the cover folders of releases that no longer exist.
+/// response — into the cover store, and deletes stored photos nothing points at any more: the folders of
+/// releases that no longer exist, and a photo its release has since replaced (e.g. by TheDiscDB's cover when
+/// the release was identified).
 /// </summary>
 public sealed class CoverMaintenanceWorker(
     IReleaseStore releases,
@@ -60,8 +62,21 @@ public sealed class CoverMaintenanceWorker(
             }
         }
 
-        var known = all.Select(r => r.Id).ToHashSet();
-        foreach (var id in covers.ListReleases().Where(id => !known.Contains(id)))
-            covers.DeleteAll(id);
+        // Re-read: the loop above may have pointed releases at newly stored files.
+        var current = (await releases.GetAllAsync(ct)).ToDictionary(r => r.Id);
+        foreach (var id in covers.ListReleases())
+        {
+            if (!current.TryGetValue(id, out var release))
+            {
+                covers.DeleteAll(id);
+                continue;
+            }
+            foreach (var side in new[] { CoverSide.Front, CoverSide.Back })
+            {
+                var value = side == CoverSide.Front ? release.CoverUrl : release.BackCoverUrl;
+                var inUse = CoverUrls.TryParseLocal(value, out var owner, out var usedSide) && owner == id && usedSide == side;
+                if (!inUse) covers.Delete(id, side);
+            }
+        }
     }
 }
