@@ -25,7 +25,7 @@ public sealed class PlexClient(HttpClient http, IOptionsMonitor<RiparrOptions> o
 
     public async Task<PlexResult<IReadOnlyList<PlexItem>>> GetLibraryAsync(CancellationToken ct = default)
     {
-        if (!IsConfigured) return PlexResult<IReadOnlyList<PlexItem>>.Fail("Plex isn't set up — add its address and token in Settings → Plex.");
+        if (!IsConfigured) return PlexResult<IReadOnlyList<PlexItem>>.Fail("Plex isn't set up — use Sign in with Plex in Settings → Plex.");
         try
         {
             using var sections = await GetJsonAsync("/library/sections", ct);
@@ -119,7 +119,7 @@ public sealed class PlexClient(HttpClient http, IOptionsMonitor<RiparrOptions> o
         req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         using var resp = await http.SendAsync(req, ct);
         if (resp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-            return new JsonReply(null, "Plex rejected the token — check it in Settings → Plex.");
+            return new JsonReply(null, "Plex refused Riparr's sign-in — use Sign in with Plex again in Settings → Plex.");
         if (!resp.IsSuccessStatusCode)
             return new JsonReply(null, $"Plex answered HTTP {(int)resp.StatusCode}.");
         await using var stream = await resp.Content.ReadAsStreamAsync(ct);
