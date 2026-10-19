@@ -65,8 +65,10 @@ public sealed class StatusSnapshotService
 
     /// <summary>Every release task running now, named from the release list.</summary>
     public IReadOnlyList<StatusTask> RunningTasks(IReadOnlyDictionary<Guid, string> names) =>
-        [.. _tasks.SelectMany(source => source.RunningTasks.Select(t =>
-                new StatusTask(t.Key, names.GetValueOrDefault(t.Key), source.TaskKind, t.Value)))
+        [.. _tasks.SelectMany(source => source.RunningTasks.Select(t => source.BytesFor(t.Key) is { } b
+                ? new StatusTask(t.Key, names.GetValueOrDefault(t.Key), source.TaskKind, t.Value,
+                    b.Percent, b.BytesDone, b.BytesTotal, b.BytesPerSecond, b.EtaSeconds)
+                : new StatusTask(t.Key, names.GetValueOrDefault(t.Key), source.TaskKind, t.Value)))
             .OrderBy(t => t.Release).ThenBy(t => t.Kind)];
 
     /// <summary>Riparr's version (the informational version without its "+commit" suffix).</summary>
