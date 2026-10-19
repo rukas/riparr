@@ -145,7 +145,7 @@
                 var isSeries = release.IsSeries;
                 var discs = release.Discs.OrderBy(d => d.DiscNumber).ToList();
                 var detailsOpen = DetailsOpen(release);
-                var missingDetails = ContributionRequirements.Missing(release, Session.ContributionDefaults);
+                var missingDetails = ContributionRequirements.Missing(release);
 
             @* Editor toolbar: the release details toggle and the release-wide AI naming. AI progress itself shows
                in the header's Working badge, so it isn't repeated here. *@
@@ -546,24 +546,24 @@
                         </div>
                         <div class="col-6 col-md-3">
                             <label class="form-label form-label-sm text-muted mb-1"
-                                   title="Where this edition was sold, as TheDiscDB writes it: en-us, en-gb, de-de… The first entry uses the default from Settings; Other… takes any value.">
+                                   title="Where this edition was sold, as TheDiscDB writes it: en-us, en-gb, de-de… Optional: filled from the DVD or the UPC's country when they say; otherwise left blank. Other… takes any well-formed value.">
                                 Locale
                             </label>
                             <ChoiceInput Small AriaLabel="Locale" Choices="ReleaseRegionChoices.Locales"
                                          CssClass="@Needed(release, "Locale")"
                                          Value="@release.Locale" ValueChanged="v => release.Locale = ReleaseRegionChoices.NormalizeLocale(v)"
-                                         DefaultLabel="@DefaultChoiceLabel(Session.ContributionDefaults.Locale)"
+                                         DefaultLabel="@DerivedChoiceLabel(ContributionPlanBuilder.DerivedLocale(release))"
                                          OtherPlaceholder="e.g. pt-pt" />
                         </div>
                         <div class="col-6 col-md-3">
                             <label class="form-label form-label-sm text-muted mb-1"
-                                   title="TheDiscDB mostly writes the market's DVD region number here, Blu-rays included (1 for the US and Canada, 2 for Europe and Japan), or Region free. A DVD's own region is read from the disc; the first entry uses that or the default from Settings.">
+                                   title="TheDiscDB mostly writes the market's DVD region number here, Blu-rays included (1 for the US and Canada, 2 for Europe and Japan), or Region free. Optional: filled from the DVD (its region, or the country it's rated for) or the UPC's country when they say; otherwise left blank.">
                                 Region code
                             </label>
                             <ChoiceInput Small AriaLabel="Region code" Choices="ReleaseRegionChoices.RegionCodes"
                                          CssClass="@Needed(release, "Region code")"
                                          Value="@release.RegionCode" ValueChanged="v => release.RegionCode = ReleaseRegionChoices.NormalizeRegionCode(v)"
-                                         DefaultLabel="@RegionDefaultLabel(release)"
+                                         DefaultLabel="@DerivedChoiceLabel(ContributionPlanBuilder.DerivedRegionCode(release))"
                                          OtherPlaceholder="e.g. A,B" />
                         </div>
                         @foreach (var problem in new[] { LocaleProblem(release), RegionProblem(release) }.OfType<string>())
@@ -1008,7 +1008,7 @@
                         }
                         else if (!Session.CanSubmitAutomatically)
                         {
-                            var discMissing = ContributionRequirements.Missing(release, Session.ContributionDefaults);
+                            var discMissing = ContributionRequirements.Missing(release);
                             <button class="btn btn-sm btn-primary" disabled="@(discMissing.Count > 0)"
                                     @onclick="() => SubmitDiscAsync(release, disc.ContentHash)">
                                 Submit disc @disc.DiscNumber to TheDiscDB
@@ -1513,7 +1513,7 @@
 
     private bool DetailsOpen(Release release) =>
         _detailsOpen ?? (string.IsNullOrWhiteSpace(release.MediaTitle)
-                         || (!release.ContributionSkipped && ContributionRequirements.Missing(release, Session.ContributionDefaults).Count > 0));
+                         || (!release.ContributionSkipped && ContributionRequirements.Missing(release).Count > 0));
 
     private void ToggleDetails(Release release) => _detailsOpen = !DetailsOpen(release);
 
@@ -2813,7 +2813,7 @@
     // Outlines a release field TheDiscDB requires while it's empty or malformed (not once the user opted out of
     // contributing).
     private string? Needed(Release release, string field) =>
-        !release.ContributionSkipped && ContributionRequirements.Missing(release, Session.ContributionDefaults).Contains(field) ? "border-warning" : null;
+        !release.ContributionSkipped && ContributionRequirements.Missing(release).Contains(field) ? "border-warning" : null;
 
     // A disc is submit-ready when every included title has a name.
     private static bool DiscTitlesNamed(ReleaseDisc disc) =>
@@ -2999,27 +2999,20 @@
         _saved[key] = stored;
     }
 
-    // The dropdowns' blank entry: what's submitted when nothing is picked.
-    private static string DefaultChoiceLabel(string? fallback) => fallback is null ? "Choose…" : $"Default ({fallback})";
+    // The dropdowns' blank entry: what's submitted when nothing is picked — what the disc or UPC says, or nothing.
+    private static string DerivedChoiceLabel(DerivedValue? derived) =>
+        derived is null ? "Not set" : $"{derived.Value} — from {derived.Source}";
 
-    // A DVD's own region beats the Settings default, so say which one the blank entry means.
-    private string RegionDefaultLabel(Release release) =>
-        ContributionPlanBuilder.DvdRegionCode(release) is { } dvd
-            ? $"From the DVD ({dvd})"
-            : DefaultChoiceLabel(Session.ContributionDefaults.RegionCode);
+    // Why a set locale / region code would block a submit, or null when it wouldn't (blank never does).
+    private static string? LocaleProblem(Release release) =>
+        ContributionPlanBuilder.ResolveLocale(release) is { } locale && !ReleaseRegionChoices.IsValidLocale(locale)
+            ? $"\"{locale}\" isn't a locale TheDiscDB uses — it needs a language and country, e.g. en-us, de-de. Fix it or pick Not set."
+            : null;
 
-    // Why the locale / region code would block a submit, or null when it wouldn't.
-    private string? LocaleProblem(Release release) =>
-        ContributionPlanBuilder.ResolveLocale(release, Session.ContributionDefaults) is not { } locale
-            ? "Pick where this edition was sold (or set a default locale in Settings → TheDiscDB)."
-            : ReleaseRegionChoices.IsValidLocale(locale) ? null
-            : $"\"{locale}\" isn't a locale TheDiscDB uses — it needs a language and country, e.g. en-us, de-de.";
-
-    private string? RegionProblem(Release release) =>
-        ContributionPlanBuilder.ResolveRegionCode(release, Session.ContributionDefaults) is not { } region
-            ? "Pick a region code (or set a default in Settings → TheDiscDB)."
-            : ReleaseRegionChoices.IsValidRegionCode(region) ? null
-            : $"\"{region}\" isn't a region code TheDiscDB uses — e.g. 1, B, A,B or Region free.";
+    private static string? RegionProblem(Release release) =>
+        ContributionPlanBuilder.ResolveRegionCode(release) is { } region && !ReleaseRegionChoices.IsValidRegionCode(region)
+            ? $"\"{region}\" isn't a region code TheDiscDB uses — e.g. 1, B, A,B or Region free. Fix it or pick Not set."
+            : null;
 
     // The stored ReleaseDate (which may be a full ISO datetime from DiscDB) as yyyy-MM-dd for the date input.
     private static string ReleaseDateInput(Release release) =>

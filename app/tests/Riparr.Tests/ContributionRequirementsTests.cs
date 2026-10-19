@@ -5,14 +5,12 @@ namespace Riparr.Tests;
 
 public class ContributionRequirementsTests
 {
-    private static readonly ContributionDefaults Us = new("en-us", "1");
-
     [Fact]
     public void A_bare_unidentified_release_lists_everything_TheDiscDB_requires()
     {
         var release = new Release { MediaTitle = "DENNIS THE MENACE STRIKES AGAIN" };
 
-        var missing = ContributionRequirements.Missing(release, Us);
+        var missing = ContributionRequirements.Missing(release);
 
         Assert.Equal(["Year", "TMDB id", "UPC", "Release date", "Cover image"], missing);
         Assert.Equal("Year, TMDB id, UPC, Release date and Cover image", ContributionRequirements.Describe(missing));
@@ -27,7 +25,7 @@ public class ContributionRequirementsTests
             ReleaseDate = "1998-07-14", CoverUrl = "https://example.com/front.jpg",
         };
 
-        Assert.Empty(ContributionRequirements.Missing(release, Us));
+        Assert.Empty(ContributionRequirements.Missing(release));
     }
 
     [Fact]
@@ -40,14 +38,14 @@ public class ContributionRequirementsTests
             Movies = [new BoxsetMovie { Name = "Daddy's Home", Year = 2015, TmdbId = "274167" }, new BoxsetMovie { Name = "Daddy's Home 2", Year = 2017 }],
         };
 
-        Assert.Equal(["a year and TMDB id for every movie in the set"], ContributionRequirements.Missing(release, Us));
+        Assert.Equal(["a year and TMDB id for every movie in the set"], ContributionRequirements.Missing(release));
 
         release.Movies[1].TmdbId = "419680";
-        Assert.Empty(ContributionRequirements.Missing(release, Us));
+        Assert.Empty(ContributionRequirements.Missing(release));
     }
 
     [Fact]
-    public void Without_a_default_the_locale_and_region_are_required()
+    public void Locale_and_region_are_optional_but_normalized_when_set()
     {
         var release = new Release
         {
@@ -55,11 +53,11 @@ public class ContributionRequirementsTests
             ReleaseDate = "2017-05-16", CoverUrl = "https://example.com/front.jpg",
         };
 
-        Assert.Equal(["Locale", "Region code"], ContributionRequirements.Missing(release, ContributionDefaults.None));
+        Assert.Empty(ContributionRequirements.Missing(release)); // blank is fine: nothing to go on, nothing sent
 
         release.Locale = "en-GB";
         release.RegionCode = "b";
-        Assert.Empty(ContributionRequirements.Missing(release, ContributionDefaults.None)); // normalized: en-gb, B
+        Assert.Empty(ContributionRequirements.Missing(release)); // normalized: en-gb, B
     }
 
     [Theory]
@@ -75,17 +73,7 @@ public class ContributionRequirementsTests
             ReleaseDate = "2017-05-16", CoverUrl = "https://example.com/front.jpg", Locale = locale, RegionCode = region,
         };
 
-        Assert.Equal([blocked], ContributionRequirements.Missing(release, Us));
-    }
-
-    [Fact]
-    public void A_malformed_setting_is_no_default_at_all()
-    {
-        var defaults = ContributionDefaults.From(new Riparr.Core.Configuration.ContributionOptions
-        {
-            DefaultLocale = "English", DefaultRegionCode = "Regin free",
-        });
-        Assert.Equal((null, null), (defaults.Locale, defaults.RegionCode));
+        Assert.Equal([blocked], ContributionRequirements.Missing(release));
     }
 
     [Theory]

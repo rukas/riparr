@@ -36,7 +36,13 @@ public sealed record BdmtThumbnail(string Path, long Size);
 
 /// <summary>The DVD's title table (VIDEO_TS.IFO) and its menus' buttons with what each one does.</summary>
 /// <param name="Regions">The regions (1-8) the disc says it plays in, from VIDEO_TS.IFO; null when not read.</param>
-public sealed record DvdHints(IReadOnlyList<DvdTitleEntry> Titles, IReadOnlyList<DvdMenu> Menus, IReadOnlyList<int>? Regions = null)
+/// <param name="RatingCountries">ISO 3166 codes of the countries the disc has parental-rating levels for
+/// (VIDEO_TS.IFO's PTL_MAIT, e.g. ["US"]); null when the disc has no such table.</param>
+public sealed record DvdHints(
+    IReadOnlyList<DvdTitleEntry> Titles,
+    IReadOnlyList<DvdMenu> Menus,
+    IReadOnlyList<int>? Regions = null,
+    IReadOnlyList<string>? RatingCountries = null)
 {
     /// <summary>The region as TheDiscDB writes it: <c>1</c>, <c>2,4</c>, or <c>Region free</c> when it plays in
     /// every consumer region (1-6; 7 and 8 are reserved and special venues). Null when unknown or none.</summary>

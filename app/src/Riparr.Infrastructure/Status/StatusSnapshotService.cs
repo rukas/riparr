@@ -2,7 +2,6 @@ using System.Reflection;
 using Microsoft.Extensions.Options;
 using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
-using Riparr.Core.Contribution;
 using Riparr.Core.Models;
 using Riparr.Core.Releases;
 using Riparr.Core.Status;
@@ -94,7 +93,7 @@ public sealed class StatusSnapshotService
             if (_releaseCache is not { } r || now - r.At > ReleaseTtl)
             {
                 var all = await _releases.GetAllAsync(ct);
-                _releaseCache = r = (StatusComposer.CountReleases(all, ContributionDefaults.From(_options.CurrentValue.Contribution)), StatusComposer.LastRipFromHistory(all, DiscFileTime),
+                _releaseCache = r = (StatusComposer.CountReleases(all), StatusComposer.LastRipFromHistory(all, DiscFileTime),
                     all.ToDictionary(x => x.Id, StatusComposer.DisplayName), now);
             }
             releases = r.Counts;
