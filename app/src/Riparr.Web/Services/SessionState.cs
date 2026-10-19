@@ -843,6 +843,7 @@ public sealed class SessionState
     public async Task SubmitContributionAutomaticallyAsync()
     {
         if (Contribution is null || ContributionBusy || _submittingDisc is null) return;
+        if (CurrentRelease is not null && RefuseIncomplete(CurrentRelease)) return;
         var plan = Contribution;
         var disc = _submittingDisc;
         await RunContributionAsync(() => SubmitDiscCoreAsync(plan, disc));
@@ -879,6 +880,17 @@ public sealed class SessionState
         ContributionError = result.Success ? null : result.Error ?? "Submit failed.";
     }
 
+    // The last word before anything is sent: the UI disables Submit while details are missing, but TheDiscDB
+    // stores whatever it gets (a malformed locale or region code included), so refuse here too.
+    private bool RefuseIncomplete(Release release)
+    {
+        var missing = ContributionRequirements.Missing(release);
+        if (missing.Count == 0) return false;
+        ContributionError = $"TheDiscDB needs {ContributionRequirements.Describe(missing)} before this can be submitted.";
+        Notify();
+        return true;
+    }
+
     /// <summary>Discs of the current release that carry titles to contribute (skip empty discs).</summary>
     private List<ReleaseDisc> ReleaseDiscsToSubmit =>
         CurrentRelease?.Discs.Where(d => d.Titles.Any(t => t.Included)).OrderBy(d => d.DiscNumber).ToList() ?? [];
@@ -902,6 +914,7 @@ public sealed class SessionState
     public async Task SubmitReleaseAutomaticallyAsync()
     {
         if (CurrentRelease is null || ContributionBusy) return;
+        if (RefuseIncomplete(CurrentRelease)) return;
         if (CurrentRelease.IsBoxset)
         {
             await SubmitBoxsetReleaseAutomaticallyAsync();

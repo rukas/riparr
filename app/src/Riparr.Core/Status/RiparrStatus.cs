@@ -36,8 +36,23 @@ public sealed record RiparrStatus(
 }
 
 /// <summary>Background work running on a release: <see cref="Kind"/> is <c>ai_identify</c>,
-/// <c>contact_sheets</c>, <c>episode_split</c> or <c>promote</c>; <see cref="Progress"/> is what it's doing now.</summary>
-public sealed record StatusTask(Guid ReleaseId, string? Release, string Kind, string? Progress);
+/// <c>contact_sheets</c>, <c>episode_split</c> or <c>promote</c>; <see cref="Progress"/> is what it's doing now.
+/// The byte fields are set for work that measures itself in bytes (a promote copying to the library):
+/// <see cref="Percent"/> is of the whole task, <see cref="BytesPerSecond"/> and <see cref="EtaSeconds"/> are
+/// null until there's a rate to go on. Null for everything else.</summary>
+public sealed record StatusTask(
+    Guid ReleaseId,
+    string? Release,
+    string Kind,
+    string? Progress,
+    int? Percent = null,
+    long? BytesDone = null,
+    long? BytesTotal = null,
+    long? BytesPerSecond = null,
+    int? EtaSeconds = null);
+
+/// <summary>How far a byte-measured task has got (see <see cref="StatusTask"/>).</summary>
+public sealed record StatusTaskBytes(int Percent, long BytesDone, long BytesTotal, long? BytesPerSecond, int? EtaSeconds);
 
 /// <summary>Whether the host can scan and rip: MakeMKV installed and at least one drive seen.</summary>
 public sealed record StatusHealth(bool MakeMkv, bool DriveAccess)

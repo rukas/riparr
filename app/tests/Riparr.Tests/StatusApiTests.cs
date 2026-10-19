@@ -381,6 +381,8 @@ public class StatusApiTests
         public Dictionary<Guid, string> Running { get; } = [];
         public string TaskKind => kind;
         public IReadOnlyDictionary<Guid, string> RunningTasks => Running.ToDictionary();
+        public Dictionary<Guid, StatusTaskBytes> Bytes { get; } = [];
+        public StatusTaskBytes? BytesFor(Guid releaseId) => Bytes.GetValueOrDefault(releaseId);
         public event Action<Guid>? Changed;
         public void Raise(Guid id) => Changed?.Invoke(id);
     }
@@ -407,6 +409,35 @@ public class StatusApiTests
         var task = Assert.Single(status.Tasks);
         Assert.Equal(("Heat (1995)", "ai_identify", "Asking the AI (1 of 3)"), (task.Release, task.Kind, task.Progress));
         Assert.True(status.Busy);
+    }
+
+    [Fact]
+    public async Task SnapshotCarriesACopysBytesAndRate()
+    {
+        var hub = new RiparrEventHub();
+        var heat = new Release { MediaTitle = "Heat", Year = 1995 };
+        var promote = new FakeTaskSource("promote");
+        promote.Running[heat.Id] = "Copying file 1 of 2 (25%)";
+        promote.Bytes[heat.Id] = new StatusTaskBytes(25, 10_000_000_000, 40_000_000_000, 100_000_000, 300);
+        var (provider, options) = MockTestHelpers.ProviderFor(MockTestHelpers.SampleFixture());
+        options.Output.MoviesPath = options.Output.SeriesPath = options.Output.IdentifyPath = "invalid\0path";
+        var monitorOptions = TestOptionsMonitor.Of(options);
+        var jobs = new InMemoryRipJobStore();
+        var monitor = new DriveMonitor(new MockDriveService(provider), new MockDiscDbClient(provider), jobs,
+            new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), monitorOptions,
+            NullLogger<DriveMonitor>.Instance);
+        var snapshots = new StatusSnapshotService(monitor, jobs, new ListReleaseStore(heat),
+            new MockMakeMkvClient(provider, monitorOptions), monitorOptions, hub, [promote]);
+
+        var status = await snapshots.GetAsync();
+
+        var task = Assert.Single(status.Tasks);
+        Assert.Equal((25, 10_000_000_000L, 40_000_000_000L, 100_000_000L, 300),
+            (task.Percent, task.BytesDone, task.BytesTotal, task.BytesPerSecond, task.EtaSeconds));
+        using var doc = JsonDocument.Parse(StatusJson.Serialize(status));
+        var json = doc.RootElement.GetProperty("tasks")[0];
+        Assert.Equal(25, json.GetProperty("percent").GetInt32());
+        Assert.Equal(100_000_000, json.GetProperty("bytesPerSecond").GetInt64());
     }
 
     [Fact]

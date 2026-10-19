@@ -1,0 +1,64 @@
+@using Riparr.Core.Contribution
+
+@* A dropdown of the usual values for a free-text field, with a blank "default" entry and "Other…" for anything
+   else (a value that isn't listed opens straight onto "Other…" with its text). The field stays free text
+   underneath: what's stored is the chosen value or what was typed. *@
+
+<div class="d-flex flex-column gap-1">
+    <select class="@SelectClass @CssClass" value="@SelectedOption" @onchange="OnSelect" disabled="@Disabled"
+            aria-label="@AriaLabel">
+        <option value="">@DefaultLabel</option>
+        @foreach (var c in Choices)
+        {
+            <option value="@c.Value">@c.Label</option>
+        }
+        <option value="@OtherOption">Other…</option>
+    </select>
+    @if (_other)
+    {
+        <input class="@InputClass @CssClass" value="@Value" placeholder="@OtherPlaceholder" disabled="@Disabled"
+               aria-label="@($"{AriaLabel} (other)")"
+               @onchange="e => ValueChanged.InvokeAsync(string.IsNullOrWhiteSpace(e.Value?.ToString()) ? null : e.Value!.ToString()!.Trim())" />
+    }
+</div>
+
+@code {
+    private const string OtherOption = "__other";
+
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+    [Parameter, EditorRequired] public IReadOnlyList<Choice> Choices { get; set; } = [];
+
+    /// <summary>The blank entry's text, e.g. "Default (en-us)". Picking it clears the value.</summary>
+    [Parameter] public string DefaultLabel { get; set; } = "Default";
+    [Parameter] public string? OtherPlaceholder { get; set; }
+    [Parameter] public string? AriaLabel { get; set; }
+    [Parameter] public string? CssClass { get; set; }
+    [Parameter] public bool Small { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+
+    private bool _other;
+
+    private string SelectClass => Small ? "form-select form-select-sm" : "form-select";
+    private string InputClass => Small ? "form-control form-control-sm" : "form-control";
+
+    // A listed value selects its entry (whatever its case); an unlisted one is "Other…".
+    private string SelectedOption => _other ? OtherOption : ReleaseRegionChoices.Find(Choices, Value)?.Value ?? "";
+
+    protected override void OnParametersSet()
+    {
+        if (!string.IsNullOrWhiteSpace(Value) && ReleaseRegionChoices.Find(Choices, Value) is null) _other = true;
+    }
+
+    private async Task OnSelect(ChangeEventArgs e)
+    {
+        var picked = e.Value?.ToString() ?? "";
+        if (picked == OtherOption)
+        {
+            _other = true; // keep the value; the text box below takes the new one
+            return;
+        }
+        _other = false;
+        await ValueChanged.InvokeAsync(picked.Length == 0 ? null : picked);
+    }
+}
