@@ -42,7 +42,7 @@ public sealed class LibrarySearchService(
         var query = LibraryQuery.Parse(input) ?? new LibraryQuery(LibraryQueryKind.Title, "", null);
         var notes = new List<string>();
         if (!plex.IsConfigured)
-            notes.Add("Plex isn't set up, so only Riparr was searched — add it in Settings → Plex.");
+            notes.Add("Plex isn't set up, so only Riparr was searched.");
         else if (plex.RefreshedAt is null)
             notes.Add(plex.LastError is { } error ? $"Plex couldn't be read: {error}" : "Plex is still being read — try again in a moment.");
         else if (plex.LastError is { } stale)
@@ -317,7 +317,8 @@ public sealed class LibrarySearchService(
         State(release),
         release.CoverUrl,
         release.BackCoverUrl,
-        release.Upc);
+        release.Upc,
+        release.ReleaseTitle);
 
     private static IReadOnlyList<string> DiscFormats(Release release) =>
         release.Discs

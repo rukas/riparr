@@ -836,6 +836,7 @@
                     token = await PlexAccount.CheckPinAsync(clientId, pin.Id, cts.Token);
                     if (token is null)
                     {
+                        _plexAuthLink = null;
                         PlexFail("The Plex window was closed before signing in.");
                         return;
                     }
@@ -864,6 +865,7 @@
         }
         catch (OperationCanceledException)
         {
+            _plexAuthLink = null; // its PIN is no longer being watched
             await ClosePlexPopupAsync();
             if (!_plexDisposed) PlexFail("Sign-in stopped.");
         }

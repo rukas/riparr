@@ -6,6 +6,7 @@
 @inject LibrarySearchService Library
 @inject PlexLibraryIndex Plex
 @inject NavigationManager Nav
+@inject Riparr.Web.Services.UiState Ui
 
 @* "Do I already have this?" — built for a phone in a shop: one box for a title, UPC or ASIN, a barcode scanner,
    and one card per title saying what Riparr and Plex hold and whether the thing in your hand is an upgrade. *@
@@ -17,8 +18,10 @@
 
     <form class="lib-searchbar" @onsubmit="SubmitAsync" role="search">
         <input type="search" class="form-control" placeholder="Title, UPC or ASIN" aria-label="Title, UPC or ASIN"
-               @bind="_text" @bind:event="oninput" autocomplete="off" autocapitalize="off" enterkeyhint="search" />
-        <button type="submit" class="btn btn-primary" disabled="@string.IsNullOrWhiteSpace(_text)">
+               @ref="_box" @bind="_text" @bind:event="oninput" autocomplete="off" autocapitalize="off" enterkeyhint="search" />
+        @* Never disabled: Enter does nothing while a form's submit button is disabled, and on a slow connection the
+           button can still be disabled from the empty box when Enter is pressed. An empty search is ignored anyway. *@
+        <button type="submit" class="btn btn-primary">
             <SearchIcon /> <span class="lib-btn-label">Search</span>
         </button>
         <BarcodeScanner OnCode="OnScannedAsync" />
@@ -33,6 +36,10 @@
         @foreach (var note in result.Notes)
         {
             <div class="lib-note" role="status">@note</div>
+        }
+        @if (!Plex.IsConfigured)
+        {
+            <button type="button" class="btn btn-sm btn-link px-0" @onclick='() => Ui.OpenSettings("plex")'>Sign in with Plex</button>
         }
 
         @if (result.Product is { } product)
@@ -99,6 +106,11 @@
                                     {
                                         <span class="text-secondary"> (in @r.Name)</span>
                                     }
+                                    else if (hit.Riparr.Count > 1 && Distinguish(r, hit) is { } which)
+                                    {
+                                        @* Two releases of one title (a DVD and a 4K, say): tell them apart. *@
+                                        <span class="text-secondary"> (@which)</span>
+                                    }
                                 </span>
                                 <a class="lib-source-link" href="@($"release/{r.ReleaseId}/photos")">Photos</a>
                             </div>
@@ -149,6 +161,17 @@
     private string? _searchedFor;
     private bool _searching;
     private LibrarySearchResponse? _result;
+    private ElementReference _box;
+
+    // Opened from the top bar with nothing searched yet: ready to type.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && string.IsNullOrWhiteSpace(Q))
+        {
+            try { await _box.FocusAsync(); }
+            catch (JSException) { }
+        }
+    }
 
     // The query lives in the address (?q=), so Back returns to the previous search and a search can be bookmarked.
     protected override async Task OnParametersSetAsync()
@@ -199,6 +222,12 @@
         mediaType is not null && (mediaType.Equals("Series", StringComparison.OrdinalIgnoreCase)
             || mediaType.Equals("TV", StringComparison.OrdinalIgnoreCase)
             || mediaType.Equals("show", StringComparison.OrdinalIgnoreCase));
+
+    // What sets one of several releases of a title apart: its release title when that adds something, else its UPC.
+    private static string? Distinguish(RiparrMatch r, LibraryHit hit) =>
+        !string.IsNullOrWhiteSpace(r.ReleaseTitle) && TitleKey.Normalize(r.ReleaseTitle) != TitleKey.Normalize(hit.Title)
+            ? r.ReleaseTitle
+            : r.Upc is { Length: > 0 } upc ? $"UPC {upc}" : null;
 
     private static string VerdictClass(LibraryVerdict v) => v switch
     {
