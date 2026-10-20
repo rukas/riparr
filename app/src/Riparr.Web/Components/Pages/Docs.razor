@@ -275,7 +275,8 @@
         A barcode is looked up in TheDiscDB to learn what it is. One TheDiscDB doesn't know is looked up on
         <a href="https://www.upcitemdb.com/" target="_blank" rel="noopener">UPCitemdb</a> instead, and searched by the
         product name it gives (shop-listing words like “NEW SEALED” or “Widescreen” are dropped). UPCitemdb's free tier
-        allows about 100 lookups a day; each UPC is looked up once and remembered. Plex is read once and refreshed in
+        allows about 100 lookups a day; each UPC is looked up once and remembered. A paid key goes in
+        <button type="button" class="linkish" @onclick='() => Ui.OpenSettings("upc")'>Settings → UPC lookup</button>. Plex is read once and refreshed in
         the background (<button type="button" class="linkish" @onclick='() => Ui.OpenSettings("plex")'>Settings → Plex</button>),
         so a search doesn't wait on it.
     </p>

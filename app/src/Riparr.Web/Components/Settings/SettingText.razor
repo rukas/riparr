@@ -2,7 +2,8 @@
 
 @* A single text/number setting with auto-save. The value commits when the field loses focus (or on
    Enter) — no Save button — and a brief "Saved" marker confirms the write. When an environment variable
-   overrides the setting, the input is read-only and the variable is named instead. *@
+   overrides the setting, the input is read-only and the variable is named instead. A Secret field (keys,
+   tokens) is masked until Show is pressed, locked or not. *@
 
 <div class="mb-3">
     <label class="form-label d-flex align-items-center gap-2">
@@ -19,16 +20,24 @@
 
     @if (Locked)
     {
-        <input class="form-control locked-input @(Mono ? "mono" : "")" value="@Value" readonly />
+        <div class="@(Secret ? "input-group" : null)">
+            <input class="form-control locked-input @(Mono ? "mono" : "")" type="@(Masked ? "password" : "text")" value="@Value" readonly
+                   aria-label="@Label" />
+            @RevealButton
+        </div>
         <div class="form-text env-note">
             Set by environment variable <code>@EnvVar</code>. Unset it to edit here.
         </div>
     }
     else
     {
-        <input class="form-control @(Mono ? "mono" : "")" type="@Type" placeholder="@Placeholder"
-               min="@Min" max="@Max" step="@Step" disabled="@Disabled" style="@(Type == "number" ? "max-width: 10rem;" : null)"
-               @bind="_value" @bind:after="CommitAsync" />
+        <div class="@(Secret ? "input-group" : null)">
+            <input class="form-control @(Mono ? "mono" : "")" type="@(Masked ? "password" : Type)" placeholder="@Placeholder"
+                   min="@Min" max="@Max" step="@Step" disabled="@Disabled" style="@(Type == "number" ? "max-width: 10rem;" : null)"
+                   autocomplete="@(Secret ? "off" : null)" spellcheck="@(Secret ? "false" : null)" aria-label="@Label"
+                   @bind="_value" @bind:after="CommitAsync" />
+            @RevealButton
+        </div>
         @if (Hint is not null)
         {
             <div class="form-text">@Hint</div>
@@ -65,6 +74,9 @@
     /// <summary>The overriding environment variable's name (shown when <see cref="Locked"/>).</summary>
     [Parameter] public string? EnvVar { get; set; }
 
+    /// <summary>A key or token: masked by default, with a button to show it.</summary>
+    [Parameter] public bool Secret { get; set; }
+
     /// <summary>Help text under the field.</summary>
     [Parameter] public RenderFragment? Hint { get; set; }
 
@@ -73,6 +85,18 @@
 
     private string? _value;
     private bool _flash;
+    private bool _revealed;
+
+    private bool Masked => Secret && !_revealed;
+
+    // Nothing to reveal in an empty field, so the button only appears once there's a value.
+    private RenderFragment? RevealButton => !Secret || string.IsNullOrEmpty(_value) ? null : __builder =>
+    {
+        <button type="button" class="btn btn-outline-secondary reveal-btn" @onclick="() => _revealed = !_revealed"
+                aria-pressed="@(_revealed ? "true" : "false")" aria-label="@($"{(_revealed ? "Hide" : "Show")} {Label}")">
+            @(_revealed ? "Hide" : "Show")
+        </button>
+    };
 
     protected override void OnParametersSet() => _value = Value;
 

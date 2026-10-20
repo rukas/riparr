@@ -271,16 +271,33 @@
 
         <div class="mb-3">
             <label class="form-label">Session cookie <span class="text-secondary fw-normal">— for automated submit</span></label>
+            @* Masked like the keys: a password-style box until Show, then the full value in a textarea. *@
             @if (Locked("Contribution:AuthCookie"))
             {
-                <input class="form-control" value="@_opts.Contribution.AuthCookie" readonly />
+                <div class="input-group">
+                    <input class="form-control" type="@(_showCookie ? "text" : "password")" value="@_opts.Contribution.AuthCookie" readonly aria-label="Session cookie" />
+                    @CookieRevealButton
+                </div>
                 <div class="form-text">Set by environment variable <code>@Env("Contribution:AuthCookie")</code>.</div>
             }
             else
             {
-                <textarea class="form-control" rows="2" placeholder="Paste the .AspNetCore.Identity.Application cookie value"
-                          value="@_opts.Contribution.AuthCookie"
-                          @onchange='e => Save("Contribution:AuthCookie", e.Value?.ToString())'></textarea>
+                <div class="input-group align-items-start">
+                    @if (_showCookie)
+                    {
+                        <textarea class="form-control" rows="2" placeholder="Paste the .AspNetCore.Identity.Application cookie value"
+                                  value="@_opts.Contribution.AuthCookie" spellcheck="false" aria-label="Session cookie"
+                                  @onchange='e => Save("Contribution:AuthCookie", e.Value?.ToString())'></textarea>
+                    }
+                    else
+                    {
+                        <input class="form-control" type="password" autocomplete="off" aria-label="Session cookie"
+                               placeholder="Paste the .AspNetCore.Identity.Application cookie value"
+                               value="@_opts.Contribution.AuthCookie"
+                               @onchange='e => Save("Contribution:AuthCookie", e.Value?.ToString())' />
+                    }
+                    @CookieRevealButton
+                </div>
                 <div class="form-text">
                     Lets Riparr submit contributions for you instead of the guided hand-off. Log in to TheDiscDB,
                     open DevTools → Application → Cookies → copy the value of
@@ -294,7 +311,7 @@
             }
         </div>
 
-        <SettingText Label="Cookie-sync token" Value="@_opts.Contribution.CookieSyncToken"
+        <SettingText Label="Cookie-sync token" Value="@_opts.Contribution.CookieSyncToken" Secret
                      Placeholder="A shared secret you also paste into the extension"
                      Locked="@Locked("Contribution:CookieSyncToken")" EnvVar="@Env("Contribution:CookieSyncToken")"
                      OnCommit='v => Save("Contribution:CookieSyncToken", v)'>
@@ -314,7 +331,7 @@
             Look up a title's TMDB id by name when assigning a contribution's external id, instead of pasting it.
         </p>
 
-        <SettingText Label="API token" Value="@_opts.Tmdb.ApiReadAccessToken" Mono
+        <SettingText Label="API token" Value="@_opts.Tmdb.ApiReadAccessToken" Mono Secret
                      Placeholder="Paste your TMDB v4 API Read Access Token"
                      Locked="@Locked("Tmdb:ApiReadAccessToken")" EnvVar="@Env("Tmdb:ApiReadAccessToken")"
                      OnCommit='v => Save("Tmdb:ApiReadAccessToken", v)'>
@@ -331,15 +348,18 @@
                 }
             </Hint>
         </SettingText>
-
-        <h4 class="settings-subhead">UPC lookup <span class="fw-normal text-secondary">— optional</span></h4>
-        <p class="text-secondary small">
+    }
+    @* ─────────────── UPC LOOKUP ─────────────── *@
+    else if (_tab == "upc")
+    {
+        <h3 class="panel-title">UPC lookup</h3>
+        <p class="text-secondary panel-lede">
             When TheDiscDB doesn't know a UPC, Riparr asks <a href="https://www.upcitemdb.com/" target="_blank" rel="noopener">UPCitemdb ↗</a>
             for the product's name, and suggests it as the title to search TMDB for (on the Contributions page and in
             the library search). Works without a key on the free trial: about 100 lookups a day. Each UPC is looked up
             once and remembered.
         </p>
-        <SettingText Label="UPCitemdb API key" Value="@_opts.UpcItemDb.ApiKey" Mono
+        <SettingText Label="UPCitemdb API key" Value="@_opts.UpcItemDb.ApiKey" Mono Secret
                      Placeholder="Blank uses the free trial"
                      Locked="@Locked("UpcItemDb:ApiKey")" EnvVar="@Env("UpcItemDb:ApiKey")"
                      OnCommit='v => Save("UpcItemDb:ApiKey", v)'>
@@ -488,7 +508,7 @@
             fire events your automations can use (a phone notification when a rip finishes, say).
         </p>
 
-        <SettingText Label="API key" Value="@_opts.Api.Key" Mono
+        <SettingText Label="API key" Value="@_opts.Api.Key" Mono Secret
                      Placeholder="Blank keeps the status API off"
                      Locked="@Locked("Api:Key")" EnvVar="@Env("Api:Key")"
                      OnCommit='v => Save("Api:Key", v)'>
@@ -614,7 +634,7 @@
             </div>
         </div>
 
-        <SettingText Label="API key" Type="password" Value="@_opts.Ai.ApiKey" Mono
+        <SettingText Label="API key" Value="@_opts.Ai.ApiKey" Mono Secret
                      Placeholder="@(ai.Provider.KeyEnvVar is { } v ? $"{v} environment variable" : "optional for local servers")"
                      Locked="@Locked("Ai:ApiKey")" EnvVar="@Env("Ai:ApiKey")"
                      OnCommit='v => Save("Ai:ApiKey", v)'>
@@ -755,6 +775,16 @@
 
     private const string EndpointPath = "/api/contribution/cookie";
 
+    private bool _showCookie;
+
+    private RenderFragment? CookieRevealButton => string.IsNullOrEmpty(_opts.Contribution.AuthCookie) ? null : __builder =>
+    {
+        <button type="button" class="btn btn-outline-secondary" style="min-width: 4.25rem;" @onclick="() => _showCookie = !_showCookie"
+                aria-pressed="@(_showCookie ? "true" : "false")" aria-label="@(_showCookie ? "Hide" : "Show") session cookie">
+            @(_showCookie ? "Hide" : "Show")
+        </button>
+    };
+
     private static readonly (string Id, string Label)[] _tabs =
     [
         ("library", "Library"),
@@ -763,6 +793,7 @@
         ("naming", "Naming"),
         ("discdb", "TheDiscDB"),
         ("tmdb", "TMDB"),
+        ("upc", "UPC lookup"),
         ("plex", "Plex"),
         ("homeassistant", "Home Assistant"),
         ("features", "Features"),
