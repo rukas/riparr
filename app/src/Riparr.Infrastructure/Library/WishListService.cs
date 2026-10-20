@@ -20,7 +20,23 @@ public sealed record Ownership(bool Owned, int Rank, IReadOnlyCollection<int> Se
 /// <param name="Pick">The candidate to add; preset when the match is certain.</param>
 /// <param name="Certain">The top hit is the line's title (and year, when given) with no look-alike: no need to ask.</param>
 /// <param name="AlreadyListed">An open entry for that title is already on the list.</param>
-public sealed record WishImportMatch(WishImportLine Line, IReadOnlyList<TmdbHit> Hits, TmdbHit? Pick, bool Certain, bool AlreadyListed, string? Error = null);
+/// <param name="Library">What Plex and Riparr already hold of <paramref name="Pick"/>.</param>
+public sealed record WishImportMatch(
+    WishImportLine Line,
+    IReadOnlyList<TmdbHit> Hits,
+    TmdbHit? Pick,
+    bool Certain,
+    bool AlreadyListed,
+    string? Error = null,
+    ImportOwnership? Library = null);
+
+/// <summary>What the library already holds of an import line's match.</summary>
+/// <param name="Satisfied">Owned the way the line asks (format, and every season named), so there's nothing to want.</param>
+/// <param name="Note">How to say it ("Already in your library (4K)", "You have S1–S2, missing S3"); null when not owned.</param>
+public sealed record ImportOwnership(Ownership Owned, bool Satisfied, string? Note)
+{
+    public static readonly ImportOwnership None = new(Ownership.None, false, null);
+}
 
 /// <summary>
 /// The wish list: Riparr's own entries plus (when switched on) the Plex Watchlist, ticked off as items turn up in
@@ -213,6 +229,7 @@ public sealed class WishListService(
     public async Task<IReadOnlyList<WishImportMatch>> MatchImportAsync(IReadOnlyList<WishImportLine> lines, CancellationToken ct = default)
     {
         var entries = await GetEntriesAsync(ct);
+        var all = await releases.GetAllAsync(ct);
         var matches = new List<WishImportMatch>(lines.Count);
         foreach (var line in lines)
         {
@@ -225,9 +242,51 @@ public sealed class WishListService(
             var hits = result.Hits;
             var (pick, certain) = Choose(line, hits);
             var listed = pick is not null && entries.Any(e => e.Item.IsOpen && WishList.SameTitle(e.Item, pick.Id, pick.MediaType, pick.Title, pick.Year));
-            matches.Add(new WishImportMatch(line, hits, pick, certain, listed));
+            var library = pick is null ? ImportOwnership.None : await LibraryStatusAsync(line, pick, all, ct);
+            matches.Add(new WishImportMatch(line, hits, pick, certain, listed, Library: library));
         }
         return matches;
+    }
+
+    /// <summary>What Plex and Riparr already hold of a line's match (asked again when a different match is picked).</summary>
+    public async Task<ImportOwnership> LibraryStatusAsync(WishImportLine line, TmdbHit hit, CancellationToken ct = default) =>
+        await LibraryStatusAsync(line, hit, await releases.GetAllAsync(ct), ct);
+
+    private async Task<ImportOwnership> LibraryStatusAsync(WishImportLine line, TmdbHit hit, IReadOnlyList<Release> all, CancellationToken ct)
+    {
+        var item = ItemFor(line, hit);
+        return Describe(item, await OwnershipAsync(item, all, ct));
+    }
+
+    /// <summary>
+    /// Whether what's owned already covers an import line, and how to say so. A movie is covered when owned in the
+    /// format asked for; a show when every season named is owned. "All seasons" is never covered here: owned seasons
+    /// are left out when it's added.
+    /// </summary>
+    internal static ImportOwnership Describe(WishItem item, Ownership owned)
+    {
+        if (!owned.Owned) return new ImportOwnership(owned, false, null);
+        var formatOk = WishList.Satisfies(item.Format, owned.Rank);
+        var rank = owned.Rank > MediaFormats.Unknown ? $" ({MediaFormats.RankLabel(owned.Rank)})" : "";
+        var wanted = item.Format == WishFormat.UhdOnly ? "4K" : "Blu-ray or better";
+        var formatNote = formatOk ? "" : $", but you asked for {wanted}";
+
+        if (!item.IsSeries)
+            return formatOk
+                ? new ImportOwnership(owned, true, $"Already in your library{rank}")
+                : new ImportOwnership(owned, false, $"In your library{rank}{formatNote}");
+
+        var have = owned.Seasons.Where(s => s > 0).Distinct().Order().ToList();
+        if (have.Count == 0)
+            return new ImportOwnership(owned, false, $"Some of it is in your library{rank}{formatNote}");
+        if (item.Seasons.Count == 0)
+            return new ImportOwnership(owned, false, $"You have {WishList.SeasonList(have)}{rank}; adding it wants the rest{formatNote}");
+
+        var missing = item.Seasons.Where(s => !formatOk || !have.Contains(s)).ToList();
+        if (missing.Count == 0)
+            return new ImportOwnership(owned, true, $"Already in your library: {WishList.SeasonList(item.Seasons)}{rank}");
+        return new ImportOwnership(owned, false,
+            $"You have {WishList.SeasonList(have)}{rank}" + (formatOk ? $", missing {WishList.SeasonList(missing)}" : formatNote));
     }
 
     /// <summary>The hit to preselect for a line, and whether it's certain enough not to ask: the top hit has the line's

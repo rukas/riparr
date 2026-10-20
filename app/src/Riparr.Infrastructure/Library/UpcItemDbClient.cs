@@ -97,7 +97,7 @@ public sealed class UpcItemDbClient : IUpcLookupClient
                 return UpcLookupResult.Unavailable(reason);
             }
             if (resp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-                return UpcLookupResult.Unavailable("UPCitemdb rejected the API key — check it in Settings → TMDB & UPC.");
+                return UpcLookupResult.Unavailable("UPCitemdb rejected the API key — check it in Settings → UPC lookup.");
             // A malformed code or an unknown one: the catalogue has nothing, and asking again won't change that.
             if (resp.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.BadRequest || apiCode is "INVALID_UPC" or "NOT_FOUND")
                 return UpcLookupResult.NotFound();

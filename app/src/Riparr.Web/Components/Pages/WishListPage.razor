@@ -9,6 +9,7 @@
 @inject PlexWatchlist Watchlist
 @inject ITmdbClient Tmdb
 @inject Riparr.Web.Services.UiState Ui
+@inject NavigationManager Nav
 
 @* The wish list: movies and TV seasons you're looking for. Search and the barcode scanner check every result against
    it; entries tick off when the item turns up in Plex or Riparr. Phone first, like /search. *@
@@ -84,7 +85,7 @@
                                 else
                                 {
                                     <select class="form-select form-select-sm" value="@row.Pick?.Id"
-                                            @onchange="e => Pick(row, e.Value?.ToString())" aria-label="TMDB match">
+                                            @onchange="e => PickAsync(row, e.Value?.ToString())" aria-label="TMDB match">
                                         @foreach (var hit in row.Match.Hits)
                                         {
                                             <option value="@hit.Id">@hit.Title@(hit.Year is int y ? $" ({y})" : "") · @(WishList.IsSeries(hit.MediaType) ? "TV" : "Movie")</option>
@@ -93,6 +94,12 @@
                                     @if (!row.Match.Certain)
                                     {
                                         <div class="small wish-import-flag">Check this match — tick the box to add it.</div>
+                                    }
+                                    @if (row.Library?.Note is { } owned)
+                                    {
+                                        <div class="small wish-import-owned @(row.Library.Satisfied ? "covered" : "")">
+                                            @owned@(row.Library.Satisfied ? " — left unticked" : "")
+                                        </div>
                                     }
                                     @if (row.Match.AlreadyListed)
                                     {
@@ -197,6 +204,15 @@
             <option value="@WishFormat.BluRayOrBetter">Blu-ray or better</option>
             <option value="@WishFormat.UhdOnly">4K only</option>
         </select>
+        <label class="wish-sort">
+            <span class="small text-secondary">Sort</span>
+            <select class="form-select form-select-sm" value="@SortKey" @onchange="e => SetSort(e.Value?.ToString())" aria-label="Sort">
+                @foreach (var (id, label) in Sorts)
+                {
+                    <option value="@id">@label</option>
+                }
+            </select>
+        </label>
     </div>
 
     @if (_entries is null)
@@ -205,8 +221,8 @@
     }
     else
     {
-        var open = Filtered(_entries.Where(e => e.Item.IsOpen)).ToList();
-        var got = Filtered(_entries.Where(e => !e.Item.IsOpen)).OrderByDescending(e => e.Item.GotAt).ToList();
+        var open = Sorted(Filtered(_entries.Where(e => e.Item.IsOpen)), got: false).ToList();
+        var got = Sorted(Filtered(_entries.Where(e => !e.Item.IsOpen)), got: true).ToList();
 
         @if (open.Count == 0)
         {
@@ -245,6 +261,43 @@
 
 @code {
     private static readonly (string Id, string Label)[] Filters = [("all", "All"), ("movies", "Movies"), ("tv", "TV")];
+
+    private static readonly (string Id, string Label)[] Sorts =
+    [
+        ("added", "Recently added"),
+        ("title", "Title"),
+        ("year", "Year, newest"),
+        ("year-asc", "Year, oldest"),
+        ("price", "Max price"),
+        ("format", "Format, 4K first"),
+    ];
+
+    // The sort lives in the address (?sort=), so it survives a reload and a bookmark.
+    [SupplyParameterFromQuery(Name = "sort")] public string? Sort { get; set; }
+
+    private string SortKey => Sorts.Any(s => s.Id == Sort) ? Sort! : "added";
+
+    private void SetSort(string? key) =>
+        Nav.NavigateTo(Nav.GetUriWithQueryParameter("sort", key is null or "added" ? null : key), replace: true);
+
+    // Ties fall back to the title, so the order is stable. "Recently added" puts Plex Watchlist items (no date in
+    // Riparr) after Riparr's own; under Got it's the order they were got in.
+    private IEnumerable<WishEntry> Sorted(IEnumerable<WishEntry> entries, bool got)
+    {
+        var sorted = SortKey switch
+        {
+            "title" => entries.OrderBy(e => SortTitle(e.Item)),
+            "year" => entries.OrderBy(e => e.Item.Year is null).ThenByDescending(e => e.Item.Year),
+            "year-asc" => entries.OrderBy(e => e.Item.Year is null).ThenBy(e => e.Item.Year),
+            "price" => entries.OrderBy(e => e.Item.MaxPrice is null).ThenBy(e => e.Item.MaxPrice),
+            "format" => entries.OrderByDescending(e => WishList.MinRank(e.Item.Format)),
+            _ => got ? entries.OrderByDescending(e => e.Item.GotAt) : entries.OrderByDescending(e => e.Item.AddedAt),
+        };
+        return sorted.ThenBy(e => SortTitle(e.Item));
+    }
+
+    // "The Wire" sorts under W.
+    private static string SortTitle(WishItem item) => TitleKey.Normalize(item.Title);
 
     private IReadOnlyList<WishEntry>? _entries;
     private string _filter = "all";
@@ -476,11 +529,14 @@
     }
 
     // ---- Import ----
+    // Ticked to be added when TMDB's match is certain, it isn't already on the list, and the library doesn't already
+    // have it the way the line asks.
     private sealed class ImportRow(WishImportMatch match)
     {
         public WishImportMatch Match { get; } = match;
         public TmdbHit? Pick { get; set; } = match.Pick;
-        public bool Include { get; set; } = match.Pick is not null && match.Certain && !match.AlreadyListed;
+        public ImportOwnership? Library { get; set; } = match.Library;
+        public bool Include { get; set; } = match.Pick is not null && match.Certain && !match.AlreadyListed && match.Library?.Satisfied != true;
     }
 
     private bool _importOpen;
@@ -520,8 +576,14 @@
         try
         {
             _importRows = (await Wishes.MatchImportAsync(lines)).Select(m => new ImportRow(m)).ToList();
-            var unsure = _importRows.Count(r => !r.Include);
-            _importMessage = unsure == 0 ? "All matched." : $"{unsure} to check.";
+            var owned = _importRows.Count(r => r.Library?.Satisfied == true);
+            var listed = _importRows.Count(r => r.Match.AlreadyListed && r.Library?.Satisfied != true);
+            var unsure = _importRows.Count(r => !r.Include && r.Library?.Satisfied != true && !r.Match.AlreadyListed);
+            var parts = new List<string>();
+            if (unsure > 0) parts.Add($"{unsure} to check");
+            if (owned > 0) parts.Add($"{owned} already in your library");
+            if (listed > 0) parts.Add($"{listed} already on your list");
+            _importMessage = parts.Count == 0 ? "All matched." : string.Join(", ", parts) + ".";
         }
         finally
         {
@@ -529,10 +591,11 @@
         }
     }
 
-    private static void Pick(ImportRow row, string? id)
+    private async Task PickAsync(ImportRow row, string? id)
     {
         row.Pick = row.Match.Hits.FirstOrDefault(h => h.Id == id);
-        row.Include = row.Pick is not null;
+        row.Library = row.Pick is null ? null : await Wishes.LibraryStatusAsync(row.Match.Line, row.Pick);
+        row.Include = row.Pick is not null && row.Library?.Satisfied != true;
     }
 
     private async Task SaveImportAsync()

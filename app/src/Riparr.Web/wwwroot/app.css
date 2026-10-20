@@ -668,6 +668,10 @@ h1:focus {
 .wish-panel-title { font-size: 1rem; font-weight: 650; margin-bottom: .5rem; }
 .wish-section { font-size: 1rem; font-weight: 650; margin: 1.5rem 0 .25rem; }
 .wish-filters { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-top: .75rem; }
+.wish-sort { display: inline-flex; align-items: center; gap: .35rem; margin: 0 0 0 auto; }
+.wish-sort .form-select { width: auto; }
+.wish-import-owned { color: var(--bs-secondary-color); }
+.wish-import-owned.covered { color: var(--bs-success-text-emphasis); font-weight: 600; }
 .wish-add-hits { display: flex; flex-direction: column; gap: .5rem; margin-top: .6rem; }
 .wish-add-hit { display: flex; gap: .65rem; align-items: flex-start; }
 .wish-add-hit-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .3rem; align-items: flex-start; }
