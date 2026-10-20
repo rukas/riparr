@@ -368,6 +368,51 @@ public class WishListServiceTests : IDisposable
     // ---- Import matching ----
 
     [Fact]
+    public async Task Import_lines_say_what_the_library_already_has_and_leave_covered_ones_out()
+    {
+        _plex.Items = [PlexMovie("Heat", 1995, "949", "1080")];
+        await _index.RefreshAsync();
+        await _releases.UpsertAsync(Ripped("The Wire", 2002, "1438", "Blu-ray", "Series", 1, 2));
+        _tmdb.Hits["Heat"] = [new TmdbHit("949", "Heat", 1995, "Movie", null)];
+        _tmdb.Hits["The Wire"] = [new TmdbHit("1438", "The Wire", 2002, "Series", null)];
+        _tmdb.Hits["Alien"] = [new TmdbHit("348", "Alien", 1979, "Movie", null)];
+
+        var matches = await _wishes.MatchImportAsync(WishListImport.ParseText("Heat\nHeat 4K\nThe Wire S1-S2\nThe Wire S2-S3\nAlien"));
+
+        Assert.Equal(("Already in your library (HD)", true), (matches[0].Library!.Note, matches[0].Library!.Satisfied));
+        Assert.Equal(("In your library (HD), but you asked for 4K", false), (matches[1].Library!.Note, matches[1].Library!.Satisfied));
+        Assert.Equal(("Already in your library: S1–S2 (HD)", true), (matches[2].Library!.Note, matches[2].Library!.Satisfied));
+        Assert.Equal(("You have S1–S2 (HD), missing S3", false), (matches[3].Library!.Note, matches[3].Library!.Satisfied));
+        Assert.Null(matches[4].Library!.Note);
+        Assert.False(matches[4].Library!.Satisfied);
+    }
+
+    [Fact]
+    public async Task Picking_another_match_asks_the_library_again()
+    {
+        _plex.Items = [PlexMovie("Dune", 1984, "841", "480")];
+        await _index.RefreshAsync();
+        var line = WishListImport.ParseLine("Dune");
+
+        var newer = await _wishes.LibraryStatusAsync(line, new TmdbHit("438631", "Dune", 2021, "Movie", null));
+        var older = await _wishes.LibraryStatusAsync(line, new TmdbHit("841", "Dune", 1984, "Movie", null));
+
+        Assert.False(newer.Owned.Owned);
+        Assert.Equal("Already in your library (SD)", older.Note);
+    }
+
+    [Fact]
+    public void All_seasons_is_never_covered_and_says_the_rest_will_be_wanted()
+    {
+        var item = WishListService.ItemFor(WishListImport.ParseLine("The Wire all seasons"), new TmdbHit("1438", "The Wire", 2002, "Series", null));
+
+        var status = WishListService.Describe(item, new Ownership(true, MediaFormats.Hd, [1, 2]));
+
+        Assert.False(status.Satisfied);
+        Assert.Equal("You have S1–S2 (HD); adding it wants the rest", status.Note);
+    }
+
+    [Fact]
     public void A_unique_exact_match_is_certain_and_look_alikes_are_asked()
     {
         var dune = WishListImport.ParseLine("Dune 4K");
@@ -418,9 +463,10 @@ public class WishListServiceTests : IDisposable
     private sealed class FakeTmdb : ITmdbClient
     {
         public Dictionary<string, IReadOnlyList<int>> Seasons { get; } = [];
+        public Dictionary<string, IReadOnlyList<TmdbHit>> Hits { get; } = new(StringComparer.OrdinalIgnoreCase);
         public bool IsConfigured => true;
         public Task<TmdbSearchResult> SearchAsync(string query, string? mediaType = null, CancellationToken ct = default) =>
-            Task.FromResult(TmdbSearchResult.Success([]));
+            Task.FromResult(TmdbSearchResult.Success(Hits.GetValueOrDefault(query) ?? []));
         public Task<IReadOnlyList<int>?> GetSeasonNumbersAsync(string tvId, CancellationToken ct = default) =>
             Task.FromResult(Seasons.TryGetValue(tvId, out var s) ? s : null);
     }
