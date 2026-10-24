@@ -25,6 +25,10 @@ public interface IMakeMkvClient
     /// <summary>Whether <see cref="RipAllAsync"/> is supported.</summary>
     bool SupportsRipAll => false;
 
+    /// <summary>Whether <see cref="RipAllAsync"/> is supported for the drive at <paramref name="driveIndex"/>.
+    /// Only differs from <see cref="SupportsRipAll"/> when drives are on different machines.</summary>
+    bool SupportsRipAllFor(int driveIndex) => SupportsRipAll;
+
     /// <summary>Rip every title (at <paramref name="minLengthSec"/>, so the same numbering as the scan) in one
     /// run. Files are named by MakeMKV with a <c>_tNN</c> title-number suffix.</summary>
     IAsyncEnumerable<RipProgress> RipAllAsync(

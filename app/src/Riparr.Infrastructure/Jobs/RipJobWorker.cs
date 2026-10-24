@@ -196,7 +196,7 @@ public sealed partial class RipJobWorker(
     // titles nobody picked. RipBatchPlanner decides from the timed scan, the titles' sizes and free space.
     private RipPlan? PlanRip(RipJob job)
     {
-        if (!options.CurrentValue.Features.OnePassRipping || !makeMkv.SupportsRipAll || job.DiscInfo is not { } disc)
+        if (!options.CurrentValue.Features.OnePassRipping || !makeMkv.SupportsRipAllFor(job.DriveIndex) || job.DiscInfo is not { } disc)
             return null;
         return RipBatchPlanner.Plan(
             disc.Titles,
