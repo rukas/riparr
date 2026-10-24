@@ -160,6 +160,29 @@ public sealed class DriveMonitor(
                     changed = true;
                 }
 
+                if (drive.Offline)
+                {
+                    // Its agent isn't connected: nothing can be done with the drive until it is.
+                    if (slot.State != DriveDiscState.Offline)
+                    {
+                        slot.Cts?.Cancel();
+                        slot.State = DriveDiscState.Offline;
+                        slot.MatchLabel = null;
+                        slot.Scan = null;
+                        slot.UnmatchedScan = null;
+                        slot.Error = null;
+                        changed = true;
+                    }
+                    continue;
+                }
+
+                if (slot.State == DriveDiscState.Offline)
+                {
+                    // Back online: start over as if the disc were just inserted.
+                    slot.State = DriveDiscState.NoDisc;
+                    changed = true;
+                }
+
                 if (!drive.Responding)
                 {
                     // Riparr's own reads (a scan, a rip) can keep a drive busy for minutes: leave those be.

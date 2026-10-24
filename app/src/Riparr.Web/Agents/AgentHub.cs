@@ -30,6 +30,12 @@ public sealed class AgentHub(AgentRegistry registry) : Hub
     public void RipFinished(Guid opId, bool success, string? error) =>
         registry.RipFinished(Context.ConnectionId, opId, success, error);
 
+    public override Task OnConnectedAsync()
+    {
+        registry.Opened(Context.ConnectionId, Context.Abort);
+        return base.OnConnectedAsync();
+    }
+
     public override Task OnDisconnectedAsync(Exception? exception)
     {
         registry.Disconnected(Context.ConnectionId);

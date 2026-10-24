@@ -22,6 +22,8 @@ public sealed class AgentRegistry
     private readonly object _gate = new();
     private readonly Dictionary<string, AgentDriveSource> _agents = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _connections = [];
+    // How to close each live connection (the hub's Context.Abort), for revoking an agent.
+    private readonly ConcurrentDictionary<string, Action> _aborts = new();
     private readonly ConcurrentDictionary<Guid, AgentOp> _ops = new();
 
     public AgentRegistry(DriveSourceCatalog catalog, SqliteAgentStore store, IAgentInvoker invoker, ILogger<AgentRegistry> logger)
@@ -99,9 +101,34 @@ public sealed class AgentRegistry
         return new AgentWelcome(true, null, serverName);
     }
 
+    /// <summary>Remember how to close a live connection (the hub calls this as one opens).</summary>
+    public void Opened(string connectionId, Action abort) => _aborts[connectionId] = abort;
+
+    /// <summary>Pair a new agent; the token is shown once.</summary>
+    public (AgentPairing Agent, string Token) Pair(string name)
+    {
+        var paired = _store.Create(name);
+        Source(paired.Agent.Id, paired.Agent.Name);
+        Notify();
+        return paired;
+    }
+
+    /// <summary>Revoke an agent: its token stops working, its connection is closed, its drives leave the board.</summary>
+    public void Revoke(string agentId)
+    {
+        _store.Delete(agentId);
+        AgentDriveSource? source;
+        lock (_gate) _agents.Remove(agentId, out source);
+        if (source?.ConnectionId is { } conn && _aborts.TryGetValue(conn, out var abort)) abort();
+        FailOps(agentId, $"{source?.Name ?? "The agent"} was removed.");
+        _catalog.Remove(agentId);
+        Notify();
+    }
+
     /// <summary>A hub connection closed. Its agent goes offline and its rips fail.</summary>
     public void Disconnected(string connectionId)
     {
+        _aborts.TryRemove(connectionId, out _);
         AgentDriveSource? source;
         lock (_gate)
         {

@@ -17,6 +17,16 @@ public interface IAgentInvoker
     Task SendAsync(string connectionId, string method, object?[] args, CancellationToken ct = default);
 }
 
+/// <summary>The invoker while agents are off (<c>Agents:Enabled</c>): no agent can be connected to call.</summary>
+public sealed class NullAgentInvoker : IAgentInvoker
+{
+    public Task<T> InvokeAsync<T>(string connectionId, string method, object?[] args, CancellationToken ct = default) =>
+        throw new InvalidOperationException("Riparr Agents are turned off.");
+
+    public Task SendAsync(string connectionId, string method, object?[] args, CancellationToken ct = default) =>
+        throw new InvalidOperationException("Riparr Agents are turned off.");
+}
+
 /// <summary>
 /// One rip running on an agent, as the server sees it: where its files go (the job's staging folder) and the
 /// progress stream <see cref="AgentDriveSource"/> hands back to the rip worker. It completes once MakeMKV has

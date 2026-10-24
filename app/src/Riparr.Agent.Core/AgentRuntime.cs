@@ -7,6 +7,7 @@ using Riparr.Core.Abstractions;
 using Riparr.Core.Agents;
 using Riparr.Core.Models;
 using Riparr.Core.Parsing;
+using Riparr.Core.Util;
 using Riparr.Infrastructure.Io;
 
 namespace Riparr.Agent.Core;
@@ -362,16 +363,9 @@ public sealed partial class AgentRuntime : IAsyncDisposable
 
     /// <summary>The out-of-space message for a rip of <paramref name="needed"/> bytes, or null when it fits.
     /// Unknown free space never blocks (as on the server).</summary>
-    internal string? SpaceError(AgentSpace space, long needed, long inFlight)
-    {
-        if (space.FreeBytes is not { } free) return null;
-        if (free >= needed + inFlight + space.MinFreeBytes) return null;
-        static string Gb(long b) => (b / (1024d * 1024 * 1024)).ToString("0.0");
-        var msg = $"Not enough free space on {_settings.Name} ({space.Volume}): this rip needs {Gb(needed)} GB";
-        if (inFlight > 0) msg += $", another {Gb(inFlight)} GB is still ripping here";
-        if (space.MinFreeBytes > 0) msg += $", and the agent keeps {Gb(space.MinFreeBytes)} GB free";
-        return msg + $", but only {Gb(free)} GB is free. Free up space or lower the agent's minimum free space.";
-    }
+    internal string? SpaceError(AgentSpace space, long needed, long inFlight) =>
+        FreeSpaceCheck.Error(space.FreeBytes, needed, inFlight, space.MinFreeBytes,
+            $"{_settings.Name} ({space.Volume})", "the minimum free space in this agent's settings");
 
     private async Task RunAsync(RipOp op)
     {

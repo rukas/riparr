@@ -37,6 +37,11 @@ else
                                 <svg viewBox="0 0 12 20" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="4" r="1.6" /><circle cx="8.5" cy="4" r="1.6" /><circle cx="3.5" cy="10" r="1.6" /><circle cx="8.5" cy="10" r="1.6" /><circle cx="3.5" cy="16" r="1.6" /><circle cx="8.5" cy="16" r="1.6" /></svg>
                             </button>
                         }
+                        @if (_driveBoard.Any(x => !x.IsLocal))
+                        {
+                            @* Drives on more than one machine: say which one each is in. *@
+                            <span class="badge drive-source" title="@(d.IsLocal ? "A drive in the Riparr server" : $"A drive on the Riparr Agent {d.SourceName}")">@(d.SourceName ?? "Server")</span>
+                        }
                         <span class="fw-semibold text-nowrap">@d.DisplayName</span>
                         @if (d.Alias is not null)
                         {
@@ -161,6 +166,12 @@ else
                             <div class="small text-muted mt-1">
                                 Press the drive's eject button. If the disc won't come out, unplug the drive for a few
                                 seconds. Another drive may read the disc.
+                            </div>
+                            break;
+                        case DriveDiscState.Offline:
+                            <div class="small text-muted">
+                                @(d.SourceName ?? "Its agent") is offline. The drive comes back here when the Riparr Agent on
+                                that PC connects again.
                             </div>
                             break;
                         case DriveDiscState.Ripping:
