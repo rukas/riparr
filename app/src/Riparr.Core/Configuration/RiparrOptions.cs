@@ -325,10 +325,6 @@ public sealed class AgentsOptions
 {
     /// <summary>Accept agent connections (the <c>/agent/hub</c> hub and the upload endpoint).</summary>
     public bool Enabled { get; set; }
-
-    /// <summary>How long an agent's in-progress rip waits for the agent to reconnect before its title
-    /// fails.</summary>
-    public int ReconnectGraceMinutes { get; set; } = 10;
 }
 
 /// <summary>Which subtitle languages are kept by default.</summary>
