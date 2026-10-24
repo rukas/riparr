@@ -42,5 +42,7 @@
   <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Group ID for file ownership (Unraid default 100 = users)" Type="Variable" Display="always" Required="true" Mask="false">100</Config>
   <Config Name="MakeMKV Key" Target="MAKEMKV_KEY" Default="BETA" Mode="" Description="MakeMKV registration key. Leave as BETA to auto-fetch the current public beta key on start, or paste your own beta/purchased key." Type="Variable" Display="always" Required="false" Mask="true">BETA</Config>
   <Config Name="UMASK" Target="UMASK" Default="022" Mode="" Description="Umask for created files" Type="Variable" Display="advanced" Required="false" Mask="false">022</Config>
+  <Config Name="Riparr Agents" Target="Riparr__Agents__Enabled" Default="false" Mode="" Description="Accept Riparr Agents: Windows PCs that lend this server their Blu-ray/DVD drives. Pair them in Settings › Agents." Type="Variable" Display="always" Required="false" Mask="false">false</Config>
+  <Config Name="Use this server's drives" Target="Riparr__Drives__Local" Default="true" Mode="" Description="Rip from drives passed into this container. Set false (and remove --device from Extra Parameters) when every drive is on a Riparr Agent." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
   <Config Name="Min Title Length (sec)" Target="Riparr__MakeMkv__MinLengthSeconds" Default="20" Mode="" Description="Ignore titles shorter than this many seconds (MakeMKV --minlength)" Type="Variable" Display="advanced" Required="false" Mask="false">20</Config>
 </Container>
