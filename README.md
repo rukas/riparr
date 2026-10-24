@@ -82,6 +82,45 @@ The UI is served on port `8080`. Configuration is via `Riparr__*` environment va
 (or the in-app Settings page, which persists overrides). For Unraid, add the template at
 `app/unraid/riparr.xml`.
 
+## Drives on another PC (Riparr Agent)
+
+Riparr can run on a server (the Docker container on Unraid) while the Blu-ray and DVD drives stay in a
+Windows PC. A small **Riparr Agent** on that PC owns its drives and MakeMKV; the server does everything else.
+Discs are scanned and ripped on the PC, and each finished title is uploaded straight into the server's
+library. The server's own drives (if any) and every agent's drives sit side by side on the drive board. The
+design is in [app/REMOTE_AGENT_PLAN.md](app/REMOTE_AGENT_PLAN.md).
+
+1. **Turn agents on in the server:** `Riparr__Agents__Enabled=true` (in the Unraid template: *Riparr Agents*).
+   If the server has no drives of its own, also set `Riparr__Drives__Local=false` and drop `--device`.
+2. **Pair the PC:** Settings › Agents › *Add an agent* shows the server address and a token, once.
+3. **Install the agent on the PC:** build it with
+
+   ```powershell
+   dotnet publish app/src/Riparr.Agent -c Release -r win-x64
+   ```
+
+   and run `RiparrAgent.exe`. It opens on Settings: paste the address and token (*Test connection* checks
+   them), and set this PC's MakeMKV path and licence key if they aren't MakeMKV's defaults. The key is the
+   same one the MakeMKV app on that PC uses; the server's MakeMKV keeps its own. Tick *Start Riparr Agent when
+   I sign in* and it lives in the tray from then on.
+
+The agent runs as the signed-in Windows user (MakeMKV keeps its key and settings in that user's registry),
+keeps the PC awake while it works, and won't start or continue a rip that would leave less than its
+*Keep free* amount on its staging drive. `RiparrAgent.exe --mock` runs it on Riparr's mock drives, to try
+it without a disc.
+
+**Moving an existing Windows install to the server:** the databases store Windows paths. Stop Riparr, then
+run from PowerShell (Git Bash mangles the leading `\\`):
+
+```powershell
+dotnet run --project app/tools/Riparr.Migrate -- --data <old data folder> --out <new appdata folder> `
+  --map "\\192.168.1.125\makemkv\riparr\Movies=/movies" --map "\\192.168.1.125\makemkv\riparr\TV=/tv" `
+  --map "C:\Temp\rips\_identify=/identify"
+```
+
+It copies the folder (the original is untouched), rewrites the paths, and lists any Windows paths no `--map`
+covered. Drive names, board order and Home Assistant entities carry over: drives keep their hardware ids.
+
 ## AI naming with a local model
 
 Settings → AI → Provider **Custom** points Riparr at any OpenAI-compatible server, such as
