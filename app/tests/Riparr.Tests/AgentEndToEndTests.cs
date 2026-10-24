@@ -68,7 +68,7 @@ public sealed class AgentEndToEndTests : IAsyncLifetime
         try { Directory.Delete(_root, recursive: true); } catch { /* best effort */ }
     }
 
-    private AgentRuntime StartAgent(string token, string name = "Laptop", double minFreeGb = 0, int ripSeconds = 1)
+    private AgentRuntime StartAgent(string token, string name = "Laptop", double minFreeGb = 0, int ripSeconds = 1, bool overlap = true)
     {
         var (provider, options) = MockTestHelpers.ProviderFor(MockTestHelpers.SampleFixture(matchEnabled: true), ripSeconds);
         var monitor = new FixedOptionsMonitor<RiparrOptions>(options);
@@ -79,6 +79,7 @@ public sealed class AgentEndToEndTests : IAsyncLifetime
             Name = name,
             StagingPath = Path.Combine(_root, "agent-staging-" + name),
             MinFreeSpaceGb = minFreeGb,
+            OverlapUploads = overlap,
         };
         var runtime = new AgentRuntime(settings, new MockDriveService(provider), new MockMakeMkvClient(provider, monitor),
             () => new MakeMkvInstall(true, "1.18.1", true), NullLogger.Instance, "test")
@@ -171,24 +172,66 @@ public sealed class AgentEndToEndTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_title_rip_lands_in_the_server_staging_folder_under_makemkvs_name()
+    public async Task A_title_rip_hands_back_at_once_and_its_file_lands_in_the_server_staging_folder()
     {
+        // Overlapping (the default): the rip ends when MakeMKV does; the file is collected as the worker does.
         var agent = StartAgent(Pair());
         var drive = (await AgentDrivesAsync())[0];
         var scan = await Router.ScanDiscAsync(drive.Index, 0);
         var title = scan.DiscInfo.Titles[0].Index;
         var outDir = Path.Combine(Output, "job1");
 
+        Assert.True(Router.DefersOutput(drive.Index));
         var progress = new List<RipProgress>();
         await foreach (var p in Router.RipTitleAsync(drive.Index, title, outDir, 0)) progress.Add(p);
+        var arriving = Router.WaitForOutputAsync(drive.Index, title, outDir, null);
+        var path = arriving is null ? Directory.GetFiles(outDir).Single() : await arriving;
 
         var file = Assert.Single(Directory.GetFiles(outDir));
+        Assert.Equal(path, file);
         Assert.Equal($"mock_t{title:00}.mkv", Path.GetFileName(file));
         Assert.Equal(64 * 1024, new FileInfo(file).Length);
         Assert.Contains(progress, p => p.OverallPercent == 100);
         // The agent cleans up after itself.
         await WaitForAsync(() => agent.Status.Ops.Count == 0, "the agent's op to finish");
         Assert.Empty(Directory.GetDirectories(agent.Settings.StagingPath));
+    }
+
+    [Fact]
+    public async Task Without_overlap_a_title_rip_ends_once_its_file_is_here()
+    {
+        StartAgent(Pair(), overlap: false);
+        var drive = (await AgentDrivesAsync())[0];
+        var scan = await Router.ScanDiscAsync(drive.Index, 0);
+        var title = scan.DiscInfo.Titles[0].Index;
+        var outDir = Path.Combine(Output, "job-no-overlap");
+
+        Assert.False(Router.DefersOutput(drive.Index));
+        await foreach (var _ in Router.RipTitleAsync(drive.Index, title, outDir, 0)) { }
+
+        Assert.Null(Router.WaitForOutputAsync(drive.Index, title, outDir, null));
+        Assert.Equal($"mock_t{title:00}.mkv", Path.GetFileName(Assert.Single(Directory.GetFiles(outDir))));
+    }
+
+    [Fact]
+    public async Task Overlapping_title_rips_all_arrive()
+    {
+        StartAgent(Pair());
+        var drive = (await AgentDrivesAsync())[0];
+        var scan = await Router.ScanDiscAsync(drive.Index, 0);
+        var outDir = Path.Combine(Output, "job-overlap");
+
+        // As the worker does: rip each title, collect its file in the background, go straight on to the next.
+        var arriving = new List<Task<string>>();
+        foreach (var t in scan.DiscInfo.Titles)
+        {
+            await foreach (var _ in Router.RipTitleAsync(drive.Index, t.Index, outDir, 0)) { }
+            if (Router.WaitForOutputAsync(drive.Index, t.Index, outDir, null) is { } upload) arriving.Add(upload);
+        }
+        await Task.WhenAll(arriving);
+
+        var expected = scan.DiscInfo.Titles.Select(t => $"mock_t{t.Index:00}.mkv").Order().ToList();
+        Assert.Equal(expected, Directory.GetFiles(outDir).Select(f => Path.GetFileName(f)).Order().ToList());
     }
 
     [Fact]

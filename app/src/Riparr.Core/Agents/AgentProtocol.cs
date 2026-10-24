@@ -78,10 +78,11 @@ public static class AgentProtocol
     }
 }
 
-/// <summary>What an agent says about itself on connecting. Never carries the MakeMKV key itself.</summary>
+/// <summary>What an agent says about itself on connecting. Never carries the MakeMKV key itself.
+/// <paramref name="OverlapUploads"/>: a title-by-title rip's next title may start while the last one uploads.</summary>
 public sealed record AgentHello(
     int ProtocolVersion, string Name, string AgentVersion,
-    bool MakeMkvPresent, string? MakeMkvVersion, bool MakeMkvKeySet, AgentSpace? Space);
+    bool MakeMkvPresent, string? MakeMkvVersion, bool MakeMkvKeySet, AgentSpace? Space, bool OverlapUploads = false);
 
 /// <summary>The server's answer to <see cref="AgentHello"/>. Refused (with why) on a version mismatch.</summary>
 public sealed record AgentWelcome(bool Accepted, string? Error, string ServerName);
