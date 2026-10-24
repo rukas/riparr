@@ -108,7 +108,8 @@ public sealed record StatusJob(
     int Percent,
     string? CurrentOp,
     DateTimeOffset? StartedAt,
-    int? EtaSeconds);
+    int? EtaSeconds,
+    bool DiscReleased = false);
 
 /// <summary>Rips waiting and running. <see cref="Paused"/>: waiting rips are held and won't start until the
 /// queue is resumed; running ones carry on.</summary>

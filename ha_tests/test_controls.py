@@ -164,3 +164,44 @@ async def test_blueprint_is_valid(hass: HomeAssistant) -> None:
     validated = await async_validate_config_item(hass, "riparr_disc_ready", {"id": "x", "alias": "x", **config})
     assert validated is not None
     assert getattr(validated, "validation_failed", False) is False
+
+
+async def test_a_drive_whose_rip_is_only_uploading_is_free_again(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_riparr: Any, status: dict[str, Any]
+) -> None:
+    # Drive 0's rip has read every title and ejected; it's uploading from a Riparr Agent, and a new disc is in.
+    status["drives"][0]["state"] = "scanned"
+    status["drives"][0]["job"]["discReleased"] = True
+    await _setup(hass, config_entry)
+
+    def state(key: str) -> str:
+        return hass.states.get(_entity_id(hass, config_entry, "button", f"drive_{HW0}_{key}")).state
+
+    assert state("eject") != "unavailable"
+    assert state("scan") != "unavailable"
+    assert state("rip") != "unavailable"
+    # The uploading rip can still be canceled.
+    assert state("cancel_rip") != "unavailable"
+
+
+async def test_nothing_can_be_done_with_an_offline_agents_drive(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_riparr: Any, status: dict[str, Any]
+) -> None:
+    status["drives"][1]["state"] = "offline"
+    await _setup(hass, config_entry)
+
+    for key in ("eject", "scan", "rip", "cancel_rip"):
+        entity = hass.states.get(_entity_id(hass, config_entry, "button", f"drive_1_{key}"))
+        assert entity.state == "unavailable", key
+
+
+async def test_an_agent_drive_is_named_after_its_pc(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_riparr: Any, status: dict[str, Any]
+) -> None:
+    status["drives"][1].update({"source": "a1b2", "sourceName": "Laptop"})
+    await _setup(hass, config_entry)
+
+    devices = dr.async_get(hass)
+    agent_drive = devices.async_get_device(identifiers={drive_identifier(config_entry.entry_id, "1")})
+    assert agent_drive is not None
+    assert agent_drive.name == f"Riparr drive {status['drives'][1]['name']} on Laptop"

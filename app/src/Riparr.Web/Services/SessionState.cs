@@ -415,7 +415,7 @@ public sealed class SessionState
     /// <summary>Drives with an active (queued/running) rip — can't be scanned or re-ripped from.</summary>
     public HashSet<int> BusyDrives() =>
         [.. _store.GetAll()
-            .Where(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running)
+            .Where(j => j.HoldsDrive)
             .Select(j => j.DriveIndex)];
 
     public bool IsDriveBusy(int driveIndex) => BusyDrives().Contains(driveIndex);
