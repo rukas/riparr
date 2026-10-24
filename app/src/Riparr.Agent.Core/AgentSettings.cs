@@ -9,7 +9,7 @@ namespace Riparr.Agent.Core;
 /// </summary>
 public sealed class AgentSettings
 {
-    /// <summary>The Riparr server's address, e.g. <c>http://192.168.1.125:5199</c>.</summary>
+    /// <summary>The Riparr server's address, e.g. <c>http://192.168.1.10:8080</c>.</summary>
     public string ServerUrl { get; set; } = "";
 
     /// <summary>The pairing token from the server's Agents tab.</summary>
@@ -28,7 +28,7 @@ public sealed class AgentSettings
     public string? MakeMkvPath { get; set; }
 
     /// <summary>Upload each finished title while the next one rips (one-pass rips always do). Off, a
-    /// title-by-title rip waits for each upload, as phase 0's measurements may call for.</summary>
+    /// title-by-title rip waits for each upload (for a staging disk too slow to rip and upload at once).</summary>
     public bool OverlapUploads { get; set; } = true;
 
     /// <summary>Settings, log and default staging: <c>%LOCALAPPDATA%\Riparr\Agent</c>, or <c>RIPARR_AGENT_DATA</c>
