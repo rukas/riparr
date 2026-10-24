@@ -85,6 +85,8 @@ public sealed class AgentEndToEndTests : IAsyncLifetime
             () => new MakeMkvInstall(true, "1.18.1", true), NullLogger.Instance, "test")
         {
             PollInterval = TimeSpan.FromMilliseconds(100),
+            // The mock disc's titles claim tens of GB; a CI runner has less than that free.
+            FreeBytes = _ => 2L << 40,
         };
         _agents.Add(runtime);
         runtime.StartAsync();
