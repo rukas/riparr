@@ -76,6 +76,12 @@ public sealed class DriveRouter(DriveSourceCatalog catalog, DriveRegistry regist
         return TryRoute(driveIndex);
     }
 
+    /// <summary>The drive's index on its own machine (its MakeMKV <c>disc:N</c> there); null when unknown.</summary>
+    public int? LocalIndexFor(int driveIndex) => TryRoute(driveIndex)?.LocalIndex;
+
+    /// <summary>The machine a drive number is on, as of the last drive list; null when unknown.</summary>
+    public DriveSource? SourceFor(int driveIndex) => TryRoute(driveIndex)?.Source;
+
     private Route? TryRoute(int driveIndex)
     {
         lock (_gate) return _routes.GetValueOrDefault(driveIndex);

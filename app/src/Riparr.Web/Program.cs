@@ -43,7 +43,12 @@ builder.Services.AddRiparrInfrastructure(
 
 // Riparr Agents: other PCs' drives. Bootstrap-only, like Mock: the hub and upload endpoint exist only when on.
 var agentsEnabled = builder.Configuration.GetValue<bool>($"{RiparrOptions.SectionName}:Agents:Enabled");
-if (agentsEnabled) builder.Services.AddRiparrAgentHub();
+if (agentsEnabled)
+{
+    builder.Services.AddRiparrAgentHub();
+    // What the server knows about each agent's drives, for the agent's own window.
+    builder.Services.AddHostedService<AgentSummaryWorker>();
+}
 
 // The same store instance backs both the config source above and the write path used by the UI/endpoints.
 builder.Services.AddSingleton<ISettingsStore>(settingsStore);
