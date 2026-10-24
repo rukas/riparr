@@ -9,6 +9,8 @@
 @inject IDriveService Drives
 @inject DriveMonitor Monitor
 @inject IJSRuntime JS
+@inject Microsoft.Extensions.Options.IOptionsMonitor<Riparr.Core.Configuration.RiparrOptions> Options
+@inject Riparr.Web.Services.UiState Ui
 
 @* The drive board: the monitor's per-drive pipeline state (insertion → identify → auto-scan),
    shared across circuits. One card per row so it can live in the sticky left rail and stay in
@@ -19,7 +21,17 @@
 @if (_driveBoard.Count == 0)
 {
     <div class="alert alert-warning py-2 small mb-0">
-        No optical drive detected. See <a href="health">host health</a> for details.
+        @if (Options.CurrentValue.Agents.Enabled)
+        {
+            @* With agents on, drives may all be on other PCs: say where they come from. *@
+            <span>No drives yet. Start the Riparr Agent on the PC with the drives, or pair one in
+                <a href="" @onclick='() => Ui.OpenSettings("agents")' @onclick:preventDefault>Settings › Agents</a>.
+                See <a href="health">host health</a> for details.</span>
+        }
+        else
+        {
+            <span>No optical drive detected. See <a href="health">host health</a> for details.</span>
+        }
     </div>
 }
 else
