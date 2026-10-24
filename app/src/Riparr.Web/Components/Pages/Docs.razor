@@ -53,7 +53,8 @@
             <li><strong>An optical drive</strong> capable of the disc type you want to rip (a
                 UHD-friendly drive for 4K).</li>
             <li><strong>MakeMKV</strong> (Riparr shells out to <code>makemkvcon</code>). The Docker
-                image bundles it.</li>
+                image doesn't bundle it: the container compiles it on first start once you set
+                <code>MAKEMKV_ACCEPT_EULA=yes</code>.</li>
             <li><strong>Library folders that already exist</strong> for movies and TV — Riparr never
                 creates these roots, so a typo can't silently grow a library Plex never sees.</li>
         </ul>
@@ -402,15 +403,19 @@
 <section class="mb-5">
     <h2 id="deploy" class="h3 border-bottom pb-1"><span class="kicker">Reference</span> Deployment (Docker / Unraid)</h2>
     <p>
-        Riparr ships as a Docker image with MakeMKV built in. Pass your optical drive through, map your
-        library and config volumes, and set the user/permissions:
+        Riparr ships as a Docker image. The image doesn't include MakeMKV: the container downloads and
+        builds it the first time it starts, once you accept the MakeMKV EULA with
+        <code>MAKEMKV_ACCEPT_EULA=yes</code>. Pass your optical drive through, map your library and
+        config volumes, and set the user/permissions:
     </p>
     <ul class="small">
         <li><strong>Device:</strong> pass the drive through with <code>--device=/dev/sr0</code> (adjust if
             your host uses a different node).</li>
         <li><strong>Volumes:</strong> map <code>/movies</code>, <code>/tv</code>, <code>/identify</code>
-            (staging), and <code>/config</code> (the <code>data/</code> state dir — settings + the release
-            database) so everything persists.</li>
+            (staging), and <code>/config</code> (settings, the release database and the MakeMKV build) so
+            everything persists.</li>
+        <li><strong>MakeMKV key:</strong> optional. Set <code>MAKEMKV_KEY</code> to your key, or to
+            <code>BETA</code> for the public beta key; without one MakeMKV runs in trial mode.</li>
         <li><strong>Permissions:</strong> set <code>PUID</code>, <code>PGID</code>, and <code>UMASK</code>
             so ripped files are owned correctly.</li>
         <li><strong>WebUI:</strong> the app listens on port <code>8080</code>.</li>
@@ -462,6 +467,20 @@
         </div>
     </div>
 </section>
+
+@* ---------------- Credits ---------------- *@
+<section class="mb-5">
+    <h2 id="credits" class="h3 border-bottom pb-1">Credits</h2>
+    <ul class="small mb-0">
+        <li><a href="https://www.makemkv.com/" target="_blank" rel="noopener">MakeMKV</a> does the ripping.
+            Riparr isn't affiliated with MakeMKV.</li>
+        <li>Disc information comes from <a href="https://thediscdb.com/" target="_blank" rel="noopener">TheDiscDB</a>.</li>
+        <li>This product uses the TMDB API but is not endorsed or certified by
+            <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a>.</li>
+        <li>Barcode lookups for wish-list items use <a href="https://www.upcitemdb.com/" target="_blank" rel="noopener">UPCitemdb</a>.</li>
+        <li>Riparr isn't affiliated with Plex, Jellyfin or Home Assistant.</li>
+    </ul>
+</section>
 </div>@* .docs-prose *@
     </div>@* .docs-layout *@
 </div>@* .docs-page *@
@@ -485,6 +504,7 @@
         ("settings", "Settings"),
         ("deploy", "Deployment (Docker / Unraid)"),
         ("troubleshooting", "Troubleshooting"),
+        ("credits", "Credits"),
     ];
 
     private async Task ScrollTo(string id) => await JS.InvokeVoidAsync("riparrScroll.toId", id);
