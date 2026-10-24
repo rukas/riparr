@@ -53,7 +53,8 @@
             <li><strong>An optical drive</strong> capable of the disc type you want to rip (a
                 UHD-friendly drive for 4K).</li>
             <li><strong>MakeMKV</strong> (Riparr shells out to <code>makemkvcon</code>). The Docker
-                image bundles it.</li>
+                image doesn't bundle it: the container compiles it on first start once you set
+                <code>MAKEMKV_ACCEPT_EULA=yes</code>.</li>
             <li><strong>Library folders that already exist</strong> for movies and TV — Riparr never
                 creates these roots, so a typo can't silently grow a library Plex never sees.</li>
         </ul>
