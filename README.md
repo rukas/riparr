@@ -3,8 +3,9 @@
 A .NET 10 **Blazor Server** web app that rips Blu-ray, DVD, and 4K UHD discs with
 [MakeMKV](https://www.makemkv.com/) and names the output from
 [TheDiscDB](https://thediscdb.com/) metadata, falling back to Amazon and the disc label.
-It ships as a Docker image with MakeMKV baked in and is designed to run headless on a
-NAS/homelab (an Unraid Community-Apps template is included).
+It ships as a Docker image (MakeMKV is compiled inside the container on first start, not
+bundled) and is designed to run headless on a NAS/homelab (an Unraid Community-Apps template
+is included).
 
 ## Features
 
@@ -35,7 +36,7 @@ app/                     # the entire application (.NET 10 solution: Riparr.slnx
   src/Riparr.Web/          # Blazor Server UI (the deployable app)
   tests/Riparr.Tests/      # xUnit test suite
   tools/Riparr.Eval/       # riparr-eval: run the naming pipeline on any disc without the UI
-  Dockerfile               # 3-stage build; MakeMKV compiled headless into the image
+  Dockerfile               # 2-stage build; MakeMKV is compiled on first start, not bundled
   unraid/riparr.xml        # Unraid Community-Apps template
 ```
 
@@ -58,8 +59,14 @@ dotnet test  app/Riparr.slnx
 
 ## Running in Docker
 
-The image bundles a headless MakeMKV build, so no host MakeMKV install is needed. Build with
-the `app/` directory as context, targeting `linux/amd64` (MakeMKV ships arch-specific binaries):
+The image does **not** include MakeMKV. On first start the container downloads MakeMKV from
+makemkv.com and compiles a headless build into `/config/makemkv`. That takes a few minutes and
+happens once per MakeMKV version. It requires accepting the
+[MakeMKV EULA](https://www.makemkv.com/eula/) with `MAKEMKV_ACCEPT_EULA=yes`, and the container
+won't start without it. No host MakeMKV install is needed.
+
+Build with the `app/` directory as context, targeting `linux/amd64` (MakeMKV ships
+arch-specific binaries):
 
 ```bash
 docker build -t riparr -f app/Dockerfile app
@@ -71,12 +78,19 @@ Run it with an optical drive passed through and library volumes mapped:
 docker run -d --name riparr \
   --device=/dev/sr0 \
   -p 8080:8080 \
+  -v /path/to/config:/config \
   -v /path/to/movies:/movies \
   -v /path/to/tv:/tv \
   -v /path/to/identify:/identify \
   -e PUID=99 -e PGID=100 -e UMASK=022 \
+  -e MAKEMKV_ACCEPT_EULA=yes \
   riparr
 ```
+
+Map `/config` to a persistent folder so the compiled MakeMKV survives image updates. For a
+registration key, set `MAKEMKV_KEY` to your purchased or beta key, or to `BETA` to fetch the
+current public beta key from the MakeMKV forum on each start. Without a key, MakeMKV runs in
+trial mode.
 
 The UI is served on port `8080`. Configuration is via `Riparr__*` environment variables
 (or the in-app Settings page, which persists overrides). For Unraid, add the template at

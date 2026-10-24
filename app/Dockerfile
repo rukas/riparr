@@ -1,4 +1,4 @@
-# Riparr — Blazor Server disc ripper, with MakeMKV baked in.
+# Riparr — Blazor Server disc ripper. MakeMKV is NOT in the image; it's compiled on first start.
 #
 # Build context is the `app/` directory:
 #   docker build -t riparr -f app/Dockerfile app
@@ -6,8 +6,8 @@
 # Target linux/amd64 only — MakeMKV ships arch-specific binaries:
 #   docker buildx build --platform linux/amd64 -t riparr -f app/Dockerfile app
 #
-# Runtime expects an optical drive passed through (`--device=/dev/sr0`) and an output volume
-# mapped to /output. See app/unraid/riparr.xml for the Unraid Community-Apps template.
+# Runtime expects an optical drive passed through (`--device=/dev/sr0`), the library volumes, a /config
+# volume and MAKEMKV_ACCEPT_EULA=yes. See app/unraid/riparr.xml for the Unraid Community-Apps template.
 
 # ---------------------------------------------------------------------------
 # Stage 1 — publish the .NET app.
@@ -27,56 +27,29 @@ COPY src/ src/
 RUN dotnet publish src/Riparr.Web/Riparr.Web.csproj -c Release -o /app/publish --no-restore
 
 # ---------------------------------------------------------------------------
-# Stage 2 — compile MakeMKV (oss + bin) on the SAME base as the runtime so the
-# binary's shared-lib versions (libssl/libexpat/libavcodec) match what apt
-# installs in the final stage. Follows the jlesage/makemkv precedent.
+# Stage 2 — runtime.
 #
-# LICENSING: makemkv-bin is proprietary; its EULA does not grant redistribution rights, so an image
-# built from this file DOES contain MakeMKV and is not, strictly, ours to redistribute. We follow the
-# widely-used jlesage/makemkv precedent (bake in + publish, tolerated in practice by MakeMKV). No
-# registration key is baked in — users supply their own via MAKEMKV_KEY, defaulting to the public beta.
-# ---------------------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS makemkv
-ARG MAKEMKV_VERSION=2.0.0
-WORKDIR /tmp/makemkv
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        build-essential pkg-config wget ca-certificates \
-        libc6-dev libssl-dev libexpat1-dev libavcodec-dev zlib1g-dev \
-    && rm -rf /var/lib/apt/lists/*
-RUN wget -q "https://www.makemkv.com/download/makemkv-oss-${MAKEMKV_VERSION}.tar.gz" \
-    && wget -q "https://www.makemkv.com/download/makemkv-bin-${MAKEMKV_VERSION}.tar.gz" \
-    && tar xzf "makemkv-oss-${MAKEMKV_VERSION}.tar.gz" \
-    && tar xzf "makemkv-bin-${MAKEMKV_VERSION}.tar.gz"
-# Headless: build makemkvcon only (no Qt GUI).
-RUN cd "makemkv-oss-${MAKEMKV_VERSION}" \
-    && ./configure --disable-gui --prefix=/usr \
-    && make -j"$(nproc)" \
-    && make install
-# The bin package is prebuilt — `make install` just stages it; pre-accept the EULA so it's non-interactive.
-RUN cd "makemkv-bin-${MAKEMKV_VERSION}" \
-    && mkdir -p tmp && echo "accepted" > tmp/eula_accepted \
-    && make install
-
-# ---------------------------------------------------------------------------
-# Stage 3 — runtime.
+# LICENSING: makemkv-bin is proprietary and its EULA does not grant redistribution rights, so this image
+# ships no MakeMKV. On first start the entrypoint downloads MakeMKV from makemkv.com and compiles it into
+# /config/makemkv, once the user has accepted the EULA with MAKEMKV_ACCEPT_EULA=yes (the same approach as
+# BluForge and Engram). The image therefore carries the toolchain and -dev headers MakeMKV builds against.
 # ---------------------------------------------------------------------------
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 LABEL org.opencontainers.image.title="Riparr" \
       org.opencontainers.image.description="Blazor Server optical-disc ripper with DiscDB naming + MakeMKV"
 
 # Runtime deps: MakeMKV's shared libs (ssl/expat/avcodec), eject(1) for the drive-eject fallback,
-# gosu for PUID/PGID privilege drop, curl for the MAKEMKV_KEY=BETA key fetch (see entrypoint),
-# ca-certificates for DiscDB/Amazon HTTPS, ffmpeg (+ffprobe) for contact sheets of identify rips.
+# gosu for PUID/PGID privilege drop, curl for the MakeMKV download and the MAKEMKV_KEY=BETA key
+# fetch (see entrypoint), ca-certificates for HTTPS, ffmpeg (+ffprobe) for contact sheets of
+# identify rips. Second line: what makemkv-oss needs to compile headless on first start.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates libssl3 libexpat1 libavcodec-extra gosu eject curl ffmpeg \
+        build-essential pkg-config libc6-dev libssl-dev libexpat1-dev libavcodec-dev zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# Bring in the compiled MakeMKV (binary + proprietary libs + data).
-COPY --from=makemkv /usr/bin/makemkvcon /usr/bin/makemkvcon
-COPY --from=makemkv /usr/lib/libmakemkv.so* /usr/lib/
-COPY --from=makemkv /usr/lib/libdriveio.so* /usr/lib/
-COPY --from=makemkv /usr/share/MakeMKV /usr/share/MakeMKV
-RUN ldconfig
+# The MakeMKV version the entrypoint downloads. makemkv.com only serves the latest release, so the
+# weekly makemkv-update workflow bumps this line.
+ARG MAKEMKV_VERSION=2.0.0
 
 WORKDIR /app
 COPY --from=build /app/publish ./
@@ -88,13 +61,15 @@ ENV ASPNETCORE_URLS=http://+:8080 \
     Riparr__Output__MoviesPath=/movies \
     Riparr__Output__SeriesPath=/tv \
     Riparr__Output__IdentifyPath=/identify \
-    MAKEMKV_KEY=BETA \
+    MAKEMKV_VERSION=${MAKEMKV_VERSION} \
+    MAKEMKV_ACCEPT_EULA= \
+    MAKEMKV_KEY= \
     PUID=99 \
     PGID=100 \
     UMASK=022
 
 EXPOSE 8080
-VOLUME /movies /tv /identify
+VOLUME /config /movies /tv /identify
 
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
