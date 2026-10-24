@@ -125,4 +125,33 @@ Both are written up on the Docs page ("Search, barcodes & box photos").
 ## Open questions
 
 - Plex Pass webhooks (`library.new`) could refresh the index instantly; polling is enough for now.
-- A wish list for "Not in your library" results — not planned.
+- Perspective correction for box photos shot at an angle (needs OpenCV) — only if rectangle crops aren't enough.
+- A "Bought it" action that ticks a wish-list entry off at the till; an offline copy of the wish list on the phone.
+
+## Follow-ups (#55–#58, branch `feature/wishlist-upc-crop`)
+
+- **UPCitemdb (#55)** — `IUpcLookupClient` / `UpcItemDbClient`: a UPC TheDiscDB doesn't know is named by UPCitemdb
+  (free trial endpoint, or `UpcItemDb:ApiKey` for the paid `/v1` one). Hits and misses are cached per UPC in
+  `riparr-releases.db` (`upc_lookups`; misses re-asked after 30 days); a 429 / `TOO_FAST` / `EXCEED_LIMIT` holds
+  further calls until `X-RateLimit-Reset` and shows "UPC lookup unavailable", never blocking. `TitleHints` takes a
+  listing title apart (title, disc formats, seasons, year) and drops shop noise. Used by the Contributions editor
+  (search TMDB for the cleaned title; use the formats as the release title) and by `/search` for unknown barcodes.
+- **Wish list (#56)** — `WishItem` (movie, or show + seasons; format Any / Blu-ray or better / 4K only; note; max
+  price) in `riparr-releases.db` (`wishlist`). `WishList.Check` gives the search verdict **On your wish list**, which
+  outranks the others, calls out a wrong format and says which wanted seasons a set covers or which are owned.
+  `WishListService` ticks entries off from Plex and ripped/promoted releases (`WishListWorker`: after Plex/Watchlist
+  refreshes, list changes, and every 5 minutes); "Whole series" expands to TMDB's seasons minus owned ones; an undone
+  tick isn't re-ticked. `/wishlist`: TMDB add, filters, edit, Got/Undo, and import from pasted text or Google
+  Takeout Keep `.json` with confirmation of uncertain matches.
+- **Plex Watchlist (#57)** — `PlexWatchlistClient` reads Discover's `library/sections/watchlist/all` (and an item's
+  `library/metadata/{key}` when the list leaves its ids out) with `Plex:AccountToken`, now kept at sign-in (older
+  sign-ins fall back to the server token). `PlexWatchlist` caches it in SQLite (`plex_watchlist`) and refreshes with
+  the library; a show gets its TMDB season list. Items merge into the wish list with a Plex badge; editing or ticking
+  one saves a local override (same id), which wins. Settings → Plex: use the Watchlist (off by default), remove items
+  once got (off by default); Health shows the last sync.
+- **Crop box photos (#58)** — `CoverPhotoInput` + `wwwroot/js/cover-crop.js` (Cropper.js 1.6.2, MIT, vendored in
+  `wwwroot/lib/cropperjs`): after Take photo / Choose image the photo is drawn upright (EXIF applied), shown full
+  screen with a crop box (big handles, pinch/scroll zoom, Reset) that starts on the box when it stands out from a
+  plain background, and only the crop (≤ 2400 px) is uploaded. The back's barcode is read from the whole photo. Used
+  by `CoverCapture` (photo page) and the editor's Take photo; the scanner, search and the editor's Upload image keep
+  the no-crop path.

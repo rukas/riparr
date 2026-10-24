@@ -100,6 +100,36 @@ public sealed class TmdbClient(HttpClient http, IOptionsMonitor<RiparrOptions> o
         }
     }
 
+    public async Task<IReadOnlyList<int>?> GetSeasonNumbersAsync(string tvId, CancellationToken ct = default)
+    {
+        if (!IsConfigured || !long.TryParse(tvId?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var number) || number <= 0)
+            return null;
+        var url = $"{Config.ApiBaseUrl.TrimEnd('/')}/tv/{number}";
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Config.ApiReadAccessToken.Trim());
+            req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            using var resp = await http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+
+            await using var stream = await resp.Content.ReadAsStreamAsync(ct);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+            if (!doc.RootElement.TryGetProperty("seasons", out var seasons) || seasons.ValueKind != JsonValueKind.Array)
+                return null;
+            return seasons.EnumerateArray()
+                .Where(s => s.TryGetProperty("season_number", out var n) && n.ValueKind == JsonValueKind.Number)
+                .Select(s => s.GetProperty("season_number").GetInt32())
+                .Distinct()
+                .Order()
+                .ToList();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            return null;
+        }
+    }
+
     public async Task<TmdbSearchResult> GetAsync(string id, string mediaType, CancellationToken ct = default)
     {
         if (!IsConfigured) return TmdbSearchResult.Fail("No TMDB API token configured.");

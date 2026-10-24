@@ -262,6 +262,9 @@
         has (the resolutions of its files, and for TV the seasons and episode counts), with a verdict:
     </p>
     <ul>
+        <li><strong>On your wish list</strong> — wanted, and not yet owned the way the entry asks (see below). It
+            says when the box in your hand is the wrong format (“On your list, but you wanted 4K”) and which wanted
+            seasons a set has (“Has S2–S3 from your list”).</li>
         <li><strong>You have it</strong> — in Riparr or Plex, in a format at least as good.</li>
         <li><strong>Upgrade</strong> — a scanned barcode is a better format than what you own (a 4K disc when Plex
             has 1080p, a Blu-ray when you only have the DVD). Plex only knows a file's resolution, so formats are
@@ -269,10 +272,32 @@
         <li><strong>Not in your library</strong> — a barcode TheDiscDB knows, which neither Riparr nor Plex has.</li>
     </ul>
     <p>
-        A barcode is looked up in TheDiscDB to learn what it is; a barcode TheDiscDB doesn't know only finds a
-        release you've ripped with that UPC, so search by title instead. Plex is read once and refreshed in the
-        background (<button type="button" class="linkish" @onclick='() => Ui.OpenSettings("plex")'>Settings → Plex</button>),
+        A barcode is looked up in TheDiscDB to learn what it is. One TheDiscDB doesn't know is looked up on
+        <a href="https://www.upcitemdb.com/" target="_blank" rel="noopener">UPCitemdb</a> instead, and searched by the
+        product name it gives (shop-listing words like “NEW SEALED” or “Widescreen” are dropped). UPCitemdb's free tier
+        allows about 100 lookups a day; each UPC is looked up once and remembered. A paid key goes in
+        <button type="button" class="linkish" @onclick='() => Ui.OpenSettings("upc")'>Settings → UPC lookup</button>. Plex is read once and refreshed in
+        the background (<button type="button" class="linkish" @onclick='() => Ui.OpenSettings("plex")'>Settings → Plex</button>),
         so a search doesn't wait on it.
+    </p>
+
+    <h5 class="mt-3">Wish list</h5>
+    <p>
+        The <a href="wishlist">wish list</a> (the heart in the top bar) holds movies and TV seasons you're looking for,
+        each with an optional format (<em>Blu-ray or better</em>, <em>4K only</em>), note and max price. Add from any
+        search result (<strong>Add to wish list</strong>; for a show, pick the seasons or <strong>Whole series</strong>,
+        which leaves out the seasons you have), or by name on the wish list page. To bring over a list from Google
+        Keep, copy the note and paste it into <strong>Import…</strong> (one item per line: <code>Breaking Bad S3</code>,
+        <code>Dune 4K</code>, <code>The Wire all seasons</code>), or upload the note's <code>.json</code> from Google
+        Takeout. Each line is matched on TMDB, and anything unclear is shown for you to confirm.
+    </p>
+    <p>
+        Entries tick off by themselves when the item turns up in Plex or is ripped in Riparr (in the wanted format, when
+        one is set); a show ticks off a season at a time. Ticked entries move to <strong>Got</strong>, where
+        <strong>Undo</strong> puts them back. With <strong>Use my Plex Watchlist</strong> on
+        (<button type="button" class="linkish" @onclick='() => Ui.OpenSettings("plex")'>Settings → Plex</button>), what
+        you add to your Watchlist in any Plex app counts too, with a Plex badge. Riparr only reads the Watchlist, unless
+        you also turn on <strong>Remove from Plex Watchlist when I get it</strong>.
     </p>
 
     <h5 class="mt-3">On your phone</h5>
@@ -302,7 +327,9 @@
         A release's editor (Contributions) has a front and a back cover, each with <strong>Take photo</strong> — on a
         phone it opens the camera — and <strong>Upload image</strong>. Search results link to a phone-sized page for
         the same two photos (<strong>Photos</strong>), and a photo saved on one device shows up on any other that has
-        the release open. The editor's <strong>UPC</strong> box has a scan button too, the same scanner as the search. Photos are
+        the release open. A new photo opens a crop step first: drag the corners to the edges of the box (pinch or
+        scroll to zoom), then <strong>Save</strong>. The crop starts on the box when it stands out from a plain
+        background, so a straight-on shot usually needs just Save; only the cropped image is sent and stored. The editor's <strong>UPC</strong> box has a scan button too, the same scanner as the search. Photos are
         turned upright, scaled down and stored in Riparr's data folder (<code>covers/</code>); the front is the
         release's cover, and both go to TheDiscDB with the contribution. A photo of the back also fills in the UPC from
         its barcode when the release has none.

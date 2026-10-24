@@ -11,13 +11,16 @@ namespace Riparr.Infrastructure.Library;
 /// "Do I already have this?" — searches Riparr's releases and the Plex library index by title, UPC or ASIN, and
 /// merges what each knows into one hit per title. A barcode is first looked up in TheDiscDB to learn what the
 /// product is (title, TMDB id, disc formats), so the verdict can say whether it would be an upgrade on what's
-/// owned. Nothing here writes anywhere.
+/// owned. A barcode TheDiscDB doesn't know is named by UPCitemdb instead, and searched by that title. Each hit is
+/// checked against the wish list. Nothing here writes anywhere.
 /// </summary>
 public sealed class LibrarySearchService(
     IReleaseStore releases,
     IDiscDbClient discDb,
     PlexLibraryIndex plex,
-    ILogger<LibrarySearchService> logger)
+    ILogger<LibrarySearchService> logger,
+    IUpcLookupClient? upcLookup = null,
+    WishListService? wishList = null)
 {
     private const int MaxHits = 20;
 
@@ -37,6 +40,8 @@ public sealed class LibrarySearchService(
         public List<PlexItem> PlexItems { get; } = [];
     }
 
+    private IReadOnlyList<WishEntry> _wishes = [];
+
     public async Task<LibrarySearchResponse> SearchAsync(string input, CancellationToken ct = default)
     {
         var query = LibraryQuery.Parse(input) ?? new LibraryQuery(LibraryQueryKind.Title, "", null);
@@ -50,6 +55,7 @@ public sealed class LibrarySearchService(
 
         if (query.Text.Length == 0) return new LibrarySearchResponse(query, null, [], notes);
 
+        _wishes = wishList is null ? [] : await wishList.GetEntriesAsync(ct);
         var all = await releases.GetAllAsync(ct);
         return query.Kind == LibraryQueryKind.Title
             ? await SearchTitleAsync(query, all, notes, ct)
@@ -102,6 +108,14 @@ public sealed class LibrarySearchService(
             Add(groups, FromPlex(item, score)).PlexItems.Add(item);
         }
 
+        // Wanted titles answer too, owned or not, so "Not in your library" can say it's on the list.
+        foreach (var wish in _wishes.Where(w => w.Item.IsOpen))
+        {
+            var score = TitleKey.MatchScore(key, TitleKey.Normalize(wish.Item.Title));
+            if (score > 0 && YearFits(year, wish.Item.Year))
+                Add(groups, new Group(wish.Item.Title, wish.Item.Year, wish.Item.MediaType, wish.Item.TmdbId, score));
+        }
+
         return groups;
     }
 
@@ -128,6 +142,8 @@ public sealed class LibrarySearchService(
         }
 
         var product = found is not null ? ProductFrom(found, query.Text) : byCode.Count > 0 ? ProductFrom(byCode[0], query.Text) : null;
+        if (product is null && query.Kind == LibraryQueryKind.Upc && await NameByUpcItemDbAsync(query, all, notes, ct) is { } named)
+            return named;
         if (product is null)
         {
             notes.Add(query.Kind == LibraryQueryKind.Upc
@@ -154,7 +170,34 @@ public sealed class LibrarySearchService(
         }
 
         var productRank = product.Formats.Select(MediaFormats.RankOfDisc).DefaultIfEmpty(MediaFormats.Unknown).Max();
-        var hits = await BuildHitsAsync(groups, productRank, ct);
+        var hits = await BuildHitsAsync(groups, productRank, ct, product.Seasons);
+        return new LibrarySearchResponse(query, product, hits, notes);
+    }
+
+    /// <summary>
+    /// TheDiscDB and Riparr don't know the barcode: ask UPCitemdb what the product is, and search by its title. Null
+    /// when UPCitemdb doesn't know it either (or can't be asked; a note says so).
+    /// </summary>
+    private async Task<LibrarySearchResponse?> NameByUpcItemDbAsync(LibraryQuery query, IReadOnlyList<Release> all, List<string> notes, CancellationToken ct)
+    {
+        if (upcLookup is null) return null;
+        var lookup = await upcLookup.LookupAsync(query.Text, ct);
+        if (lookup.Status == UpcLookupStatus.Unavailable)
+        {
+            notes.Add($"UPC lookup unavailable: {lookup.Error}");
+            return null;
+        }
+        if (lookup.Hints is not { Title.Length: > 0 } hints) return null;
+
+        var product = new ScannedProduct(hints.Title, hints.Year, lookup.Title, hints.DiscFormats, query.Text, lookup.ImageUrl, "UPCitemdb")
+        {
+            Seasons = hints.Seasons,
+        };
+        notes.Add($"TheDiscDB doesn't know this barcode. UPCitemdb lists it as “{lookup.Title}”, so Riparr searched for “{hints.Title}”.");
+
+        var groups = TitleGroups(hints.Title, hints.Year, all);
+        if (groups.Count == 0 && hints.Year is not null) groups = TitleGroups(hints.Title, null, all);
+        var hits = await BuildHitsAsync(groups, hints.BestRank, ct, product.Seasons);
         return new LibrarySearchResponse(query, product, hits, notes);
     }
 
@@ -211,7 +254,10 @@ public sealed class LibrarySearchService(
             formats,
             code,
             found.ImageUrl ?? found.Release?.ImageUrl ?? item?.ImageUrl,
-            "TheDiscDB");
+            "TheDiscDB")
+        {
+            Seasons = TitleHints.Parse($"{found.Release?.Title} {found.Release?.Slug}").Seasons,
+        };
     }
 
     private static ScannedProduct ProductFrom(Release release, string code) => new(
@@ -221,7 +267,17 @@ public sealed class LibrarySearchService(
         DiscFormats(release),
         code,
         release.CoverUrl,
-        "Riparr");
+        "Riparr")
+    {
+        Seasons = SeasonsOf(release).ToList(),
+    };
+
+    // The seasons a release has: its episode titles' seasons, and any its release title names ("Season 3 Blu-ray").
+    private static IEnumerable<int> SeasonsOf(Release release) =>
+        release.Discs.SelectMany(d => d.Titles).Where(t => t.Included && t.Season is > 0).Select(t => t.Season!.Value)
+            .Concat(TitleHints.Parse(release.ReleaseTitle).Seasons)
+            .Distinct()
+            .Order();
 
     // ---- Merging and hits ----
 
@@ -258,7 +314,8 @@ public sealed class LibrarySearchService(
 
     private static bool YearFits(int? a, int? b) => a is null || b is null || Math.Abs(a.Value - b.Value) <= 1;
 
-    private async Task<IReadOnlyList<LibraryHit>> BuildHitsAsync(List<Group> groups, int productRank, CancellationToken ct)
+    private async Task<IReadOnlyList<LibraryHit>> BuildHitsAsync(List<Group> groups, int productRank, CancellationToken ct,
+        IReadOnlyList<int>? productSeasons = null)
     {
         var ordered = groups
             .OrderByDescending(g => g.Score)
@@ -296,6 +353,15 @@ public sealed class LibrarySearchService(
                 .DefaultIfEmpty(MediaFormats.Unknown)
                 .Max();
             var owned = riparr.Count > 0 || plexMatches.Count > 0;
+            var ownedSeasons = group.Releases.SelectMany(SeasonsOf)
+                .Concat(plexMatches.SelectMany(p => p.Seasons ?? []).Where(s => s.Number > 0 && s.EpisodeCount > 0).Select(s => s.Number))
+                .Distinct()
+                .Order()
+                .ToList();
+            var wish = _wishes
+                .Where(w => WishList.SameTitle(w.Item, group.TmdbId, group.MediaType, group.Title, group.Year))
+                .Select(w => WishList.Check(w, owned, ownedRank, ownedSeasons, productRank, productSeasons ?? []))
+                .FirstOrDefault(m => m is not null);
             hits.Add(new LibraryHit(
                 group.Title,
                 group.Year,
@@ -303,9 +369,11 @@ public sealed class LibrarySearchService(
                 group.TmdbId,
                 riparr,
                 plexMatches,
-                LibraryVerdicts.Decide(owned, ownedRank, productRank),
+                LibraryVerdicts.Decide(owned, ownedRank, productRank, wish),
                 ownedRank,
-                productRank));
+                productRank,
+                wish,
+                ownedSeasons));
         }
         return hits;
     }
