@@ -57,6 +57,10 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     /// <summary>How often free space is checked while a rip runs.</summary>
     public TimeSpan SpaceCheckInterval { get; init; } = TimeSpan.FromSeconds(5);
 
+    /// <summary>Free bytes on the volume holding a path (null when unknown). Tests give a fixed answer, so
+    /// they don't depend on the build machine's disk.</summary>
+    public Func<string, long?> FreeBytes { get; init; } = DiskSpace.FreeBytes;
+
     /// <summary>Raised whenever <see cref="Status"/> changes (from any thread).</summary>
     public event Action? Changed;
 
@@ -280,7 +284,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     {
         Directory.CreateDirectory(_settings.StagingPath);
         var volume = DiskSpace.VolumeFor(_settings.StagingPath)?.Name.TrimEnd('\\', '/') is { Length: > 0 } v ? v : _settings.StagingPath;
-        return new AgentSpace(volume, DiskSpace.FreeBytes(_settings.StagingPath), _settings.MinFreeBytes);
+        return new AgentSpace(volume, FreeBytes(_settings.StagingPath), _settings.MinFreeBytes);
     }
 
     // Tell the server about free space when it has moved by over a GB (a rip or upload is filling or emptying
