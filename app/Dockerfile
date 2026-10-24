@@ -57,6 +57,7 @@ COPY --from=build /app/publish ./
 # Config via env (overrides appsettings.json).
 ENV ASPNETCORE_URLS=http://+:8080 \
     DOTNET_RUNNING_IN_CONTAINER=true \
+    Riparr__DataPath=/config/data \
     Riparr__MakeMkv__ExecutablePath=/usr/bin/makemkvcon \
     Riparr__Output__MoviesPath=/movies \
     Riparr__Output__SeriesPath=/tv \

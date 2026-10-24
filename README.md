@@ -87,9 +87,12 @@ docker run -d --name riparr \
   riparr
 ```
 
-Map `/config` to a persistent folder so the compiled MakeMKV survives image updates. For a
-registration key, set `MAKEMKV_KEY` to your purchased or beta key, or to `BETA` to fetch the
-current public beta key from the MakeMKV forum on each start. Without a key, MakeMKV runs in
+Map `/config` to a persistent folder. It holds Riparr's own data in `/config/data` (settings and
+releases databases, covers, evidence, models) and the compiled MakeMKV, so both survive container
+recreation and image updates.
+
+For a registration key, set `MAKEMKV_KEY` to your purchased or beta key, or to `BETA` to fetch
+the current public beta key from the MakeMKV forum on each start. Without a key, MakeMKV runs in
 trial mode.
 
 The UI is served on port `8080`. Configuration is via `Riparr__*` environment variables

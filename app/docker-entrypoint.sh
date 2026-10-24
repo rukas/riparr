@@ -23,6 +23,12 @@ for vol in /movies /tv /identify; do
     chown "$PUID:$PGID" "$vol" 2>/dev/null || true
 done
 
+# Riparr's own data (settings and releases databases, covers, evidence, Whisper models) lives in
+# /config/data so it survives container recreation. Recursive, so a changed PUID/PGID can still
+# write what an earlier run created. /config/makemkv (the compiled MakeMKV) stays root-owned.
+mkdir -p /config/data
+chown -R "$PUID:$PGID" /config/data 2>/dev/null || true
+
 # makemkvcon reads/writes ~/.MakeMKV/settings.conf (Riparr sets the per-rip track selection rule
 # there). The runtime user's home is /app (image-owned), so pre-create the dir and hand it over.
 mkdir -p /app/.MakeMKV
