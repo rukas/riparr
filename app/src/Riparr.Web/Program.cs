@@ -36,7 +36,8 @@ else builder.Configuration.Sources.Add(settingsSource);
 // those services are singletons.
 builder.Services.Configure<RiparrOptions>(builder.Configuration.GetSection(RiparrOptions.SectionName));
 builder.Services.AddRiparrInfrastructure(
-    builder.Configuration.GetValue<bool>($"{RiparrOptions.SectionName}:Mock:Enabled"));
+    builder.Configuration.GetValue<bool>($"{RiparrOptions.SectionName}:Mock:Enabled"),
+    builder.Configuration.GetValue($"{RiparrOptions.SectionName}:Drives:Local", true));
 
 // The same store instance backs both the config source above and the write path used by the UI/endpoints.
 builder.Services.AddSingleton<ISettingsStore>(settingsStore);
