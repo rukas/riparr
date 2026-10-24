@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Riparr.Core.Abstractions;
+using Riparr.Infrastructure.Agents;
 using Riparr.Infrastructure.Configuration;
 using Riparr.Infrastructure.Covers;
 using Riparr.Infrastructure.Degraded;
@@ -80,6 +81,10 @@ public static class DependencyInjection
         services.AddSingleton<DriveRouter>();
         services.AddSingleton<IDriveService>(sp => sp.GetRequiredService<DriveRouter>());
         services.AddSingleton<IMakeMkvClient>(sp => sp.GetRequiredService<DriveRouter>());
+        // Riparr Agents (other PCs' drives). The pairings are always readable (the Settings tab lists them); the
+        // registry needs the web host's hub (IAgentInvoker), so it's only resolved when Agents:Enabled is on.
+        services.AddSingleton<SqliteAgentStore>();
+        services.AddSingleton<AgentRegistry>();
 
         // Anonymous contribution log upload (no auth — the user creates the contribution in their
         // browser, the app just POSTs the raw log). Longer timeout: logs can be a few MB.
