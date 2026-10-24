@@ -1,0 +1,200 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+@* Take photo / Choose image… for a box cover, with a crop step before anything is saved: the photo full screen with
+   a crop box to drag by its corners and edges (pinch or scroll to zoom), then Save, Retake / Choose another, or
+   Cancel. The crop runs in the browser (wwwroot/js/cover-crop.js, Cropper.js), so only the cropped image is sent.
+   The barcode scanner and search keep their own no-crop photo input. *@
+
+<label class="@TakeCss @(Disabled ? "disabled" : "")" for="@_takeId">@TakeLabel</label>
+<input id="@_takeId" type="file" accept="image/*" capture="environment" class="d-none" disabled="@Disabled"
+       @ref="_take" @onchange="() => Picked(_take)" />
+@if (ChooseLabel is not null)
+{
+    <label class="@ChooseCss @(Disabled ? "disabled" : "")" for="@_chooseId">@ChooseLabel</label>
+}
+<input id="@_chooseId" type="file" accept="image/*" class="d-none" disabled="@Disabled"
+       @ref="_choose" @onchange="() => Picked(_choose)" />
+
+@if (_open)
+{
+    <div class="crop-overlay" role="dialog" aria-modal="true" aria-label="@($"Crop the {SideName} photo")"
+         tabindex="-1" @ref="_overlay" @onkeydown="OnKeyAsync">
+        <div class="crop-head">
+            <strong>Crop the @SideName</strong>
+            <span class="crop-hint">@Hint</span>
+        </div>
+        <div class="crop-stage">
+            <img @ref="_img" alt="@($"{SideName} photo to crop")" />
+            @if (_loading)
+            {
+                <div class="crop-loading" role="status">Opening the photo…</div>
+            }
+        </div>
+        <div class="crop-actions">
+            <div class="crop-tools" role="group" aria-label="Zoom">
+                <button type="button" class="btn btn-outline-light crop-tool" @onclick="() => ZoomAsync(-0.15)" aria-label="Zoom out" disabled="@_loading">−</button>
+                <button type="button" class="btn btn-outline-light crop-tool" @onclick="() => ZoomAsync(0.15)" aria-label="Zoom in" disabled="@_loading">+</button>
+                <button type="button" class="btn btn-outline-light crop-tool" @onclick="ResetAsync" title="Back to the starting crop" disabled="@_loading">Reset</button>
+            </div>
+            <div class="crop-main">
+                <button type="button" class="btn btn-outline-light" @onclick="CancelAsync">Cancel</button>
+                <label class="btn btn-outline-light mb-0" for="@(_fromCamera ? _takeId : _chooseId)">@(_fromCamera ? "Retake" : "Choose another")</label>
+                <button type="button" class="btn btn-primary crop-save" @onclick="SaveAsync" disabled="@(_loading || _saving)">@(_saving ? "Saving…" : "Save")</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public string SideName { get; set; } = "cover";
+    [Parameter] public string TakeLabel { get; set; } = "Take photo";
+    /// <summary>Label of the gallery button; null hides it.</summary>
+    [Parameter] public string? ChooseLabel { get; set; } = "Choose image…";
+    [Parameter] public string TakeCss { get; set; } = "btn btn-sm btn-primary mb-0";
+    [Parameter] public string ChooseCss { get; set; } = "btn btn-sm btn-outline-secondary mb-0";
+    [Parameter] public bool Disabled { get; set; }
+    /// <summary>Also hand back the whole photo (for reading the back's barcode, which a tight crop could cut off).</summary>
+    [Parameter] public bool WantUncropped { get; set; }
+    [Parameter] public EventCallback<CoverPhoto> OnPhoto { get; set; }
+    [Parameter] public EventCallback<string> OnError { get; set; }
+
+    // The upload is scaled to this edge after cropping; the barcode copy to the reader's usual size.
+    private const int UploadEdge = 2400;
+    private const int BarcodeEdge = 2000;
+    private const long MaxBytes = 25 * 1024 * 1024;
+
+    private readonly string _takeId = $"cover-take-{Guid.NewGuid():N}";
+    private readonly string _chooseId = $"cover-choose-{Guid.NewGuid():N}";
+    private ElementReference _take;
+    private ElementReference _choose;
+    private ElementReference _img;
+    private ElementReference _overlay;
+    private IJSObjectReference? _module;
+    private ElementReference? _pending;
+    private bool _open;
+    private bool _loading;
+    private bool _saving;
+    private bool _detected;
+    private bool _fromCamera;
+
+    private string Hint => _loading ? "" : _detected
+        ? "The box is outlined — adjust the corners if needed, then Save."
+        : "Drag the corners to the edges of the box. Pinch or scroll to zoom.";
+
+    // A file was picked: open the crop step (the image element has to be on the page before the crop box can start).
+    private void Picked(ElementReference input)
+    {
+        _fromCamera = input.Id == _take.Id;
+        _pending = input;
+        _open = true;
+        _loading = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_pending is not { } input || !_open) return;
+        _pending = null;
+        try
+        {
+            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/cover-crop.js");
+            var result = await _module.InvokeAsync<OpenResult>("open", input, _img);
+            if (!result.Ok)
+            {
+                await CloseAsync();
+                if (result.Error is { } error && error != "none") await OnError.InvokeAsync(error);
+                StateHasChanged();
+                return;
+            }
+            _detected = result.Detected;
+            _loading = false;
+            StateHasChanged();
+            try { await _overlay.FocusAsync(); } catch (JSException) { }
+        }
+        catch (JSException ex)
+        {
+            await CloseAsync();
+            await OnError.InvokeAsync($"Couldn't open the photo: {ex.Message}");
+            StateHasChanged();
+        }
+        catch (JSDisconnectedException) { }
+    }
+
+    private sealed record OpenResult(bool Ok, bool Detected, string? Error);
+
+    private async Task SaveAsync()
+    {
+        if (_module is null) return;
+        _saving = true;
+        try
+        {
+            var cropped = await ReadAsync("cropped", UploadEdge);
+            var whole = WantUncropped ? await ReadAsync("uncropped", BarcodeEdge) : null;
+            if (cropped.Length == 0)
+            {
+                await OnError.InvokeAsync("The crop came out empty — try again.");
+                return;
+            }
+            await CloseAsync();
+            await OnPhoto.InvokeAsync(new CoverPhoto(cropped, whole));
+        }
+        catch (JSException ex)
+        {
+            await OnError.InvokeAsync($"Couldn't crop the photo: {ex.Message}");
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task<byte[]> ReadAsync(string function, int edge)
+    {
+        var reference = await _module!.InvokeAsync<IJSStreamReference>(function, edge);
+        if (reference.Length == 0) return [];
+        await using var stream = await reference.OpenReadStreamAsync(MaxBytes);
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer);
+        return buffer.ToArray();
+    }
+
+    private async Task ZoomAsync(double by)
+    {
+        if (_module is not null) await _module.InvokeVoidAsync("zoom", by);
+    }
+
+    private async Task ResetAsync()
+    {
+        if (_module is not null) await _module.InvokeVoidAsync("reset");
+    }
+
+    // Cancel keeps the existing image untouched: nothing was saved yet.
+    private Task CancelAsync() => CloseAsync();
+
+    private async Task OnKeyAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") await CancelAsync();
+        else if (e.Key == "Enter" && !_loading && !_saving) await SaveAsync();
+    }
+
+    private async Task CloseAsync()
+    {
+        _open = false;
+        _loading = false;
+        _pending = null;
+        if (_module is null) return;
+        try { await _module.InvokeVoidAsync("close"); }
+        catch (JSDisconnectedException) { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_module is null) return;
+        try
+        {
+            await _module.InvokeVoidAsync("close");
+            await _module.DisposeAsync();
+        }
+        catch (JSDisconnectedException) { }
+    }
+}

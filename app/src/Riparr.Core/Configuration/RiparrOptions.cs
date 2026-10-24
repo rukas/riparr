@@ -13,6 +13,8 @@ public sealed class RiparrOptions
     public DiscDbOptions DiscDb { get; set; } = new();
     public TmdbOptions Tmdb { get; set; } = new();
     public PlexOptions Plex { get; set; } = new();
+    public UpcItemDbOptions UpcItemDb { get; set; } = new();
+    public WishListOptions WishList { get; set; } = new();
     public NamingOptions Naming { get; set; } = new();
     public ContributionOptions Contribution { get; set; } = new();
     public TrackSelectionOptions Tracks { get; set; } = new();
@@ -211,6 +213,39 @@ public sealed class PlexOptions
     /// <summary>This Riparr's identity to Plex (<c>X-Plex-Client-Identifier</c>): made once, at the first "Sign in
     /// with Plex", and kept so Plex lists Riparr as one device under Authorized Devices.</summary>
     public string ClientId { get; set; } = "";
+
+    /// <summary>The plex.tv account token from "Sign in with Plex". Usually the same as <see cref="Token"/>, but a
+    /// shared server has its own token, which can't read the account's Watchlist.</summary>
+    public string AccountToken { get; set; } = "";
+
+    /// <summary>Plex Discover, where the Watchlist lives (the same unofficial endpoints Overseerr uses).</summary>
+    public string DiscoverBaseUrl { get; set; } = "https://discover.provider.plex.tv";
+}
+
+/// <summary>
+/// UPCitemdb, which names the product behind a UPC that TheDiscDB doesn't know (a title to start the TMDB search
+/// from). With no key Riparr uses the free trial endpoint: no sign-up, about 100 lookups a day per IP address.
+/// </summary>
+public sealed class UpcItemDbOptions
+{
+    /// <summary>A paid plan's key. Blank uses the free trial endpoint.</summary>
+    public string ApiKey { get; set; } = "";
+
+    /// <summary>The <c>key_type</c> header sent with <see cref="ApiKey"/>; UPCitemdb's plans use <c>3scale</c>.</summary>
+    public string KeyType { get; set; } = "3scale";
+
+    public string BaseUrl { get; set; } = "https://api.upcitemdb.com/prod";
+}
+
+/// <summary>Where the wish list gets its items, besides the ones added in Riparr.</summary>
+public sealed class WishListOptions
+{
+    /// <summary>Treat the signed-in Plex account's Watchlist as part of the wish list (read-only).</summary>
+    public bool UsePlexWatchlist { get; set; }
+
+    /// <summary>Take an item off the Plex Watchlist once it's owned. Off by default: people also use the
+    /// Watchlist for "watch this", not just "buy this".</summary>
+    public bool RemoveFromPlexWatchlistWhenOwned { get; set; }
 }
 
 /// <summary>

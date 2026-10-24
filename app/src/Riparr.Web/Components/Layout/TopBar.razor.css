@@ -170,6 +170,21 @@
     }
 }
 
+/* Phones: six icons plus the brand only just fit at 375px, so tighten the row rather than wrap it. */
+@media (max-width: 420px) {
+    .topnav {
+        gap: 0.1rem;
+    }
+
+    .iconbtn {
+        width: 2.15rem;
+    }
+
+    .sep {
+        display: none;
+    }
+}
+
 .sep {
     width: 1px;
     height: 1.5rem;

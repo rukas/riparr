@@ -43,6 +43,9 @@
         <a class="iconbtn" href="search" title="Search your library" aria-label="Search your library">
             <SearchIcon />
         </a>
+        <a class="iconbtn" href="wishlist" title="Wish list" aria-label="Wish list">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z" /></svg>
+        </a>
 
         @* Settings opens in place rather than routing: it's a dip-in-and-back surface, and opening
            it over the current page means a mid-workflow visit doesn't discard unsaved work. *@
@@ -132,6 +135,29 @@
                                     }
                                 </dd>
                             }
+                            @if (Watchlist.Enabled)
+                            {
+                                <dt>Watchlist</dt>
+                                <dd>
+                                    @if (Watchlist.LastError is { } watchError)
+                                    {
+                                        <span class="badge bg-warning text-dark" title="@watchError">Problem</span>
+                                        @if (Watchlist.RefreshedAt is { } kept)
+                                        {
+                                            <span class="text-secondary small ms-1">using copy from @Riparr.Web.Components.Pages.Health.Ago(kept)</span>
+                                        }
+                                    }
+                                    else if (Watchlist.RefreshedAt is { } synced)
+                                    {
+                                        <span class="badge bg-success">Yes</span>
+                                        <span class="text-secondary small ms-1">@Watchlist.All.Count items, synced @Riparr.Web.Components.Pages.Health.Ago(synced)</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-secondary small">reading…</span>
+                                    }
+                                </dd>
+                            }
                             <dt>Extension</dt>
                             <dd>@ExtensionLabel()</dd>
                         </dl>
@@ -177,6 +203,7 @@
     [Inject] private NavigationManager Nav { get; set; } = default!;
     [Inject] private Riparr.Infrastructure.Promotion.PromotionService Promoter { get; set; } = default!;
     [Inject] private Riparr.Infrastructure.Plex.PlexLibraryIndex PlexIndex { get; set; } = default!;
+    [Inject] private Riparr.Infrastructure.Plex.PlexWatchlist Watchlist { get; set; } = default!;
 
     private string? _logoPath;
     private int _reidentifiedCount;
