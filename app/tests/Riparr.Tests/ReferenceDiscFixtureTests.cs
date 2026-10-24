@@ -3,7 +3,7 @@ using Riparr.Core.Parsing;
 namespace Riparr.Tests;
 
 /// <summary>
-/// The two AI_PLAN reference discs, captured with <c>makemkvcon -r --minlength=N info</c> (drive
+/// The two AI-identification reference discs, captured with <c>makemkvcon -r --minlength=N info</c> (drive
 /// serials scrubbed). <c>min20</c> matches Riparr's default <c>MakeMkv:MinLengthSeconds</c>; <c>min0</c>
 /// is every title MakeMKV keeps. <c>Fixtures/DiscFiles/*.tsv</c> lists each disc's files (path, bytes).
 /// These pin the parser against real output; the phase-1 playlist graph builds on them.

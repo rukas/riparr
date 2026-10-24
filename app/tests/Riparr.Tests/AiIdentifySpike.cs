@@ -15,7 +15,7 @@ using ChatResponseFormat = Microsoft.Extensions.AI.ChatResponseFormat;
 namespace Riparr.Tests;
 
 /// <summary>
-/// THROWAWAY spike for AI_PLAN.md phase 0. It is <b>not</b> part of the normal suite: each test
+/// THROWAWAY spike for the AI-identification work (phase 0). It is <b>not</b> part of the normal suite: each test
 /// no-ops (passes) unless its env vars are set, so CI never needs ffmpeg, rips or a network.
 ///
 /// 1. <see cref="Contact_sheets_from_rips"/>: ffmpeg 3×3 contact sheet per MKV, timed. Validates
