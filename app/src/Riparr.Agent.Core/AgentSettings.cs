@@ -31,8 +31,12 @@ public sealed class AgentSettings
     /// title-by-title rip waits for each upload, as phase 0's measurements may call for.</summary>
     public bool OverlapUploads { get; set; } = true;
 
+    /// <summary>Settings, log and default staging: <c>%LOCALAPPDATA%\Riparr\Agent</c>, or <c>RIPARR_AGENT_DATA</c>
+    /// when set (a second, test agent on the same PC).</summary>
     public static string DataDirectory =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Riparr", "Agent");
+        Environment.GetEnvironmentVariable("RIPARR_AGENT_DATA") is { Length: > 0 } dir
+            ? dir
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Riparr", "Agent");
 
     public static string DefaultStagingPath => Path.Combine(DataDirectory, "staging");
 
