@@ -166,9 +166,9 @@ public sealed class AgentRegistry
 
     // ---- rips -------------------------------------------------------------------------------------------
 
-    internal AgentOp BeginOp(AgentDriveSource source, string outDir)
+    internal AgentOp BeginOp(AgentDriveSource source, string outDir, bool overlap = false)
     {
-        var op = new AgentOp(Guid.NewGuid(), source.Id, source.Name, outDir);
+        var op = new AgentOp(Guid.NewGuid(), source.Id, source.Name, outDir, overlap);
         _ops[op.Id] = op;
         return op;
     }

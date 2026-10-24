@@ -193,7 +193,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         var install = SafeInstall();
         var space = ReadSpace();
         var hello = new AgentHello(AgentProtocol.Version, _settings.Name, _agentVersion,
-            install.Present, install.Version, install.KeySet, space);
+            install.Present, install.Version, install.KeySet, space, _settings.OverlapUploads);
         var welcome = await connection.InvokeAsync<AgentWelcome>(AgentProtocol.ToServer.Hello, hello);
         if (!welcome.Accepted)
         {
