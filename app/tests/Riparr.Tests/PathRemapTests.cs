@@ -6,23 +6,23 @@ namespace Riparr.Tests;
 public class PathRemapTests
 {
     private static readonly PathRemap Remap = new([
-        (@"\\192.168.1.125\makemkv\riparr", "/media/riparr"),
-        (@"C:\Temp\rips\_identify", "/media/riparr/_identify"),
+        (@"\\nas\media", "/media"),
+        (@"C:\Rips\identify", "/identify"),
     ]);
 
     [Theory]
-    [InlineData(@"\\192.168.1.125\makemkv\riparr\Movies\", "/media/riparr/Movies/")]
-    [InlineData(@"\\192.168.1.125\makemkv\riparr\TV\Show (2020)\Season 01\Show - S01E01.mkv", "/media/riparr/TV/Show (2020)/Season 01/Show - S01E01.mkv")]
-    [InlineData(@"\\192.168.1.125\MAKEMKV\Riparr\Movies", "/media/riparr/Movies")]
-    [InlineData(@"C:\Temp\rips\_identify\Disc A\title_t00.mkv", "/media/riparr/_identify/Disc A/title_t00.mkv")]
-    [InlineData(@"\\192.168.1.125\makemkv\riparr", "/media/riparr")]
+    [InlineData(@"\\nas\media\Movies\", "/media/Movies/")]
+    [InlineData(@"\\nas\media\TV\Show (2020)\Season 01\Show - S01E01.mkv", "/media/TV/Show (2020)/Season 01/Show - S01E01.mkv")]
+    [InlineData(@"\\NAS\Media\Movies", "/media/Movies")]
+    [InlineData(@"C:\Rips\identify\Disc A\title_t00.mkv", "/identify/Disc A/title_t00.mkv")]
+    [InlineData(@"\\nas\media", "/media")]
     public void Paths_under_a_mapped_prefix_move_to_the_new_one(string from, string to)
     {
         Assert.Equal(to, Remap.MapPath(from));
     }
 
     [Theory]
-    [InlineData(@"\\192.168.1.125\makemkv\riparrother\x")]
+    [InlineData(@"\\nas\mediaother\x")]
     [InlineData(@"D:\Movies\x.mkv")]
     [InlineData("https://thediscdb.com/images/x.jpg")]
     [InlineData("Dune: Part Two")]
@@ -35,13 +35,13 @@ public class PathRemapTests
     [Fact]
     public void Paths_inside_stored_json_are_rewritten_and_everything_else_kept()
     {
-        var json = """[{"Number":1,"OutputDirectory":"\\\\192.168.1.125\\makemkv\\riparr\\Movies\\Dune (2024)","Titles":[{"OutputPath":"\\\\192.168.1.125\\makemkv\\riparr\\Movies\\Dune (2024)\\Dune.mkv","Name":"Dune: Part Two"}]}]""";
+        var json = """[{"Number":1,"OutputDirectory":"\\\\nas\\media\\Movies\\Dune (2024)","Titles":[{"OutputPath":"\\\\nas\\media\\Movies\\Dune (2024)\\Dune.mkv","Name":"Dune: Part Two"}]}]""";
 
         var (value, changed) = Remap.Rewrite(json);
 
         Assert.Equal(2, changed);
-        Assert.Contains("\"OutputDirectory\":\"/media/riparr/Movies/Dune (2024)\"", value);
-        Assert.Contains("\"OutputPath\":\"/media/riparr/Movies/Dune (2024)/Dune.mkv\"", value);
+        Assert.Contains("\"OutputDirectory\":\"/media/Movies/Dune (2024)\"", value);
+        Assert.Contains("\"OutputPath\":\"/media/Movies/Dune (2024)/Dune.mkv\"", value);
         Assert.Contains("\"Name\":\"Dune: Part Two\"", value);
         Assert.Contains("\"Number\":1", value);
     }
@@ -56,7 +56,7 @@ public class PathRemapTests
     [Fact]
     public void Leftover_windows_paths_are_found_inside_json_too()
     {
-        var json = """{"a":"E:\\Rips\\x.mkv","b":"/media/riparr/x.mkv","c":"\\\\nas\\share\\y"}""";
+        var json = """{"a":"E:\\Rips\\x.mkv","b":"/media/x.mkv","c":"\\\\nas\\share\\y"}""";
         Assert.Equal([@"E:\Rips\x.mkv", @"\\nas\share\y"], PathRemap.WindowsPaths(json).ToList());
     }
 
