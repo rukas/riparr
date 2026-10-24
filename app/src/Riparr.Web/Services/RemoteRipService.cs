@@ -19,7 +19,7 @@ public sealed class RemoteRipService(IServiceScopeFactory scopes, DriveMonitor m
     {
         var drive = monitor.GetStatuses().FirstOrDefault(d => d.Index == driveIndex);
         if (drive is null) return new(null, $"There's no drive {driveIndex}.", StatusCodes.Status404NotFound);
-        if (jobs.GetAll().Any(j => j.DriveIndex == driveIndex && j.Status is RipJobStatus.Queued or RipJobStatus.Running))
+        if (jobs.GetAll().Any(j => j.DriveIndex == driveIndex && j.HoldsDrive))
             return new(null, $"{drive.DisplayName} is already ripping.", StatusCodes.Status409Conflict);
         if (drive.State != DriveDiscState.Scanned || drive.Scan is not { } scan)
             return new(null, $"{drive.DisplayName} has no scanned disc to rip (it's {drive.State}).", StatusCodes.Status409Conflict);

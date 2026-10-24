@@ -55,8 +55,13 @@ def drive_identifier(entry_id: str, key: str) -> tuple[str, str]:
 
 
 def drive_display_name(drive: dict[str, Any]) -> str:
-    """The drive's alias, else its platform name (drive letter or device node)."""
-    return drive.get("alias") or drive.get("displayName") or drive.get("name") or f"drive {drive.get('index')}"
+    """The drive's alias, else its platform name (drive letter or device node). A drive on a Riparr Agent gets
+    its PC's name too ("D: on Laptop"), so two PCs' D: drives don't share a name."""
+    name = drive.get("alias") or drive.get("displayName") or drive.get("name") or f"drive {drive.get('index')}"
+    source = drive.get("source")
+    if source and source != "local" and drive.get("sourceName") and not drive.get("alias"):
+        return f"{name} on {drive['sourceName']}"
+    return name
 
 
 class RiparrCoordinator(DataUpdateCoordinator[dict[str, Any]]):

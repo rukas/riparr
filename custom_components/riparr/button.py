@@ -26,6 +26,13 @@ class RiparrButtonDescription(ButtonEntityDescription):
     press_fn: Callable[[RiparrClient, dict[str, Any]], Awaitable[Any]]
 
 
+def _drive_free(drive: dict[str, Any]) -> bool:
+    """No rip has the drive. A rip that has ejected its disc and is only uploading from a Riparr Agent
+    ("discReleased") doesn't: the next disc can be scanned, ejected or ripped (that rip waits its turn)."""
+    job = drive.get("job")
+    return not job or bool(job.get("discReleased"))
+
+
 def _job_id(drive: dict[str, Any]) -> str | None:
     return (drive.get("job") or {}).get("id")
 
@@ -35,14 +42,14 @@ DRIVE_BUTTONS: tuple[RiparrButtonDescription, ...] = (
         key="rip",
         translation_key="rip",
         icon="mdi:record-circle-outline",
-        available_fn=lambda d: d.get("state") == "scanned" and not d.get("job"),
+        available_fn=lambda d: d.get("state") == "scanned" and _drive_free(d),
         press_fn=lambda c, d: c.async_rip(d["index"]),
     ),
     RiparrButtonDescription(
         key="eject",
         translation_key="eject",
         icon="mdi:eject",
-        available_fn=lambda d: d.get("state") != "no_disc" and not d.get("job"),
+        available_fn=lambda d: d.get("state") not in ("no_disc", "offline") and _drive_free(d),
         press_fn=lambda c, d: c.async_eject(d["index"]),
     ),
     RiparrButtonDescription(
@@ -50,7 +57,7 @@ DRIVE_BUTTONS: tuple[RiparrButtonDescription, ...] = (
         translation_key="scan",
         icon="mdi:disc-alert",
         # A drive with a rip queued can still read "scanned" until Riparr's next poll: no rescanning it.
-        available_fn=lambda d: d.get("state") in ("detected", "scanned", "scan_failed") and not d.get("job"),
+        available_fn=lambda d: d.get("state") in ("detected", "scanned", "scan_failed") and _drive_free(d),
         press_fn=lambda c, d: c.async_scan(d["index"]),
     ),
     RiparrButtonDescription(
