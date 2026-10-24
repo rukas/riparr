@@ -88,6 +88,10 @@ public sealed class RipJob
     /// whole-run percentage rather than titles finished.</summary>
     public bool OnePass { get; set; }
 
+    /// <summary>Every title has been read and the disc ejected, while the job finishes uploading from a Riparr
+    /// Agent: the drive is free for the next disc to be scanned (a rip of it still waits for this job).</summary>
+    public bool DiscReleased { get; set; }
+
     public DateTimeOffset CreatedAt { get; } = DateTimeOffset.UtcNow;
 
     /// <summary>When the worker started ripping (left the drive's queue); <c>null</c> while queued. The base for

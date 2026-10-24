@@ -336,9 +336,10 @@ public sealed class DriveMonitor(
         return matched;
     }
 
+    // A job still uploading from an agent after ejecting its disc doesn't hold the drive: the next disc can go in.
     private HashSet<int> BusyDriveIndices() =>
         [.. jobs.GetAll()
-            .Where(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running)
+            .Where(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running && !j.DiscReleased)
             .Select(j => j.DriveIndex)];
 
     // Caller holds the lock. Marks the slot Reading and spawns the pipeline task. forceScan runs the

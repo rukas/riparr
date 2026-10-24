@@ -24,6 +24,8 @@ public sealed class AgentDriveSource(string id, AgentRegistry registry, IAgentIn
     private IReadOnlyList<OpticalDrive> _drives = [];
     // The last scan per drive (the agent's index), for the expected size of a rip.
     private readonly Dictionary<int, DiscInfo> _scans = [];
+    // Title rips that finished on the agent and are still uploading, until the worker collects them.
+    private readonly Dictionary<(int Drive, string Title, string OutDir), AgentOp> _deferred = [];
 
     /// <summary>How long a quick call (structure, eject, space) may take before it's given up on.</summary>
     public static readonly TimeSpan QuickCallTimeout = TimeSpan.FromSeconds(90);
@@ -155,6 +157,48 @@ public sealed class AgentDriveSource(string id, AgentRegistry registry, IAgentIn
 
     public bool SupportsRipAll => true;
 
+    /// <summary>The agent uploads each title while the next one rips (its own setting).</summary>
+    public bool DefersOutput(int driveIndex) => Hello?.OverlapUploads == true;
+
+    public Task<string>? WaitForOutputAsync(
+        int driveIndex, int titleIndex, string outDir, Action<RipProgress>? progress, CancellationToken ct = default)
+    {
+        AgentOp? op;
+        lock (_gate)
+        {
+            var key = (driveIndex, titleIndex.ToString(System.Globalization.CultureInfo.InvariantCulture), outDir);
+            if (!_deferred.Remove(key, out op)) return null;
+        }
+        return AwaitUploadAsync(op, progress, ct);
+    }
+
+    private async Task<string> AwaitUploadAsync(AgentOp op, Action<RipProgress>? progress, CancellationToken ct)
+    {
+        op.UploadReporter = progress;
+        try
+        {
+            var files = await op.Uploads.WaitAsync(ct);
+            return files.FirstOrDefault() ?? throw new InvalidOperationException($"{Name} didn't send this title's file.");
+        }
+        catch (OperationCanceledException)
+        {
+            op.Fail("Canceled.");
+            CancelOnAgent(op);
+            throw;
+        }
+        finally
+        {
+            registry.EndOp(op);
+        }
+    }
+
+    private void CancelOnAgent(AgentOp op)
+    {
+        if (ConnectionId is { } live)
+            _ = invoker.InvokeAsync<bool>(live, AgentProtocol.ToAgent.CancelRip, [op.Id], CancellationToken.None)
+                .ContinueWith(_ => { }, TaskScheduler.Default);
+    }
+
     public IAsyncEnumerable<RipProgress> RipTitleAsync(
         int driveIndex, int titleIndex, string outDir, int minLengthSec,
         string? selectionRule = null, CancellationToken ct = default) =>
@@ -183,7 +227,10 @@ public sealed class AgentDriveSource(string id, AgentRegistry registry, IAgentIn
     {
         var conn = RequireConnection();
         Directory.CreateDirectory(outDir);
-        var op = registry.BeginOp(this, outDir);
+        // A title rip on an overlapping agent ends when MakeMKV does; its upload is collected afterwards.
+        var overlap = titleId != "all" && Hello?.OverlapUploads == true;
+        var op = registry.BeginOp(this, outDir, overlap);
+        var handedOff = false;
         try
         {
             var request = new AgentRipRequest(op.Id, driveIndex, titleId, minLengthSec, selectionRule, expectedBytes);
@@ -193,14 +240,21 @@ public sealed class AgentDriveSource(string id, AgentRegistry registry, IAgentIn
 
             await foreach (var progress in op.Progress.ReadAllAsync(ct))
                 yield return progress;
+
+            if (overlap && op.RipFinished && !op.Done)
+            {
+                lock (_gate) _deferred[(driveIndex, titleId, outDir)] = op;
+                handedOff = true;
+            }
         }
         finally
         {
-            registry.EndOp(op);
-            // Canceled, failed, or abandoned mid-way: stop the agent's side too (it clears its staging).
-            if (!op.Done && ConnectionId is { } live)
-                _ = invoker.InvokeAsync<bool>(live, AgentProtocol.ToAgent.CancelRip, [op.Id], CancellationToken.None)
-                    .ContinueWith(_ => { }, TaskScheduler.Default);
+            if (!handedOff)
+            {
+                registry.EndOp(op);
+                // Canceled, failed, or abandoned mid-way: stop the agent's side too (it clears its staging).
+                if (!op.Done) CancelOnAgent(op);
+            }
         }
     }
 }

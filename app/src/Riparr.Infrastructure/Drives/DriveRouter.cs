@@ -137,6 +137,13 @@ public sealed class DriveRouter(DriveSourceCatalog catalog, DriveRegistry regist
         }
     }
 
+    public bool DefersOutput(int driveIndex) =>
+        TryRoute(driveIndex) is { } r && r.Source.MakeMkv.DefersOutput(r.LocalIndex);
+
+    public Task<string>? WaitForOutputAsync(
+        int driveIndex, int titleIndex, string outDir, Action<RipProgress>? progress, CancellationToken ct = default) =>
+        TryRoute(driveIndex) is { } r ? r.Source.MakeMkv.WaitForOutputAsync(r.LocalIndex, titleIndex, outDir, progress, ct) : null;
+
     /// <summary>True when any machine can rip a whole disc in one pass; ask per drive with
     /// <see cref="SupportsRipAllFor"/>.</summary>
     public bool SupportsRipAll => catalog.GetSources().Any(s => s.MakeMkv.SupportsRipAll);
