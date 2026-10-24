@@ -132,3 +132,11 @@
         transition: none;
     }
 }
+
+/* Which machine a drive is in, shown once drives come from more than one (a Riparr Agent's PC). */
+.drive-source {
+    align-self: center;
+    font-weight: 500;
+    color: var(--rip-accent);
+    background: var(--rip-accent-subtle);
+}

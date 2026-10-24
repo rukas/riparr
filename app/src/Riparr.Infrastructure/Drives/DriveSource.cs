@@ -39,6 +39,13 @@ public sealed class DriveSourceCatalog(DriveSource? local)
         lock (_gate) return local is null ? [.. _agents] : [local, .. _agents];
     }
 
+    /// <summary>Drop an agent's source (it was revoked): its drives leave the board.</summary>
+    public void Remove(string id)
+    {
+        lock (_gate) _agents.RemoveAll(s => string.Equals(s.Id, id, StringComparison.OrdinalIgnoreCase));
+        Changed?.Invoke();
+    }
+
     /// <summary>Add an agent's source, or replace the one with the same id.</summary>
     public void AddOrReplace(DriveSource source)
     {

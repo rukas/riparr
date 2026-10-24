@@ -81,10 +81,12 @@ public static class DependencyInjection
         services.AddSingleton<DriveRouter>();
         services.AddSingleton<IDriveService>(sp => sp.GetRequiredService<DriveRouter>());
         services.AddSingleton<IMakeMkvClient>(sp => sp.GetRequiredService<DriveRouter>());
-        // Riparr Agents (other PCs' drives). The pairings are always readable (the Settings tab lists them); the
-        // registry needs the web host's hub (IAgentInvoker), so it's only resolved when Agents:Enabled is on.
+        // Riparr Agents (other PCs' drives). Always registered so pages can read the pairings. A paired agent's drives
+        // only reach the board once it connects, which needs the hub: the web host registers the hub's invoker (in
+        // place of this null one) when Agents:Enabled is on.
         services.AddSingleton<SqliteAgentStore>();
         services.AddSingleton<AgentRegistry>();
+        services.AddSingleton<IAgentInvoker, NullAgentInvoker>();
 
         // Anonymous contribution log upload (no auth — the user creates the contribution in their
         // browser, the app just POSTs the raw log). Longer timeout: logs can be a few MB.

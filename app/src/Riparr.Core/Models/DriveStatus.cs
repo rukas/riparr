@@ -26,6 +26,9 @@ public enum DriveDiscState
 
     /// <summary>The drive isn't answering: Windows is stuck waiting on it, usually on a disc it can't read.</summary>
     NotResponding,
+
+    /// <summary>The drive is on a Riparr Agent that isn't connected. It keeps its place (and number) on the board.</summary>
+    Offline,
 }
 
 /// <summary>

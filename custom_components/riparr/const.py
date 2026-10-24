@@ -28,6 +28,7 @@ DRIVE_STATES: Final = [
     "scan_failed",
     "ripping",
     "not_responding",
+    "offline",
 ]
 
 # States where a drive is waiting on a person: a scan to review, a failed scan, a stuck drive.

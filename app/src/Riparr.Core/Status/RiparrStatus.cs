@@ -84,7 +84,9 @@ public sealed record StatusDrive(
     StatusJob? Job,
     string? HardwareId = null,
     string? Alias = null,
-    StatusDriveHardware? Hardware = null)
+    StatusDriveHardware? Hardware = null,
+    string Source = OpticalDrive.LocalSource,
+    string? SourceName = null)
 {
     public string DisplayName => Alias ?? Name;
 }
