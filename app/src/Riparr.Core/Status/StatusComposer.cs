@@ -145,7 +145,8 @@ public static class StatusComposer
         RipJobProgress.Percent(job),
         string.IsNullOrWhiteSpace(job.Progress?.CurrentOp) ? null : job.Progress.CurrentOp,
         job.StartedAt,
-        RipJobProgress.EtaSeconds(job, now));
+        RipJobProgress.EtaSeconds(job, now),
+        job.DiscReleased);
 
     private static StatusDrive Drive(DriveStatus d, RipJob? job, DateTimeOffset now) => new(
         d.Index,

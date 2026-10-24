@@ -22,6 +22,8 @@ public static class ControlEndpoints
         api.MapPost("/drives/{index:int}/eject", async (int index, DriveMonitor monitor, IDriveService drives, IRipJobStore jobs) =>
         {
             if (Find(monitor, index) is not { } drive) return NoDrive(index);
+            if (drive.State == DriveDiscState.Offline)
+                return Conflict($"{drive.DisplayName} is on {drive.SourceName ?? "an agent"}, which is offline.");
             if (ActiveJob(jobs, index) is not null)
                 return Conflict($"{drive.DisplayName} is ripping: cancel the rip to eject.");
             await drives.EjectAsync(index);
@@ -76,8 +78,9 @@ public static class ControlEndpoints
     private static DriveStatus? Find(DriveMonitor monitor, int index) =>
         monitor.GetStatuses().FirstOrDefault(d => d.Index == index);
 
+    // The job that has the drive. One that has ejected and is only uploading from an agent doesn't.
     private static RipJob? ActiveJob(IRipJobStore jobs, int driveIndex) =>
-        jobs.GetAll().FirstOrDefault(j => j.DriveIndex == driveIndex && j.Status is RipJobStatus.Queued or RipJobStatus.Running);
+        jobs.GetAll().FirstOrDefault(j => j.DriveIndex == driveIndex && j.HoldsDrive);
 
     private static IResult NoDrive(int index) =>
         Results.Json(new { error = $"There's no drive {index}." }, StatusJson.Options, statusCode: StatusCodes.Status404NotFound);
