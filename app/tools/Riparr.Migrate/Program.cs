@@ -24,8 +24,8 @@ if (data is null || (output is null && !dryRun) || maps.Count == 0)
           --data     Riparr's data folder (holds riparr-releases.db, riparr-settings.db, covers/)
           --out      where to put the migrated copy (must not exist yet, or be empty)
           --map      a path prefix on the old host and what it is on the new one, e.g.
-                       --map "\\192.168.1.125\makemkv\riparr=/media/riparr"
-                       --map "C:\Temp\rips\_identify=/media/riparr/_identify"
+                       --map "\\nas\media\Movies=/movies"
+                       --map "C:\Rips\identify=/identify"
           --dry-run  report what would change; copy and change nothing
         """);
     return 2;

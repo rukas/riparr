@@ -27,7 +27,7 @@ public sealed class MainForm : Form
     private readonly Label _space = new() { AutoSize = true };
 
     // Settings
-    private readonly TextBox _serverUrl = new() { Width = 320, PlaceholderText = "http://192.168.1.125:5199" };
+    private readonly TextBox _serverUrl = new() { Width = 320, PlaceholderText = "http://192.168.1.10:8080" };
     private readonly TextBox _token = new() { Width = 320, UseSystemPasswordChar = true, PlaceholderText = "rpa_… from Riparr's Settings › Agents" };
     private readonly Label _testResult = new() { AutoSize = true, MaximumSize = new Size(320, 0) };
     private readonly TextBox _name = new() { Width = 200 };
@@ -296,7 +296,7 @@ public sealed class MainForm : Form
         _testResult.Text = "Checking…";
         if (!Uri.TryCreate(_serverUrl.Text.Trim(), UriKind.Absolute, out var server))
         {
-            Fail("That isn't a web address. It looks like http://192.168.1.125:5199");
+            Fail("That isn't a web address. It looks like http://192.168.1.10:8080");
             return;
         }
         try

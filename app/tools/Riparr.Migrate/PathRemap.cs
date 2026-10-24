@@ -6,8 +6,8 @@ using System.Text.RegularExpressions;
 namespace Riparr.Migrate;
 
 /// <summary>
-/// Rewrites stored paths from one host's layout to another's by prefix: <c>\\192.168.1.125\makemkv\riparr</c>
-/// → <c>/media/riparr</c>, and the rest of the path's separators follow the new side (a <c>/</c> target gets
+/// Rewrites stored paths from one host's layout to another's by prefix: <c>\\nas\media</c>
+/// → <c>/media</c>, and the rest of the path's separators follow the new side (a <c>/</c> target gets
 /// forward slashes). Plain values are rewritten when they start with a mapped prefix; JSON values (Riparr's
 /// <c>DiscsJson</c> and friends) are parsed and every string inside is treated the same way.
 /// </summary>
