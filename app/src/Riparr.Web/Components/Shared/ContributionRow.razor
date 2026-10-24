@@ -22,6 +22,7 @@
 @using Riparr.Web.Services
 @inject IDiscDbContributionClient Contrib
 @inject ITmdbClient Tmdb
+@inject IUpcLookupClient UpcLookup
 @inject IReleaseStore ReleaseStore
 @inject ICoverStore Covers
 @inject IBarcodeDecoder Barcodes
@@ -369,6 +370,36 @@
                                 <option value="Series">TV series</option>
                             </select>
                         </div>
+                        @if (UpcSuggestion(release) is { } upc && upc.Hints is { } upcHints)
+                        {
+                            @* TheDiscDB doesn't know this UPC: UPCitemdb's product name, as a place to start. *@
+                            <div class="col-12">
+                                <div class="upc-suggestion">
+                                    <span class="text-secondary">UPCitemdb lists this UPC as</span>
+                                    <strong>“@upc.Title”</strong>@(upc.Brand is { } brand ? $" ({brand})" : "").
+                                    @if (Tmdb.IsConfigured && !release.IsBoxset && upcHints.Title.Length > 0)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-link p-0 align-baseline"
+                                                @onclick="() => SearchFromUpcAsync(release, upcHints)">Search TMDB for “@upcHints.Title”</button>
+                                    }
+                                    else if (string.IsNullOrWhiteSpace(release.MediaTitle) && upcHints.Title.Length > 0)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-link p-0 align-baseline"
+                                                @onclick="() => release.MediaTitle = upcHints.Title">Use “@upcHints.Title” as the title</button>
+                                    }
+                                    @if (upcHints.ReleaseTitle is { } suggestedReleaseTitle && string.IsNullOrWhiteSpace(ReleaseTitleInput(release)))
+                                    {
+                                        <span> · </span>
+                                        <button type="button" class="btn btn-sm btn-link p-0 align-baseline"
+                                                @onclick="() => SetReleaseTitle(release, suggestedReleaseTitle)">Use “@suggestedReleaseTitle” as the release title</button>
+                                    }
+                                </div>
+                            </div>
+                        }
+                        else if (_upcLookup is { Status: UpcLookupStatus.Unavailable } down && _upcLookupFor == release.Upc && !string.IsNullOrWhiteSpace(release.Upc))
+                        {
+                            <div class="col-12"><div class="form-text mt-0">UPC lookup unavailable: @down.Error</div></div>
+                        }
                         @* A box set has no single TMDB id — each movie carries its own in the movies panel — so the
                            release-level field goes once it's marked as a box set (it's ignored on submit anyway). *@
                         @if (!release.IsBoxset)
@@ -592,11 +623,10 @@
                             <input class="form-control form-control-sm @Needed(release, "Cover image")" @bind="release.CoverUrl"
                                    placeholder="https://…jpg — paste a box-cover image URL" />
                             <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
-                                @* On a phone, Take photo opens the camera; on a computer it's another file picker. *@
-                                <label class="btn btn-sm btn-outline-secondary mb-0 text-nowrap">
-                                    Take photo
-                                    <InputFile OnChange="e => OnCoverFileSelectedAsync(CoverSide.Front, e)" accept="image/*" capture="environment" class="d-none" />
-                                </label>
+                                @* On a phone, Take photo opens the camera; on a computer it's another file picker. Either way a
+                                   crop step follows, so the table around the box doesn't go to TheDiscDB. *@
+                                <CoverPhotoInput SideName="front" ChooseLabel="@null" TakeCss="btn btn-sm btn-outline-secondary mb-0 text-nowrap"
+                                                 OnPhoto="p => OnCoverPhotoAsync(CoverSide.Front, p)" OnError="CoverError" />
                                 <label class="btn btn-sm btn-outline-secondary mb-0 text-nowrap">
                                     Upload image…
                                     <InputFile OnChange="e => OnCoverFileSelectedAsync(CoverSide.Front, e)" accept="image/*" class="d-none" />
@@ -627,10 +657,8 @@
                             <input class="form-control form-control-sm" @bind="release.BackCoverUrl"
                                    placeholder="https://…jpg — or upload a photo of the back of the box" />
                             <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
-                                <label class="btn btn-sm btn-outline-secondary mb-0 text-nowrap">
-                                    Take photo
-                                    <InputFile OnChange="e => OnCoverFileSelectedAsync(CoverSide.Back, e)" accept="image/*" capture="environment" class="d-none" />
-                                </label>
+                                <CoverPhotoInput SideName="back" ChooseLabel="@null" TakeCss="btn btn-sm btn-outline-secondary mb-0 text-nowrap"
+                                                 WantUncropped OnPhoto="p => OnCoverPhotoAsync(CoverSide.Back, p)" OnError="CoverError" />
                                 <label class="btn btn-sm btn-outline-secondary mb-0 text-nowrap">
                                     Upload image…
                                     <InputFile OnChange="e => OnCoverFileSelectedAsync(CoverSide.Back, e)" accept="image/*" class="d-none" />
@@ -1415,6 +1443,39 @@
         _wasPromoting = Promoting;
         _autoSave = new System.Threading.Timer(_ => _ = InvokeAsync(AutoSaveTickAsync), null,
             TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+    }
+
+    // ---- UPCitemdb: a name for a UPC TheDiscDB doesn't know ----
+    private string? _upcLookupFor;
+    private UpcLookupResult? _upcLookup;
+
+    // Only for releases TheDiscDB didn't identify — a catalogued release already has its real title.
+    private static bool WantsUpcLookup(Release release) =>
+        release.Source != ReleaseSource.DiscDb && !string.IsNullOrWhiteSpace(release.Upc);
+
+    private UpcLookupResult? UpcSuggestion(Release release) =>
+        WantsUpcLookup(release) && _upcLookupFor == release.Upc && _upcLookup is { Status: UpcLookupStatus.Found } found ? found : null;
+
+    // Looked up once the details are on screen, and again when the UPC changes. Cached per UPC by the client.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_open || !WantsUpcLookup(Release) || Release.Upc == _upcLookupFor) return;
+        var upc = Release.Upc;
+        _upcLookupFor = upc;
+        _upcLookup = null;
+        var result = await UpcLookup.LookupAsync(upc!);
+        if (_upcLookupFor != upc) return;
+        _upcLookup = result;
+        StateHasChanged();
+    }
+
+    // Put UPCitemdb's cleaned title in a blank Title box, and show TMDB's matches for it under the box.
+    private async Task SearchFromUpcAsync(Release release, Riparr.Core.Library.TitleHints hints)
+    {
+        if (string.IsNullOrWhiteSpace(release.MediaTitle)) release.MediaTitle = hints.Title;
+        if (release.Year is null && hints.Year is int year) release.Year = year;
+        var type = hints.Seasons.Count > 0 || hints.AllSeasons ? "Series" : null;
+        await SearchAsYouTypeAsync(Guid.Empty, hints.Title, type ?? release.MediaType);
     }
 
     // The host page hands a fresh release object after each reload: save anything still pending on the old
@@ -2923,35 +2984,62 @@
             await using var stream = resized.OpenReadStream(MaxCoverBytes);
             using var buffer = new MemoryStream();
             await stream.CopyToAsync(buffer);
-            buffer.Position = 0;
-            var url = await Covers.SaveAsync(Release.Id, side, buffer);
-            var scanned = side == CoverSide.Back ? Barcodes.Decode(buffer.ToArray()) : null;
-            var fillUpc = scanned is not null && string.IsNullOrWhiteSpace(Release.Upc);
-
-            await ReleaseStore.UpdateAsync(Release.Id, r =>
-            {
-                if (side == CoverSide.Front) r.CoverUrl = url;
-                else r.BackCoverUrl = url;
-                if (fillUpc && string.IsNullOrWhiteSpace(r.Upc)) r.Upc = scanned;
-            });
-            Adopt(side == CoverSide.Front ? "cover" : "back-cover", url, v =>
-            {
-                if (side == CoverSide.Front) Release.CoverUrl = v;
-                else Release.BackCoverUrl = v;
-            }, force: true);
-            if (fillUpc) Adopt("upc", scanned, v => Release.Upc = v, force: true);
-            Covers.Announce(Release.Id);
-
-            _coverMessageIsError = false;
-            _coverMessage = fillUpc ? $"Image added. UPC set to {scanned} from the barcode."
-                : scanned is not null && !UpcCode.Same(Release.Upc, scanned) ? $"Image added. Its barcode reads {scanned}, which isn't this release's UPC."
-                : "Image added.";
+            var bytes = buffer.ToArray();
+            await SaveCoverAsync(side, bytes, bytes);
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or InvalidOperationException or JSException)
         {
             _coverMessageIsError = true;
             _coverMessage = $"Couldn't use the image: {ex.Message}";
         }
+    }
+
+    // Take photo: the crop step already cropped and scaled it; the back's barcode is read from the whole photo.
+    private async Task OnCoverPhotoAsync(CoverSide side, CoverPhoto photo)
+    {
+        _coverMessage = null;
+        try
+        {
+            await SaveCoverAsync(side, photo.Cropped, photo.Uncropped ?? photo.Cropped);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or InvalidOperationException)
+        {
+            _coverMessageIsError = true;
+            _coverMessage = $"Couldn't use the image: {ex.Message}";
+        }
+    }
+
+    private void CoverError(string message)
+    {
+        _coverMessageIsError = true;
+        _coverMessage = message;
+    }
+
+    private async Task SaveCoverAsync(CoverSide side, byte[] image, byte[] barcodeImage)
+    {
+        using var buffer = new MemoryStream(image);
+        var url = await Covers.SaveAsync(Release.Id, side, buffer);
+        var scanned = side == CoverSide.Back ? Barcodes.Decode(barcodeImage) : null;
+        var fillUpc = scanned is not null && string.IsNullOrWhiteSpace(Release.Upc);
+
+        await ReleaseStore.UpdateAsync(Release.Id, r =>
+        {
+            if (side == CoverSide.Front) r.CoverUrl = url;
+            else r.BackCoverUrl = url;
+            if (fillUpc && string.IsNullOrWhiteSpace(r.Upc)) r.Upc = scanned;
+        });
+        Adopt(side == CoverSide.Front ? "cover" : "back-cover", url, v =>
+        {
+            if (side == CoverSide.Front) Release.CoverUrl = v;
+            else Release.BackCoverUrl = v;
+        }, force: true);
+        if (fillUpc) Adopt("upc", scanned, v => Release.Upc = v, force: true);
+        Covers.Announce(Release.Id);
+
+        _coverMessageIsError = false;
+        _coverMessage = fillUpc ? $"Image added. UPC set to {scanned} from the barcode."
+            : scanned is not null && !UpcCode.Same(Release.Upc, scanned) ? $"Image added. Its barcode reads {scanned}, which isn't this release's UPC."
+            : "Image added.";
     }
 
     private void ClearCover(Release release, CoverSide side)
