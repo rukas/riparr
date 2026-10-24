@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Riparr.Agent.Core/Riparr.Agent.Core.csproj" />
+    <Project Path="src/Riparr.Agent/Riparr.Agent.csproj" />
     <Project Path="src/Riparr.Core/Riparr.Core.csproj" />
     <Project Path="src/Riparr.Infrastructure/Riparr.Infrastructure.csproj" />
     <Project Path="src/Riparr.Web/Riparr.Web.csproj" />
