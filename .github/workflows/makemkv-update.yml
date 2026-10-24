@@ -1,7 +1,8 @@
 name: Check MakeMKV version
 
 # makemkv.com only hosts the LATEST release at /download/makemkv-*-<version>.tar.gz.
-# When a new version ships, the pinned URL in app/Dockerfile 404s and the image build breaks.
+# When a new version ships, the pinned URL in app/Dockerfile 404s and a container's first-start
+# MakeMKV build fails (it falls back to an older cached build, if it has one).
 # This job detects the latest version weekly and opens a PR bumping MAKEMKV_VERSION.
 
 on:
@@ -65,6 +66,7 @@ jobs:
             - Latest on makemkv.com: `${{ steps.ver.outputs.latest }}`
 
             Both the `makemkv-oss` and `makemkv-bin` tarball URLs for the new version were
-            verified reachable before opening this PR. Merge to trigger a full image build.
+            verified reachable before opening this PR. Containers on the new image compile this
+            version on their next start.
           add-paths: app/Dockerfile
           delete-branch: true
