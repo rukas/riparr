@@ -28,12 +28,108 @@ done
 mkdir -p /app/.MakeMKV
 chown "$PUID:$PGID" /app/.MakeMKV 2>/dev/null || true
 
+# --- MakeMKV install (compiled on first start) ---------------------------------
+# The image ships no MakeMKV: makemkv-bin is proprietary and its EULA doesn't allow redistribution.
+# Instead each container downloads MAKEMKV_VERSION from makemkv.com and compiles it once, after the
+# user accepts the EULA with MAKEMKV_ACCEPT_EULA=yes. The build is staged under /usr and cached in
+# /config/makemkv/<version>; every start copies it into place (a few MB), so only the first start of
+# a new version pays the few-minute compile. If that build fails (offline, or makemkv.com has moved
+# on to a newer version) an older cached build is used instead, with a warning.
+MAKEMKV_CACHE=/config/makemkv
+
+build_makemkv() {
+    ver="$1"
+    dest="$2"
+    work="$(mktemp -d)"
+    stage="$work/stage"
+    log="$work/build.log"
+
+    echo "Downloading and compiling MakeMKV ${ver} (first start of this version only; takes a few minutes)…"
+    for pkg in oss bin; do
+        tarball="$work/makemkv-${pkg}-${ver}.tar.gz"
+        if ! curl -fsSL -o "$tarball" "https://www.makemkv.com/download/makemkv-${pkg}-${ver}.tar.gz" \
+            || ! tar xzf "$tarball" -C "$work"; then
+            echo "ERROR: could not download makemkv-${pkg}-${ver}.tar.gz from makemkv.com." >&2
+            rm -rf "$work"
+            return 1
+        fi
+    done
+
+    # Headless: makemkvcon only, no Qt GUI. The bin package is prebuilt; `make install` just stages it,
+    # and tmp/eula_accepted records the acceptance the user gave through MAKEMKV_ACCEPT_EULA.
+    if ! { cd "$work/makemkv-oss-${ver}" \
+            && ./configure --disable-gui --prefix=/usr \
+            && make -j"$(nproc)" \
+            && make install DESTDIR="$stage" \
+            && cd "$work/makemkv-bin-${ver}" \
+            && mkdir -p tmp && echo "accepted" > tmp/eula_accepted \
+            && make install DESTDIR="$stage"; } >"$log" 2>&1 \
+        || [ ! -x "$stage/usr/bin/makemkvcon" ]; then
+        echo "ERROR: MakeMKV ${ver} failed to build. Last lines of the build log:" >&2
+        tail -n 20 "$log" >&2
+        cd /
+        rm -rf "$work"
+        return 1
+    fi
+    cd /
+
+    mkdir -p "$MAKEMKV_CACHE"
+    rm -rf "$dest"
+    mv "$stage" "$dest"
+    touch "$dest/.complete"
+    rm -rf "$work"
+    # Only the current build is kept; older versions are dropped once this one succeeds.
+    for old in "$MAKEMKV_CACHE"/*; do
+        [ "$old" = "$dest" ] || rm -rf "$old"
+    done
+    echo "MakeMKV ${ver} compiled and cached in ${dest}."
+}
+
+install_makemkv() {
+    ver="${MAKEMKV_VERSION:?MAKEMKV_VERSION is not set}"
+    cached="$MAKEMKV_CACHE/$ver"
+
+    if [ ! -f "$cached/.complete" ]; then
+        case "$(printf '%s' "${MAKEMKV_ACCEPT_EULA:-}" | tr '[:upper:]' '[:lower:]')" in
+            yes|y|true|1) ;;
+            *)
+                cat >&2 <<'EOF'
+ERROR: MakeMKV is not installed yet.
+
+Riparr does not bundle MakeMKV. On first start it downloads MakeMKV from makemkv.com and compiles
+it inside this container, which requires accepting the MakeMKV EULA:
+    https://www.makemkv.com/eula/
+
+Set MAKEMKV_ACCEPT_EULA=yes to confirm you accept it, and map /config to a persistent folder so
+the build is kept between container updates.
+EOF
+                exit 1
+                ;;
+        esac
+
+        if ! build_makemkv "$ver" "$cached"; then
+            fallback="$(ls -d "$MAKEMKV_CACHE"/*/.complete 2>/dev/null | sort -V | tail -n1)"
+            if [ -z "$fallback" ]; then
+                echo "ERROR: no MakeMKV build is available; Riparr cannot rip without it." >&2
+                exit 1
+            fi
+            cached="$(dirname "$fallback")"
+            echo "WARNING: using the cached MakeMKV $(basename "$cached") build instead of ${ver}." >&2
+        fi
+    fi
+
+    cp -a "$cached/usr/." /usr/
+    ldconfig
+}
+install_makemkv
+
 # --- MakeMKV registration key -------------------------------------------------
 # Mirrors jlesage/makemkv: MAKEMKV_KEY seeds makemkvcon's registration key (app_Key) in
-# settings.conf. "BETA" (the default) fetches the current public beta key from the MakeMKV forum;
-# any other non-empty value is written verbatim (a user's own beta/purchased key). Empty leaves the
-# file untouched, so a key set previously — or through the GUI — survives. Riparr only ever rewrites
-# app_DefaultSelectionString, so app_Key persists across rips.
+# settings.conf. Opt-in: "BETA" fetches the current public beta key from the MakeMKV forum, and
+# any other non-empty value is written verbatim (a user's own beta/purchased key). Empty (the
+# default) leaves the file untouched, so a key set previously survives; with no key at all MakeMKV
+# runs in its trial mode. Riparr only ever rewrites app_DefaultSelectionString, so app_Key persists
+# across rips.
 SETTINGS_CONF=/app/.MakeMKV/settings.conf
 configure_makemkv_key() {
     key="${MAKEMKV_KEY:-}"
