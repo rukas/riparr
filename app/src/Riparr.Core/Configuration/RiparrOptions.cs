@@ -19,6 +19,8 @@ public sealed class RiparrOptions
     public ContributionOptions Contribution { get; set; } = new();
     public TrackSelectionOptions Tracks { get; set; } = new();
     public MonitorOptions Monitor { get; set; } = new();
+    public DrivesOptions Drives { get; set; } = new();
+    public AgentsOptions Agents { get; set; } = new();
     public MockOptions Mock { get; set; } = new();
     public ToolsOptions Tools { get; set; } = new();
     public AiOptions Ai { get; set; } = new();
@@ -303,6 +305,26 @@ public sealed class MonitorOptions
     /// <summary>Automatically run the full MakeMKV scan when a disc is detected. Off, detection still
     /// shows the disc on the drive board and scanning becomes a per-drive button.</summary>
     public bool AutoScan { get; set; } = true;
+}
+
+/// <summary>
+/// Which machines' drives Riparr uses. Read once at startup (appsettings or environment, like Mock).
+/// </summary>
+public sealed class DrivesOptions
+{
+    /// <summary>Use this server's own optical drives. Turn it off on a server with none (a Docker
+    /// container whose drives are all on Riparr Agents), so it doesn't look for any.</summary>
+    public bool Local { get; set; } = true;
+}
+
+/// <summary>
+/// Riparr Agents: small apps on other PCs that own those PCs' drives and MakeMKV, so this server can rip
+/// from them. <see cref="Enabled"/> is read once at startup (appsettings or environment, like Mock).
+/// </summary>
+public sealed class AgentsOptions
+{
+    /// <summary>Accept agent connections (the <c>/agent/hub</c> hub and the upload endpoint).</summary>
+    public bool Enabled { get; set; }
 }
 
 /// <summary>Which subtitle languages are kept by default.</summary>

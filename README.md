@@ -33,6 +33,8 @@ server (there's an Unraid template), or straight on Windows or Linux.
 - **Works from your phone.** Sign in with Plex, then scan a barcode in a shop to see whether
   you already own that film or whether the disc would be an upgrade. You can keep a wish list
   too, and import your Plex Watchlist into it.
+- **Uses drives on another PC.** Run Riparr on your server and keep the drives in a Windows PC:
+  a small Riparr Agent on that PC rips the discs and sends the files to the server.
 - **Connects to Home Assistant.** A [custom integration](custom_components/riparr/README.md)
   shows rip progress and lets you rip, eject or pause from Home Assistant, including from a
   phone notification.
@@ -98,6 +100,40 @@ dotnet run --project app/src/Riparr.Web
 Open the address it prints (usually `http://localhost:5039`) and set your library folders in
 Settings.
 
+## Use drives on another PC
+
+If your drives aren't in the machine that runs Riparr (say Riparr runs on Unraid and the drives are
+in a Windows laptop), install the Riparr Agent on the PC with the drives. Its drives then show up in
+Riparr next to any the server has, and you scan, review and rip them from Riparr as usual. The agent
+rips each disc on that PC and uploads the files to the server, which puts them in your library.
+
+1. Turn agents on in Riparr: set `Riparr__Agents__Enabled=true` (on Unraid, **Riparr Agents** in the
+   template). If the server has no drives of its own, also set `Riparr__Drives__Local=false` and
+   leave out `--device`. MakeMKV then isn't needed on the server at all.
+2. In Riparr, open Settings → Agents and press **Add an agent**. It shows the server address and a
+   token. The token is only shown once.
+3. On the PC with the drives, install [MakeMKV](https://www.makemkv.com/) and run `RiparrAgent.exe`
+   (see Development below to build it). Paste the address and token into its Settings, press
+   **Test connection**, then **Save**. Tick **Start Riparr Agent when I sign in** so it's always there.
+
+The agent sits in the tray. Its window shows each drive's disc and how the rip and upload are
+going, with a link to open Riparr. It uses that PC's own MakeMKV and licence key (the same key the
+MakeMKV app there uses), keeps the PC awake while it works, and won't fill the PC's disk: set how much
+space to keep free in its Settings. It's for your home network; it isn't meant to run over the
+internet.
+
+**Moving Riparr from the PC to a server?** Riparr stores the paths of your ripped files, so they need
+updating for the server. Stop Riparr, then run this from PowerShell with one `--map` per folder,
+old location first:
+
+```powershell
+dotnet run --project app/tools/Riparr.Migrate -- --data <Riparr's data folder> --out <new config folder> `
+  --map "\\nas\media\Movies=/movies" --map "\\nas\media\TV=/tv" --map "C:\Rips\identify=/identify"
+```
+
+It copies the data folder (your original isn't changed), updates the paths in the copy, and lists any
+old paths it couldn't map. Your drive names and Home Assistant entities carry over.
+
 ## Optional: naming help from AI
 
 Under Settings → AI you can pick Gemini, OpenAI, or **Custom** for any OpenAI-compatible server
@@ -131,8 +167,11 @@ The app is a .NET 10 Blazor Server solution in `app/`:
 app/src/Riparr.Core/            matching, naming, hashing, releases
 app/src/Riparr.Infrastructure/  MakeMKV, TheDiscDB, TMDB and Plex clients, drives, jobs, storage
 app/src/Riparr.Web/             the web app
+app/src/Riparr.Agent.Core/      the Riparr Agent's engine: hub connection, rips, uploads
+app/src/Riparr.Agent/           the Riparr Agent for Windows (tray app)
 app/tests/Riparr.Tests/         tests
 app/tools/Riparr.Eval/          run the naming pipeline on a disc without the UI
+app/tools/Riparr.Migrate/       move a data folder to a new host (riparr-migrate)
 custom_components/riparr/       Home Assistant integration
 extension/                      TheDiscDB cookie-sync browser extension
 ```
@@ -141,6 +180,14 @@ extension/                      TheDiscDB cookie-sync browser extension
 dotnet build app/Riparr.slnx
 dotnet test  app/Riparr.slnx
 ```
+
+To build the Riparr Agent as one `RiparrAgent.exe` (no .NET install needed on the PC):
+
+```bash
+dotnet publish app/src/Riparr.Agent -c Release -r win-x64
+```
+
+`RiparrAgent.exe --mock` runs it on pretend drives, to try it without a disc.
 
 ## License
 

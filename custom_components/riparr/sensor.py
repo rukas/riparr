@@ -232,7 +232,9 @@ LIBRARY_LABELS = {"movies": "Movies", "tv": "TV", "identify": "Staging"}
 
 
 def library_label(name: str) -> str:
-    """Display name of a library root ("movies" → "Movies")."""
+    """Display name of a library root ("movies" → "Movies"; "agent:Laptop" → "Laptop staging")."""
+    if name.startswith("agent:"):
+        return f"{name.removeprefix('agent:')} staging"
     return LIBRARY_LABELS.get(name, name.title())
 
 

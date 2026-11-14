@@ -327,6 +327,29 @@ public class StatusApiTests
         Assert.True(doc.RootElement.GetProperty("queue").GetProperty("paused").GetBoolean());
     }
 
+    // ---- Riparr Agents ----
+
+    [Fact]
+    public void Agent_drives_say_which_pc_they_are_in_and_an_uploading_rip_says_its_disc_is_out()
+    {
+        var drive = Drive(0, DriveDiscState.Scanned) with { Source = "a1b2", SourceName = "Laptop" };
+        var job = new RipJob
+        {
+            DriveIndex = 0, DiscName = "D", OutputDirectory = "out", Titles = [],
+            Status = RipJobStatus.Running, StartedAt = Now, DiscReleased = true,
+        };
+
+        var status = StatusComposer.Compose("1.0.0", new StatusHealth(true, true), [], [drive], [job],
+            new StatusReleaseCounts(0, 0, 0, 0), Now);
+
+        using var doc = JsonDocument.Parse(StatusJson.Serialize(status));
+        var json = doc.RootElement.GetProperty("drives")[0];
+        Assert.Equal("a1b2", json.GetProperty("source").GetString());
+        Assert.Equal("Laptop", json.GetProperty("sourceName").GetString());
+        Assert.True(json.GetProperty("job").GetProperty("discReleased").GetBoolean());
+        Assert.Equal("offline", JsonDocument.Parse(StatusJson.Serialize(DriveDiscState.Offline)).RootElement.GetString());
+    }
+
     // ---- drive aliases ----
 
     [Fact]

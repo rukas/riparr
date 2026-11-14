@@ -27,6 +27,14 @@
     <ProjectReference Include="..\..\src\Riparr.Core\Riparr.Core.csproj" />
     <ProjectReference Include="..\..\src\Riparr.Infrastructure\Riparr.Infrastructure.csproj" />
     <ProjectReference Include="..\..\tools\Riparr.Eval\Riparr.Eval.csproj" />
+    <ProjectReference Include="..\..\src\Riparr.Agent.Core\Riparr.Agent.Core.csproj" />
+    <ProjectReference Include="..\..\src\Riparr.Web\Riparr.Web.csproj" />
+    <ProjectReference Include="..\..\tools\Riparr.Migrate\Riparr.Migrate.csproj" />
+  </ItemGroup>
+
+  <!-- The agent tests run the real hub and upload endpoint on Kestrel. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
 </Project>

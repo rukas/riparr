@@ -19,7 +19,14 @@ else
     {
         <div class="alert alert-warning" role="alert">
             <strong>Degraded mode.</strong>
-            No optical drive available — run natively on Windows or deploy on a Linux host (Unraid).
+            @if (_status.Machines is { Count: > 0 })
+            {
+                <span>No machine can rip right now: check that a Riparr Agent is running and connected, or that this server has a drive and MakeMKV.</span>
+            }
+            else
+            {
+                <span>No optical drive available — run natively on Windows or deploy on a Linux host (Unraid).</span>
+            }
         </div>
     }
     else
@@ -28,6 +35,71 @@ else
             <span class="badge bg-success" aria-hidden="true">✓</span>
             <strong>Ready to scan and rip.</strong>
         </div>
+    }
+
+    @if (_status.Machines is { Count: > 0 } machines)
+    {
+        <h2 class="h6 mt-3">Machines with drives</h2>
+        <table class="table" style="max-width: 44rem;">
+            <thead>
+                <tr><th>Machine</th><th>Connection</th><th>MakeMKV</th><th>Drives</th><th>Staging space</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var m in machines)
+                {
+                    <tr>
+                        <td>
+                            @m.Name
+                            @if (m.IsLocal)
+                            {
+                                <span class="text-muted small">(this server)</span>
+                            }
+                        </td>
+                        <td>
+                            @if (m.IsLocal)
+                            {
+                                <span class="text-muted small">—</span>
+                            }
+                            else if (m.Connected)
+                            {
+                                <span class="badge bg-success">Connected</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-secondary">Offline</span>
+                                @if (m.LastSeen is { } seen)
+                                {
+                                    <span class="text-muted small ms-1">last seen @Ago(seen)</span>
+                                }
+                            }
+                        </td>
+                        <td>
+                            @Badge(m.MakeMkv)
+                            @if (m.MakeMkvVersion is { } v)
+                            {
+                                <span class="text-muted small ms-1">@v</span>
+                            }
+                            @if (m.KeySet == false)
+                            {
+                                <span class="badge bg-warning text-dark ms-1" title="Set the MakeMKV key in the agent's settings">no key</span>
+                            }
+                        </td>
+                        <td>@m.Drives</td>
+                        <td>
+                            @if (m.Space is { FreeBytes: { } free } space)
+                            {
+                                <span class="@(free < space.MinFreeBytes * 2 ? "text-warning" : "")">@Gb(free) GB free on @space.Volume</span>
+                                <span class="text-muted small">(keeps @Gb(space.MinFreeBytes) GB)</span>
+                            }
+                            else
+                            {
+                                <span class="text-muted small">—</span>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
     }
 
     <table class="table" style="max-width: 30rem;">
@@ -145,6 +217,8 @@ else
             : span.TotalDays < 1 ? Plural((int)span.TotalHours, "hr")
             : Plural((int)span.TotalDays, "day");
     }
+
+    private static string Gb(long bytes) => (bytes / (1024d * 1024 * 1024)).ToString("0.0");
 
     private static MarkupString Badge(bool ok) =>
         new(ok
