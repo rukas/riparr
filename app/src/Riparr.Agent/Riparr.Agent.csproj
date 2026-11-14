@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Riparr Agent for Windows: a tray icon and a small window over Riparr.Agent.Core. It runs as the signed-in
+       user, because MakeMKV keeps its key and settings in that user's registry (HKCU\Software\MakeMKV). -->
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- CI builds the whole solution on Linux; this lets the Windows-only app build there too. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <AssemblyName>RiparrAgent</AssemblyName>
+    <RootNamespace>Riparr.Agent</RootNamespace>
+    <Version>0.1.0</Version>
+    <!-- dotnet publish -c Release -r win-x64 gives one self-contained RiparrAgent.exe. -->
+    <SelfContained Condition="'$(RuntimeIdentifier)' != ''">true</SelfContained>
+    <PublishSingleFile Condition="'$(RuntimeIdentifier)' != ''">true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Riparr.Agent.Core\Riparr.Agent.Core.csproj" />
+  </ItemGroup>
+
+</Project>

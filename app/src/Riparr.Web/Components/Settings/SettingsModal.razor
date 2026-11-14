@@ -530,6 +530,11 @@
             </button>
         }
     }
+    @* ─────────────── AGENTS ─────────────── *@
+    else if (_tab == "agents")
+    {
+        <AgentsPanel />
+    }
     @* ─────────────── FEATURES ─────────────── *@
     else if (_tab == "features")
     {
@@ -796,6 +801,7 @@
         ("upc", "UPC lookup"),
         ("plex", "Plex"),
         ("homeassistant", "Home Assistant"),
+        ("agents", "Agents"),
         ("features", "Features"),
         ("ai", "AI"),
     ];

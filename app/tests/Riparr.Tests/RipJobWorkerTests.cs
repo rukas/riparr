@@ -509,6 +509,101 @@ public class RipJobWorkerTests : IDisposable
         }
     }
 
+    // ---- Rips whose files arrive later (a Riparr Agent uploading while the next title rips) ----
+
+    /// <summary>Each title's rip ends at once; its file arrives when the test lets it (or fails to).</summary>
+    private sealed class DeferringMakeMkv : IMakeMkvClient
+    {
+        public Dictionary<int, TaskCompletionSource> Gates { get; } = [];
+        public List<int> Ripped { get; } = [];
+        public int? FailUpload { get; init; }
+
+        public Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(true);
+        public Task<MakeMkvScanResult> ScanDiscAsync(int driveIndex, int minLengthSec, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public async IAsyncEnumerable<RipProgress> RipTitleAsync(
+            int driveIndex, int titleIndex, string dir, int minLengthSec,
+            string? selectionRule = null, [EnumeratorCancellation] CancellationToken ct = default)
+        {
+            lock (Ripped) Ripped.Add(titleIndex);
+            lock (Gates) Gates[titleIndex] = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await Task.Yield();
+            yield return new RipProgress(100, 100, "Saving to MKV file");
+        }
+
+        public bool DefersOutput(int driveIndex) => true;
+
+        public Task<string>? WaitForOutputAsync(
+            int driveIndex, int titleIndex, string outDir, Action<RipProgress>? progress, CancellationToken ct = default)
+        {
+            TaskCompletionSource gate;
+            lock (Gates) gate = Gates[titleIndex];
+            return Arrive();
+
+            async Task<string> Arrive()
+            {
+                await gate.Task.WaitAsync(ct);
+                if (FailUpload == titleIndex) throw new InvalidOperationException("Lost the connection to Laptop.");
+                Directory.CreateDirectory(outDir);
+                var path = Path.Combine(outDir, $"DISC_t{titleIndex:00}.mkv");
+                await File.WriteAllTextAsync(path, "fake-mkv", ct);
+                return path;
+            }
+        }
+
+        public void ReleaseAll()
+        {
+            lock (Gates) foreach (var g in Gates.Values) g.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task Titles_whose_files_arrive_later_rip_back_to_back_and_free_the_drive_before_the_uploads_finish()
+    {
+        var makeMkv = new DeferringMakeMkv();
+        var job = NewJob(0, "Movie", 0, 1, 2);
+        await using var h = new WorkerHarness(makeMkv);
+        await h.Queue.EnqueueAsync(job);
+        await h.StartAsync();
+
+        // Every title has been read without waiting for any upload; the disc is out and the drive free...
+        await WorkerHarness.WaitUntilAsync(() => job.DiscReleased);
+        Assert.Equal([0, 1, 2], makeMkv.Ripped);
+        Assert.Equal([0], h.Drives.Ejected);
+        // ...while the job still waits for its files.
+        Assert.Equal(RipJobStatus.Running, job.Status);
+
+        makeMkv.ReleaseAll();
+        await WorkerHarness.WaitForTerminalAsync(job);
+
+        Assert.Equal(RipJobStatus.Completed, job.Status);
+        Assert.All(job.Titles, t => Assert.Equal(RipJobStatus.Completed, t.Status));
+        Assert.True(File.Exists(Path.Combine(_outDir, "Movie 0.mkv")));
+        Assert.True(File.Exists(Path.Combine(_outDir, "Movie 2.mkv")));
+        // Ejected once, not again at the end.
+        Assert.Equal([0], h.Drives.Ejected);
+    }
+
+    [Fact]
+    public async Task A_title_whose_file_never_arrives_fails_and_the_rest_complete()
+    {
+        var makeMkv = new DeferringMakeMkv { FailUpload = 1 };
+        var job = NewJob(0, "Movie", 0, 1);
+        await using var h = new WorkerHarness(makeMkv);
+        await h.Queue.EnqueueAsync(job);
+        await h.StartAsync();
+        await WorkerHarness.WaitUntilAsync(() => job.DiscReleased);
+
+        makeMkv.ReleaseAll();
+        await WorkerHarness.WaitForTerminalAsync(job);
+
+        Assert.Equal(RipJobStatus.Failed, job.Status);
+        Assert.Equal(RipJobStatus.Completed, job.Titles[0].Status);
+        Assert.Equal(RipJobStatus.Failed, job.Titles[1].Status);
+        Assert.Contains("Lost the connection", job.Titles[1].Error);
+    }
+
     private sealed class FakeDrives : IDriveService
     {
         public List<int> Ejected { get; } = [];

@@ -26,6 +26,9 @@ public enum DriveDiscState
 
     /// <summary>The drive isn't answering: Windows is stuck waiting on it, usually on a disc it can't read.</summary>
     NotResponding,
+
+    /// <summary>The drive is on a Riparr Agent that isn't connected. It keeps its place (and number) on the board.</summary>
+    Offline,
 }
 
 /// <summary>
@@ -35,6 +38,8 @@ public enum DriveDiscState
 /// scan (<see cref="Scan"/>) may still be minutes away. <see cref="MatchedByUpc"/> marks a scan that
 /// was identified from a typed UPC rather than the disc hash, so the board keeps the UPC box editable.
 /// <see cref="Alias"/> is the user's name for the drive, keyed by its <see cref="HardwareId"/>.
+/// <see cref="Source"/>/<see cref="SourceName"/> say which machine the drive is in (see
+/// <see cref="OpticalDrive.Source"/>).
 /// </summary>
 public sealed record DriveStatus(
     int Index,
@@ -49,8 +54,13 @@ public sealed record DriveStatus(
     bool MatchedBySuggestion = false,
     string? HardwareId = null,
     string? Alias = null,
-    DriveHardwareInfo? Hardware = null)
+    DriveHardwareInfo? Hardware = null,
+    string Source = OpticalDrive.LocalSource,
+    string? SourceName = null)
 {
+    /// <summary>True for a drive in this server rather than on an agent.</summary>
+    public bool IsLocal => Source == OpticalDrive.LocalSource;
+
     /// <summary>The alias when one is set, otherwise the platform name (drive letter or device node).</summary>
     public string DisplayName => Alias ?? Name;
 }

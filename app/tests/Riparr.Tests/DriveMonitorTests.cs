@@ -247,6 +247,38 @@ public class DriveMonitorTests
     }
 
     [Fact]
+    public async Task A_rip_that_has_ejected_and_is_only_uploading_leaves_the_drive_free_for_the_next_disc()
+    {
+        var h = Build();
+        h.Jobs.Add(new RipJob
+        {
+            DriveIndex = 0,
+            DiscName = "TEST_DISC",
+            OutputDirectory = "out",
+            Titles = [],
+            Status = RipJobStatus.Running,
+            DiscReleased = true,
+        });
+        h.Tray.HasMedia = true;
+
+        await h.Monitor.PollOnceAsync();
+
+        // The new disc goes through the usual insert pipeline instead of reading as "ripping".
+        await WaitForStateAsync(h.Monitor, DriveDiscState.Scanned);
+    }
+
+    [Theory]
+    [InlineData(RipJobStatus.Queued, false, true)]
+    [InlineData(RipJobStatus.Running, false, true)]
+    [InlineData(RipJobStatus.Running, true, false)]
+    [InlineData(RipJobStatus.Completed, false, false)]
+    public void A_job_holds_its_drive_while_queued_or_running_unless_it_has_ejected(RipJobStatus status, bool released, bool holds)
+    {
+        var job = new RipJob { DriveIndex = 0, DiscName = "D", OutputDirectory = "out", Titles = [], Status = status, DiscReleased = released };
+        Assert.Equal(holds, job.HoldsDrive);
+    }
+
+    [Fact]
     public async Task AutoScanOffStopsAtDetectedUntilRequested()
     {
         var h = Build(autoScan: false);

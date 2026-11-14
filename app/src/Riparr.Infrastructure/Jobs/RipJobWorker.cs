@@ -100,6 +100,7 @@ public sealed partial class RipJobWorker(
         events?.Publish(RiparrEvents.ForJob(RiparrEventTypes.RipStarted, job, job.StartedAt.Value));
         var minLength = options.CurrentValue.MakeMkv.MinLengthSeconds;
         var anyFailed = false;
+        var ejected = false;
 
         try
         {
@@ -114,34 +115,65 @@ public sealed partial class RipJobWorker(
                 job.OnePass = true;
                 anyFailed = !await RipOnePassAsync(job, minLength, plan.SelectionRule, ct);
             }
-            else foreach (var title in job.Titles)
+            else
             {
-                ct.ThrowIfCancellationRequested();
-                title.Status = RipJobStatus.Running;
-                try
+                // A Riparr Agent that uploads each title while the next one rips hands back a finished rip before
+                // its file is here: the file is collected in the background and the next title starts at once.
+                var deferring = makeMkv.DefersOutput(job.DriveIndex);
+                var arriving = new List<Task<bool>>();
+                var ripping = true;
+                foreach (var title in job.Titles)
                 {
-                    ClearStalePartials(job.StagingDirectory);
-                    await foreach (var progress in makeMkv
-                        .RipTitleAsync(job.DriveIndex, title.TitleIndex, job.StagingDirectory, minLength,
-                            title.SelectionRule, ct)
-                        .WithCancellation(ct))
+                    ct.ThrowIfCancellationRequested();
+                    title.Status = RipJobStatus.Running;
+                    try
                     {
-                        job.Progress = progress;
-                    }
+                        // An agent's files land whole (uploaded as .part, renamed when complete), and earlier titles'
+                        // may still be landing: nothing in staging is a stale partial then.
+                        if (!deferring) ClearStalePartials(job.StagingDirectory);
+                        await foreach (var progress in makeMkv
+                            .RipTitleAsync(job.DriveIndex, title.TitleIndex, job.StagingDirectory, minLength,
+                                title.SelectionRule, ct)
+                            .WithCancellation(ct))
+                        {
+                            job.Progress = progress;
+                        }
 
-                    await FinalizeTitleAsync(job.StagingDirectory, job.OutputDirectory, title);
-                    title.Status = RipJobStatus.Completed;
+                        // Upload progress shows once nothing is ripping (MakeMKV's own progress wins until then).
+                        if (makeMkv.WaitForOutputAsync(job.DriveIndex, title.TitleIndex, job.StagingDirectory,
+                                p => { if (!ripping) job.Progress = p; }, ct) is { } upload)
+                        {
+                            arriving.Add(FinalizeArrivingAsync(job, title, upload));
+                            continue;
+                        }
+                        await FinalizeTitleAsync(job.StagingDirectory, job.OutputDirectory, title);
+                        title.Status = RipJobStatus.Completed;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        title.Status = RipJobStatus.Failed;
+                        title.Error = ex.Message;
+                        anyFailed = true;
+                        logger.LogError(ex, "Rip failed for title {TitleIndex} of disc '{DiscName}'", title.TitleIndex, job.DiscName);
+                    }
                 }
-                catch (OperationCanceledException)
+                ripping = false;
+
+                if (arriving.Count > 0)
                 {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    title.Status = RipJobStatus.Failed;
-                    title.Error = ex.Message;
-                    anyFailed = true;
-                    logger.LogError(ex, "Rip failed for title {TitleIndex} of disc '{DiscName}'", title.TitleIndex, job.DiscName);
+                    // Every title has been read: the disc can come out (and the next one go in) while the last
+                    // files upload. A failed title keeps the disc in, as below, for "Retry failed".
+                    if (!anyFailed)
+                    {
+                        await TryEjectAsync(job.DriveIndex);
+                        ejected = true;
+                        job.DiscReleased = true;
+                    }
+                    if ((await Task.WhenAll(arriving)).Contains(false)) anyFailed = true;
                 }
             }
 
@@ -162,7 +194,7 @@ public sealed partial class RipJobWorker(
         await RecordAndAnnounceAsync(job);
 
         // Keep the disc in on failure so "Retry failed" from the Rips page can re-rip it.
-        if (job.Status is RipJobStatus.Completed or RipJobStatus.Canceled)
+        if (job.Status is RipJobStatus.Completed or RipJobStatus.Canceled && !ejected)
             await TryEjectAsync(job.DriveIndex);
 
         // Identify rips get contact sheets for naming, and a check for titles holding several episodes. Off
@@ -192,11 +224,35 @@ public sealed partial class RipJobWorker(
         }
     }
 
+    // A title whose rip finished on an agent while its file was still uploading: finalize it once it's here.
+    // False when it didn't arrive; a cancel propagates (the job is canceled).
+    private async Task<bool> FinalizeArrivingAsync(RipJob job, RipJobTitle title, Task<string> upload)
+    {
+        try
+        {
+            var file = await upload;
+            await FinalizeFileAsync(new FileInfo(file), job.OutputDirectory, title);
+            title.Status = RipJobStatus.Completed;
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            title.Status = RipJobStatus.Failed;
+            title.Error = ex.Message;
+            logger.LogError(ex, "Title {TitleIndex} of disc '{DiscName}' didn't arrive", title.TitleIndex, job.DiscName);
+            return false;
+        }
+    }
+
     // One makemkvcon run per title rescans the disc each time; one "all" run scans once but also reads the
     // titles nobody picked. RipBatchPlanner decides from the timed scan, the titles' sizes and free space.
     private RipPlan? PlanRip(RipJob job)
     {
-        if (!options.CurrentValue.Features.OnePassRipping || !makeMkv.SupportsRipAll || job.DiscInfo is not { } disc)
+        if (!options.CurrentValue.Features.OnePassRipping || !makeMkv.SupportsRipAllFor(job.DriveIndex) || job.DiscInfo is not { } disc)
             return null;
         return RipBatchPlanner.Plan(
             disc.Titles,

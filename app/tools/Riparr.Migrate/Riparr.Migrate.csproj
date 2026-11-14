@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- One-off tool: copies a Riparr data folder for a new host (Windows laptop to the Unraid container) and
+       rewrites the Windows paths stored in its databases. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>riparr-migrate</AssemblyName>
+    <RootNamespace>Riparr.Migrate</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Riparr.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.0" />
+  </ItemGroup>
+
+</Project>

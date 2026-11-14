@@ -2,7 +2,9 @@ using Microsoft.Extensions.Configuration.EnvironmentVariables;
 using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
 using Riparr.Infrastructure;
+using Riparr.Infrastructure.Agents;
 using Riparr.Infrastructure.Configuration;
+using Riparr.Web.Agents;
 using Riparr.Web.Components;
 using Riparr.Web.Configuration;
 using Riparr.Web.Endpoints;
@@ -36,7 +38,17 @@ else builder.Configuration.Sources.Add(settingsSource);
 // those services are singletons.
 builder.Services.Configure<RiparrOptions>(builder.Configuration.GetSection(RiparrOptions.SectionName));
 builder.Services.AddRiparrInfrastructure(
-    builder.Configuration.GetValue<bool>($"{RiparrOptions.SectionName}:Mock:Enabled"));
+    builder.Configuration.GetValue<bool>($"{RiparrOptions.SectionName}:Mock:Enabled"),
+    builder.Configuration.GetValue($"{RiparrOptions.SectionName}:Drives:Local", true));
+
+// Riparr Agents: other PCs' drives. Bootstrap-only, like Mock: the hub and upload endpoint exist only when on.
+var agentsEnabled = builder.Configuration.GetValue<bool>($"{RiparrOptions.SectionName}:Agents:Enabled");
+if (agentsEnabled)
+{
+    builder.Services.AddRiparrAgentHub();
+    // What the server knows about each agent's drives, for the agent's own window.
+    builder.Services.AddHostedService<AgentSummaryWorker>();
+}
 
 // The same store instance backs both the config source above and the write path used by the UI/endpoints.
 builder.Services.AddSingleton<ISettingsStore>(settingsStore);
@@ -69,6 +81,13 @@ app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages:
 app.UseHttpsRedirection();
 
 app.UseAntiforgery();
+
+if (agentsEnabled)
+{
+    app.MapAgentEndpoints();
+    // Paired agents' drives are listed (offline) from startup, so they keep their places on the board.
+    app.Services.GetRequiredService<AgentRegistry>();
+}
 
 app.MapStaticAssets();
 app.MapMediaEndpoints();

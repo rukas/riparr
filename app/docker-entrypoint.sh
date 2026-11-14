@@ -160,7 +160,16 @@ EOF
     cp -a "$cached/usr/." /usr/
     ldconfig
 }
-install_makemkv
+# A server whose drives are all on Riparr Agents (Riparr__Drives__Local=false) never runs MakeMKV itself:
+# each agent PC has its own MakeMKV and key. Skip the download, the build and the EULA then.
+case "$(printf '%s' "${Riparr__Drives__Local:-true}" | tr '[:upper:]' '[:lower:]')" in
+    false|0|no)
+        LOCAL_DRIVES=no
+        echo "Riparr__Drives__Local=false: the drives are on Riparr Agents, so MakeMKV isn't set up in this container."
+        ;;
+    *) LOCAL_DRIVES=yes ;;
+esac
+if [ "$LOCAL_DRIVES" = yes ]; then install_makemkv; fi
 
 # --- MakeMKV registration key -------------------------------------------------
 # Mirrors jlesage/makemkv: MAKEMKV_KEY seeds makemkvcon's registration key (app_Key) in
@@ -192,7 +201,7 @@ configure_makemkv_key() {
     mv "$tmp" "$SETTINGS_CONF"
     chown "$PUID:$PGID" "$SETTINGS_CONF" 2>/dev/null || true
 }
-configure_makemkv_key
+if [ "$LOCAL_DRIVES" = yes ]; then configure_makemkv_key; fi
 
 # Give the runtime user read/write on any passed-through optical device(s).
 for dev in /dev/sr*; do

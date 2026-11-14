@@ -14,6 +14,7 @@ app/**/Output/
 # Internal migration/design notes (kept locally, not part of the repo)
 app/PLAN.md
 app/PROGRESS.md
+app/REMOTE_AGENT_PLAN.md
 [Dd]ebug/
 [Rr]elease/
 *.user
