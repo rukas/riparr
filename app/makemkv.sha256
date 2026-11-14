@@ -1,0 +1,4 @@
+# sha256 of the MakeMKV tarballs the entrypoint downloads, in sha256sum format.
+# The makemkv-update workflow replaces these lines when it bumps MAKEMKV_VERSION in the Dockerfile.
+435316b2d219eb48c880526557addd076b5f5e6de5171424c7651f9cac95b161  makemkv-oss-2.0.0.tar.gz
+f1265e74875a186efdfbbbec7459a64e969033515e53cbc4d805f0a374f0a124  makemkv-bin-2.0.0.tar.gz
