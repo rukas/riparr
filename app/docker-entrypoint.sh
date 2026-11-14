@@ -39,9 +39,43 @@ chown "$PUID:$PGID" /app/.MakeMKV 2>/dev/null || true
 # Instead each container downloads MAKEMKV_VERSION from makemkv.com and compiles it once, after the
 # user accepts the EULA with MAKEMKV_ACCEPT_EULA=yes. The build is staged under /usr and cached in
 # /config/makemkv/<version>; every start copies it into place (a few MB), so only the first start of
-# a new version pays the few-minute compile. If that build fails (offline, or makemkv.com has moved
-# on to a newer version) an older cached build is used instead, with a warning.
+# a new version pays the few-minute compile. If that build fails (offline, or makemkv.com is
+# unreachable) an older cached build is used instead, with a warning.
 MAKEMKV_CACHE=/config/makemkv
+
+# sha256sum-format checksums of the tarballs for the version(s) this image knows about. A tarball
+# listed here must match; one that isn't (a MAKEMKV_VERSION override) is used with a warning.
+MAKEMKV_CHECKSUMS=/usr/local/share/riparr/makemkv.sha256
+
+# makemkv.com serves the current release from /download/ and moves older ones to /download/old/,
+# so a pinned version keeps downloading after MakeMKV ships a newer one.
+download_makemkv_tarball() {
+    name="$1"
+    out="$2"
+    for dir in download download/old; do
+        if curl -fsL -o "$out" "https://www.makemkv.com/${dir}/${name}"; then
+            verify_makemkv_tarball "$name" "$out"
+            return
+        fi
+    done
+    echo "ERROR: could not download ${name} from makemkv.com (tried /download/ and /download/old/)." >&2
+    return 1
+}
+
+verify_makemkv_tarball() {
+    name="$1"
+    file="$2"
+    expected="$(awk -v n="$name" '$2 == n || $2 == "*" n { print $1 }' "$MAKEMKV_CHECKSUMS" 2>/dev/null | head -n1)"
+    if [ -z "$expected" ]; then
+        echo "WARNING: no known checksum for ${name}; it can't be verified." >&2
+        return 0
+    fi
+    actual="$(sha256sum "$file" | cut -d' ' -f1)"
+    if [ "$actual" != "$expected" ]; then
+        echo "ERROR: ${name} doesn't match its known checksum (expected ${expected}, got ${actual})." >&2
+        return 1
+    fi
+}
 
 build_makemkv() {
     ver="$1"
@@ -53,9 +87,8 @@ build_makemkv() {
     echo "Downloading and compiling MakeMKV ${ver} (first start of this version only; takes a few minutes)…"
     for pkg in oss bin; do
         tarball="$work/makemkv-${pkg}-${ver}.tar.gz"
-        if ! curl -fsSL -o "$tarball" "https://www.makemkv.com/download/makemkv-${pkg}-${ver}.tar.gz" \
+        if ! download_makemkv_tarball "makemkv-${pkg}-${ver}.tar.gz" "$tarball" \
             || ! tar xzf "$tarball" -C "$work"; then
-            echo "ERROR: could not download makemkv-${pkg}-${ver}.tar.gz from makemkv.com." >&2
             rm -rf "$work"
             return 1
         fi
