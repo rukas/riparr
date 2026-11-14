@@ -64,7 +64,10 @@ public sealed partial class RipJobWorker(
 
     private async Task RunAfterAsync(Task previous, RipJob job, CancellationToken stoppingToken)
     {
-        await previous; // never faults: ProcessJobAsync catches everything
+        // The drive's chain must never break: a job that faulted is already recorded (below), and the next
+        // one still gets its turn.
+        try { await previous; }
+        catch (Exception ex) { logger.LogDebug(ex, "Previous rip job on drive {DriveIndex} faulted", job.DriveIndex); }
 
         // Link app-shutdown with the job's own cancellation (the UI Cancel button).
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, job.Cancellation.Token);
@@ -76,7 +79,33 @@ public sealed partial class RipJobWorker(
             try { await pause.WaitUntilResumedAsync(linked.Token); }
             catch (OperationCanceledException) { }
         }
-        await ProcessJobAsync(job, linked.Token);
+
+        try
+        {
+            await ProcessJobAsync(job, linked.Token);
+        }
+        catch (Exception ex)
+        {
+            // Nothing in ProcessJobAsync is meant to throw, but a job left "Running" forever would hold its
+            // drive (no scan, no eject, no further rip) until a restart.
+            logger.LogError(ex, "Rip job for disc '{DiscName}' ended unexpectedly", job.DiscName);
+            if (job.Status is RipJobStatus.Queued or RipJobStatus.Running)
+            {
+                FailUnfinished(job, ex);
+                job.CompletedAt ??= DateTimeOffset.UtcNow;
+            }
+        }
+    }
+
+    private static void FailUnfinished(RipJob job, Exception ex)
+    {
+        job.Status = RipJobStatus.Failed;
+        job.Error = ex.Message;
+        foreach (var t in job.Titles.Where(t => t.Status is RipJobStatus.Running or RipJobStatus.Queued))
+        {
+            t.Status = RipJobStatus.Failed;
+            t.Error ??= ex.Message;
+        }
     }
 
     private async Task ProcessJobAsync(RipJob job, CancellationToken ct)
@@ -187,6 +216,13 @@ public sealed partial class RipJobWorker(
             foreach (var t in job.Titles.Where(t => t.Status is RipJobStatus.Running or RipJobStatus.Queued))
                 t.Status = RipJobStatus.Canceled;
             logger.LogInformation("Rip job for disc '{DiscName}' canceled", job.DiscName);
+        }
+        catch (Exception ex)
+        {
+            // Outside any one title's rip (planning, staging, an agent hand-off): fail the job like a failed
+            // title would, so it's recorded, the disc stays in for "Retry failed" and the drive's queue moves on.
+            FailUnfinished(job, ex);
+            logger.LogError(ex, "Rip job for disc '{DiscName}' failed", job.DiscName);
         }
 
         TryCleanupStaging(job);

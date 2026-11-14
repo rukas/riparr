@@ -35,11 +35,12 @@ public sealed class MakeMkvCliClient(IOptionsMonitor<RiparrOptions> options) : I
             throw new InvalidOperationException($"MakeMKV not found at: {exe}");
 
         var timer = System.Diagnostics.Stopwatch.StartNew();
-        var (exitCode, stdout) = await RunAsync(
+        var (exitCode, stdout, stderr) = await RunAsync(
             exe, [$"--minlength={minLengthSec}", "--robot", "info", $"disc:{driveIndex}"], ct);
 
         if (exitCode != 0)
-            throw new InvalidOperationException($"MakeMKV failed to read disc. Exit code: {exitCode}");
+            throw new InvalidOperationException(MakeMkvFailureDetail.From(stdout)
+                .Append($"MakeMKV failed to read disc. Exit code: {exitCode}.", stderr));
 
         var discInfo = MakeMkvRobotParser.Parse(stdout);
         // Every rip run repeats this scan, so its length drives one-pass vs per-title ripping.
@@ -105,6 +106,8 @@ public sealed class MakeMkvCliClient(IOptionsMonitor<RiparrOptions> options) : I
         using var proc = new Process { StartInfo = psi };
         Task<string>? stderrTask = null;
         var parser = new MakeMkvProgressParser();
+        var said = new MakeMkvFailureDetail();
+        var stderr = "";
 
         // Restore the snapshotted selection rule (clearing the crash sidecar) + release the launch
         // gate; idempotent so it can run both after the first output line (the normal path) and
@@ -150,11 +153,12 @@ public sealed class MakeMkvCliClient(IOptionsMonitor<RiparrOptions> options) : I
                     awaitingStartup = false;
                     RestoreRuleAndReleaseGate();
                 }
+                said.Observe(line);
                 var progress = parser.ProcessLine(line);
                 if (progress is not null) yield return progress;
             }
             await proc.WaitForExitAsync(ct);
-            await stderrTask;
+            stderr = await stderrTask;
         }
         finally
         {
@@ -164,7 +168,8 @@ public sealed class MakeMkvCliClient(IOptionsMonitor<RiparrOptions> options) : I
         }
 
         if (proc.ExitCode != 0)
-            throw new InvalidOperationException($"MakeMKV ripping failed for title {titleId}. Exit code: {proc.ExitCode}");
+            throw new InvalidOperationException(
+                said.Append($"MakeMKV ripping failed for title {titleId}. Exit code: {proc.ExitCode}.", stderr));
     }
 
     private string ResolveExecutable()
@@ -189,7 +194,7 @@ public sealed class MakeMkvCliClient(IOptionsMonitor<RiparrOptions> options) : I
         });
     }
 
-    private static async Task<(int ExitCode, string StdOut)> RunAsync(string exe, string[] args, CancellationToken ct)
+    private static async Task<(int ExitCode, string StdOut, string StdErr)> RunAsync(string exe, string[] args, CancellationToken ct)
     {
         var psi = new ProcessStartInfo
         {
@@ -217,7 +222,7 @@ public sealed class MakeMkvCliClient(IOptionsMonitor<RiparrOptions> options) : I
         }
 
         var stdout = await stdoutTask;
-        await stderrTask; // drain so the process can exit cleanly
-        return (proc.ExitCode, stdout);
+        var stderr = await stderrTask; // drained so the process can exit cleanly; shown when it failed
+        return (proc.ExitCode, stdout, stderr);
     }
 }

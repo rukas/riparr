@@ -389,6 +389,14 @@ public sealed class ReleaseTitle
     [JsonIgnore]
     public bool IsSplit => Parts.Count > 0;
 
+    /// <summary>The file name to show for this title: the file on disk once it's ripped (promoting to the
+    /// library renames it, so it can differ from <see cref="OutputFileName"/>), else the planned name.</summary>
+    [JsonIgnore]
+    public string DisplayFileName => string.IsNullOrEmpty(OutputPath)
+        ? (OutputFileName ?? DiscDbName ?? $"Title {Index:00}") + ".mkv"
+        // Either separator: a data folder moved between Windows and Docker keeps the paths it was written with.
+        : OutputPath[(OutputPath.LastIndexOfAny(['/', '\\']) + 1)..];
+
     /// <summary>Every file this title has on disk: its ripped file, then its episode files when split.</summary>
     [JsonIgnore]
     public IEnumerable<string> RippedFiles =>

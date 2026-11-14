@@ -50,7 +50,7 @@
     }
     <MediaRow Title="@release.DisplayName" CoverUrl="@release.CoverUrl" DetailsOpen="isOpen">
         <Info>
-            <span>@release.Discs.Count disc@(release.Discs.Count == 1 ? "" : "s") · @release.IncludedTitleCount titles</span>
+            <span>@release.Discs.Count disc@(release.Discs.Count == 1 ? "" : "s") · @release.IncludedTitleCount title@(release.IncludedTitleCount == 1 ? "" : "s")</span>
         </Info>
         <Badges>
             <StatusBadges Release="release" Promoting="Promoting" Activity="@Activity(release)" />
