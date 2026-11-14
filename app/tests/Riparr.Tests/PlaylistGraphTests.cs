@@ -310,6 +310,41 @@ public class PlaylistGraphTests
         Assert.Equal(Distinct, roles[3].Kind);
     }
 
+    // A playlist can play only part of a clip: extras cut from one clip list the same clip but aren't copies.
+    [Fact]
+    public void Titles_on_the_same_clip_with_different_lengths_are_not_duplicates()
+    {
+        var titles = new[]
+        {
+            Bd(0, "1:50:12", "0"),
+            Bd(1, "0:00:50", "0"),
+            Bd(2, "0:12:30", "0"),
+            Bd(3, "1:50:12", "0"), // the same clip at the same length: a real duplicate
+        };
+
+        var roles = PlaylistGraph.Classify(titles);
+
+        Assert.Equal(Distinct, roles[0].Kind);
+        Assert.Equal(Distinct, roles[1].Kind);
+        Assert.Equal(Distinct, roles[2].Kind);
+        Assert.Equal(Duplicate, roles[3].Kind);
+        Assert.Equal([0], roles[3].Related);
+    }
+
+    [Fact]
+    public void Multi_clip_titles_with_the_same_clips_but_different_lengths_are_both_kept()
+    {
+        var titles = new[]
+        {
+            Bd(0, "1:40:00", "10,11,12"),
+            Bd(1, "0:55:00", "10,11,12"),
+        };
+
+        var roles = PlaylistGraph.Classify(titles);
+
+        Assert.All(roles.Values, r => Assert.False(r.Redundant));
+    }
+
     [Theory]
     [InlineData("667,676", new[] { 667, 676 })]
     [InlineData("1-4", new[] { 1, 2, 3, 4 })]

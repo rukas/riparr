@@ -16,7 +16,7 @@
             @foreach (var t in disc.Titles.Where(t => t.Included).OrderBy(t => t.Index))
             {
                 <li>
-                    @(t.OutputFileName ?? t.DiscDbName ?? $"Title {t.Index:00}").mkv
+                    <span title="@t.OutputPath">@t.DisplayFileName</span>
                     @if (t.RipStatus == RipJobStatus.Completed)
                     {
                         <MediaLinks ReleaseId="Release.Id" DiscNumber="disc.DiscNumber" TitleIndex="t.Index" OutputPath="@t.OutputPath" />

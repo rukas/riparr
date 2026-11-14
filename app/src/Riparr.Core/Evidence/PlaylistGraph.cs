@@ -56,6 +56,9 @@ public static class PlaylistGraph
     private const int DecoyMinSeconds = 600;
     private const int DecoyToleranceSeconds = 2;
 
+    /// <summary>Titles made of the same clips are duplicates only when their lengths are this close.</summary>
+    private const int DuplicateToleranceSeconds = 2;
+
     /// <summary>Longest lead-in (per variant) that still counts as a region intro.</summary>
     private const int MaxLeadInSeconds = 120;
 
@@ -112,18 +115,26 @@ public static class PlaylistGraph
             n.MajorSet = [.. n.Major];
         }
 
-        // 1. Duplicates: same content clips in the same order. Keep a playlist over a bare clip title,
-        //    then the fuller playlist (with its outro), then the longer, then the lower index.
+        // 1. Duplicates: same content clips in the same order, and the same length. Keep a playlist over a
+        //    bare clip title, then the fuller playlist (with its outro), then the longer, then the lower index.
+        //    A playlist can play just part of a clip (several extras cut from one clip), so titles that list
+        //    the same clips but run for different lengths are different content and are all kept.
         foreach (var group in nodes.GroupBy(n => string.Join(",", n.Major)).Where(g => g.Count() > 1))
         {
-            var keep = group
-                .OrderBy(n => n.IsClip)
-                .ThenByDescending(n => n.Segments.Count)
-                .ThenByDescending(n => n.Seconds)
-                .ThenBy(n => n.Index)
-                .First();
-            foreach (var n in group.Where(n => n != keep))
+            var kept = new List<Node>();
+            foreach (var n in group
+                         .OrderBy(n => n.IsClip)
+                         .ThenByDescending(n => n.Segments.Count)
+                         .ThenByDescending(n => n.Seconds)
+                         .ThenBy(n => n.Index))
+            {
+                if (kept.FirstOrDefault(k => SameLength(k, n, clipSeconds)) is not { } keep)
+                {
+                    kept.Add(n);
+                    continue;
+                }
                 roles[n.Index] = new(TitleRoleKind.Duplicate, [keep.Index], $"Same clips as #{keep.Index}");
+            }
         }
 
         var live = nodes.Where(n => roles[n.Index].Kind == TitleRoleKind.Distinct).ToList();
@@ -163,6 +174,18 @@ public static class PlaylistGraph
 
         // 4. Region variants (differ only in their lead-in clips) and alternate cuts (differ elsewhere).
         ClassifyVariants(live, clipSeconds, preferred, roles);
+    }
+
+    // Two titles listing the same content clips play the same thing when their lengths agree, allowing for
+    // the short clips ignored in the comparison (one may carry an outro the other lacks) and rounding.
+    // An unknown length can't tell them apart, so it doesn't.
+    private static bool SameLength(Node a, Node b, Dictionary<int, int> clipSeconds)
+    {
+        if (a.Title.DurationSeconds is not int secondsA || b.Title.DurationSeconds is not int secondsB) return true;
+        int Minor(Node n) => n.Segments.Count == n.Major.Count
+            ? 0
+            : n.Segments.Where(s => !n.MajorSet.Contains(s)).Sum(s => clipSeconds.GetValueOrDefault(s));
+        return Math.Abs(secondsA - secondsB) <= DuplicateToleranceSeconds + Minor(a) + Minor(b);
     }
 
     private static void ClassifyVariants(
@@ -287,13 +310,14 @@ public static class PlaylistGraph
         }
     }
 
-    /// <summary>Learn clip lengths: a single-clip title gives its clip's length directly; a multi-clip
-    /// title with exactly one unknown clip gives that clip's length by subtraction. Repeats until stable.</summary>
+    /// <summary>Learn clip lengths: a single-clip title gives its clip's length directly (the longest such
+    /// title, since a playlist may play only part of the clip); a multi-clip title with exactly one unknown
+    /// clip gives that clip's length by subtraction. Repeats until stable.</summary>
     private static Dictionary<int, int> EstimateClipSeconds(List<Node> nodes)
     {
         var known = new Dictionary<int, int>();
         foreach (var n in nodes.Where(n => n.Segments.Count == 1 && n.Title.DurationSeconds is not null))
-            known.TryAdd(n.Segments[0], n.Seconds);
+            known[n.Segments[0]] = Math.Max(n.Seconds, known.GetValueOrDefault(n.Segments[0]));
 
         bool changed;
         do
