@@ -145,7 +145,8 @@ public static class StatusComposer
         RipJobProgress.Percent(job),
         string.IsNullOrWhiteSpace(job.Progress?.CurrentOp) ? null : job.Progress.CurrentOp,
         job.StartedAt,
-        RipJobProgress.EtaSeconds(job, now));
+        RipJobProgress.EtaSeconds(job, now),
+        job.DiscReleased);
 
     private static StatusDrive Drive(DriveStatus d, RipJob? job, DateTimeOffset now) => new(
         d.Index,
@@ -160,7 +161,9 @@ public static class StatusComposer
         d.Alias,
         d.Hardware is { } h
             ? new StatusDriveHardware(h.Vendor, h.Model, h.Firmware, h.SerialShared ? null : h.Serial, h.Connection)
-            : null);
+            : null,
+        d.Source,
+        d.SourceName);
 
     // The running job on a drive, else the next one queued for it.
     private static RipJob? ActiveJobFor(IEnumerable<RipJob> active, int driveIndex)

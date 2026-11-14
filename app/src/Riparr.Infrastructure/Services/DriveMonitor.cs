@@ -15,9 +15,9 @@ namespace Riparr.Infrastructure.Services;
 /// (minutes, auto when <c>Riparr:Monitor:AutoScan</c>) → a cached <see cref="ScanResult"/> ready to
 /// adopt into a session for review. Singleton so every circuit sees the same board and a disc is
 /// never scanned twice; <see cref="DriveMonitorWorker"/> drives <see cref="PollOnceAsync"/> on the
-/// configured interval. Drives with an active rip are left alone, and scans are serialized through
-/// one gate so two insertions don't run two MakeMKV scans at once (rips in other drives continue
-/// unaffected, as before).
+/// configured interval. Drives with an active rip are left alone, and scans are serialized per machine
+/// (this server, or each Riparr Agent) so two insertions don't run two MakeMKV scans at once on one
+/// machine, while a scan on an agent never holds up one on this server (rips continue unaffected, as before).
 /// </summary>
 public sealed class DriveMonitor(
     IDriveService drives,
@@ -33,7 +33,8 @@ public sealed class DriveMonitor(
     // Serializes read-merge-write of the saved drive order, so two pages reordering at once don't lose a move.
     private readonly object _orderLock = new();
     private readonly Dictionary<int, Slot> _slots = [];
-    private readonly SemaphoreSlim _scanGate = new(1, 1);
+    // One scan at a time per machine (OpticalDrive.Source); created on first use.
+    private readonly Dictionary<string, SemaphoreSlim> _scanGates = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Grace period between media appearing and the first read, so a still-settling tray
     /// doesn't produce a failed scan. Tests shorten it.</summary>
@@ -78,7 +79,9 @@ public sealed class DriveMonitor(
                     MatchedBySuggestion: s.UnmatchedScan is not null && s.MatchedBySuggestion,
                     HardwareId: s.Drive.HardwareId,
                     Alias: s.Drive.HardwareId is { } id ? names.GetValueOrDefault(id) : null,
-                    Hardware: s.Drive.Hardware))
+                    Hardware: s.Drive.Hardware,
+                    Source: s.Drive.Source,
+                    SourceName: s.Drive.SourceName))
                 .ToList();
         }
         return DriveOrder.Sort(board, d => d.HardwareId, d => d.Index, saved);
@@ -154,6 +157,29 @@ public sealed class DriveMonitor(
                 else if (slot.Drive != drive)
                 {
                     slot.Drive = drive;
+                    changed = true;
+                }
+
+                if (drive.Offline)
+                {
+                    // Its agent isn't connected: nothing can be done with the drive until it is.
+                    if (slot.State != DriveDiscState.Offline)
+                    {
+                        slot.Cts?.Cancel();
+                        slot.State = DriveDiscState.Offline;
+                        slot.MatchLabel = null;
+                        slot.Scan = null;
+                        slot.UnmatchedScan = null;
+                        slot.Error = null;
+                        changed = true;
+                    }
+                    continue;
+                }
+
+                if (slot.State == DriveDiscState.Offline)
+                {
+                    // Back online: start over as if the disc were just inserted.
+                    slot.State = DriveDiscState.NoDisc;
                     changed = true;
                 }
 
@@ -310,9 +336,10 @@ public sealed class DriveMonitor(
         return matched;
     }
 
+    // A job still uploading from an agent after ejecting its disc doesn't hold the drive: the next disc can go in.
     private HashSet<int> BusyDriveIndices() =>
         [.. jobs.GetAll()
-            .Where(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running)
+            .Where(j => j.HoldsDrive)
             .Select(j => j.DriveIndex)];
 
     // Caller holds the lock. Marks the slot Reading and spawns the pipeline task. forceScan runs the
@@ -370,7 +397,8 @@ public sealed class DriveMonitor(
                 return;
             }
 
-            await _scanGate.WaitAsync(ct);
+            var gate = ScanGate(slot.Drive.Source);
+            await gate.WaitAsync(ct);
             try
             {
                 SetState(slot, ct, s => s.State = DriveDiscState.Scanning);
@@ -396,7 +424,7 @@ public sealed class DriveMonitor(
             }
             finally
             {
-                _scanGate.Release();
+                gate.Release();
             }
         }
         catch (OperationCanceledException)
@@ -411,6 +439,16 @@ public sealed class DriveMonitor(
                 s.State = DriveDiscState.ScanFailed;
                 s.Error = ErrorHintProvider.GetHint(ex) ?? ex.Message;
             });
+        }
+    }
+
+    private SemaphoreSlim ScanGate(string source)
+    {
+        lock (_lock)
+        {
+            if (!_scanGates.TryGetValue(source, out var gate))
+                _scanGates[source] = gate = new SemaphoreSlim(1, 1);
+            return gate;
         }
     }
 

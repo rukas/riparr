@@ -37,13 +37,15 @@ public sealed class SessionState
     private readonly IDiscDbContributionClient _contrib;
     private readonly IOptionsMonitor<RiparrOptions> _options;
     private readonly Riparr.Infrastructure.Services.DiscMatchFinder _finder;
+    private readonly Riparr.Infrastructure.Drives.DriveRouter? _router;
     private ReleaseDisc? _submittingDisc;
 
     public SessionState(
         IRipJobQueue queue, IRipJobStore store, IReleaseStore releases,
         IDiscDbContributionClient contrib, IOptionsMonitor<RiparrOptions> options,
-        Riparr.Infrastructure.Services.DiscMatchFinder finder)
+        Riparr.Infrastructure.Services.DiscMatchFinder finder, Riparr.Infrastructure.Drives.DriveRouter? router = null)
     {
+        _router = router;
         _queue = queue;
         _store = store;
         _releases = releases;
@@ -413,7 +415,7 @@ public sealed class SessionState
     /// <summary>Drives with an active (queued/running) rip — can't be scanned or re-ripped from.</summary>
     public HashSet<int> BusyDrives() =>
         [.. _store.GetAll()
-            .Where(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running)
+            .Where(j => j.HoldsDrive)
             .Select(j => j.DriveIndex)];
 
     public bool IsDriveBusy(int driveIndex) => BusyDrives().Contains(driveIndex);
@@ -462,28 +464,30 @@ public sealed class SessionState
     /// free space can't be determined. Deliberately conservative — it counts each in-flight rip's full
     /// size rather than only its unwritten remainder, since exact progress bytes aren't tracked.
     /// </summary>
-    private string? DiskSpaceError(string outputRoot, IReadOnlyCollection<int> selectedIndices)
+    private async Task<string?> DiskSpaceErrorAsync(string outputRoot, IReadOnlyCollection<int> selectedIndices)
     {
         if (Result is null) return null;
-        if (DiskSpace.FreeBytes(outputRoot) is not { } freeBytes) return null; // undeterminable → don't block
-
         var newBytes = Result.Titles.Where(t => selectedIndices.Contains(t.LocalIndex)).Sum(t => t.Size);
-        var inFlightBytes = _store.GetAll()
-            .Where(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running)
-            .Where(j => DiskSpace.SameVolume(j.OutputDirectory, outputRoot))
-            .Sum(j => j.Titles.Sum(t => t.Size));
-        var minFree = Math.Max(0, (long)(_options.CurrentValue.Output.MinFreeSpaceGb * BytesPerGb));
+        var active = _store.GetAll().Where(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running).ToList();
 
-        if (freeBytes >= newBytes + inFlightBytes + minFree) return null;
-
-        static string Gb(long b) => (b / (double)BytesPerGb).ToString("0.0");
+        // The library (or identify staging) on this server: every rip ends up there.
         var volume = DiskSpace.VolumeFor(outputRoot)?.Name ?? DiskSpace.UncShareRoot(outputRoot) ?? outputRoot;
-        var msg = $"Not enough free space on {volume}: this disc needs {Gb(newBytes)} GB";
-        if (inFlightBytes > 0) msg += $", another {Gb(inFlightBytes)} GB is still ripping to this volume";
-        if (minFree > 0) msg += $", and a {Gb(minFree)} GB minimum-free floor is set";
-        msg += $" — but only {Gb(freeBytes)} GB is free. Free up space"
-             + (minFree > 0 ? " or lower the minimum free space in Settings." : ".");
-        return msg;
+        var serverError = FreeSpaceCheck.Error(
+            DiskSpace.FreeBytes(outputRoot), newBytes,
+            active.Where(j => DiskSpace.SameVolume(j.OutputDirectory, outputRoot)).Sum(j => j.Titles.Sum(t => t.Size)),
+            (long)(_options.CurrentValue.Output.MinFreeSpaceGb * BytesPerGb), volume);
+        if (serverError is not null) return serverError;
+
+        // A drive on a Riparr Agent rips into that PC's staging first: the same rule against its disk, its other
+        // rips and its own floor.
+        if (_router?.SourceFor(DriveIndex) is { Drives: Riparr.Infrastructure.Agents.AgentDriveSource agent } source
+            && await agent.GetSpaceAsync() is { } space)
+        {
+            var onAgent = active.Where(j => _router.SourceFor(j.DriveIndex)?.Id == source.Id).Sum(j => j.Titles.Sum(t => t.Size));
+            return FreeSpaceCheck.Error(space.FreeBytes, newBytes, onAgent, space.MinFreeBytes,
+                $"{agent.Name} ({space.Volume})", $"the minimum free space in {agent.Name}'s Riparr Agent settings");
+        }
+        return null;
     }
 
     /// <summary>True while a rip is being enqueued — the Rip button is disabled so a double-click can't
@@ -529,7 +533,7 @@ public sealed class SessionState
 
         // Pre-rip disk-space guard: the target volume must have room for this disc's selected titles plus
         // whatever in-progress rips on the same volume will still write, and keep the configured free floor.
-        if (DiskSpaceError(outputRoot, indices) is { } spaceError)
+        if (await DiskSpaceErrorAsync(outputRoot, indices) is { } spaceError)
         {
             Error = spaceError;
             Notify();

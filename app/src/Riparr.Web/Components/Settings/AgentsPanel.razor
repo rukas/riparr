@@ -1,0 +1,175 @@
+@using Microsoft.Extensions.Options
+@using Riparr.Core.Configuration
+@using Riparr.Infrastructure.Agents
+@implements IDisposable
+@inject AgentRegistry Registry
+@inject SqliteAgentStore Store
+@inject IOptionsMonitor<RiparrOptions> Options
+@inject NavigationManager Nav
+
+@* Riparr Agents: other PCs whose drives this server rips from. Pairing makes a token that's shown once; the
+   agent's own settings (its MakeMKV and key, its free-space floor) live in the agent, so this lists them
+   read-only. *@
+
+<h3 class="panel-title">Agents</h3>
+<p class="text-secondary panel-lede">
+    A Riparr Agent runs on another Windows PC and lends this server that PC's Blu-ray and DVD drives. Discs are
+    scanned and ripped there, and the files are uploaded here, into the library as usual.
+</p>
+
+@if (!Options.CurrentValue.Agents.Enabled)
+{
+    <div class="alert alert-secondary small">
+        Agents are <strong>off</strong>. Start Riparr with <code>Riparr__Agents__Enabled=true</code> (a Docker
+        environment variable, or <code>Riparr:Agents:Enabled</code> in appsettings) to let them connect. You can
+        pair agents now; they connect once it's on.
+    </div>
+}
+
+<div class="mb-3">
+    <label class="form-label fw-semibold" for="agent-name">Add an agent</label>
+    <div class="d-flex gap-2" style="max-width: 28rem;">
+        <input id="agent-name" class="form-control form-control-sm" placeholder="Name, e.g. Laptop" @bind="_newName" @bind:event="oninput" />
+        <button type="button" class="btn btn-sm btn-primary text-nowrap" @onclick="Pair">Add an agent</button>
+    </div>
+    <div class="form-text">The agent takes the name its PC reports once it connects; this one is just until then.</div>
+</div>
+
+@if (_newToken is { } token)
+{
+    <div class="alert alert-info">
+        <div class="fw-semibold mb-1">Pairing token for @_newTokenFor</div>
+        <p class="small mb-2">
+            Paste these into the agent's Settings. The token is shown <strong>only now</strong>; if it's lost,
+            remove the agent and add it again.
+        </p>
+        <div class="small mb-1">Server address</div>
+        <input class="form-control form-control-sm font-monospace mb-2" readonly value="@ServerAddress" onclick="this.select()" />
+        <div class="small mb-1">Token</div>
+        <input class="form-control form-control-sm font-monospace" readonly value="@token" onclick="this.select()" />
+        <button type="button" class="btn btn-sm btn-link px-0 mt-1" @onclick="() => _newToken = null">Done</button>
+    </div>
+}
+
+@if (Registry.Agents.Count == 0)
+{
+    <p class="text-muted small">No agents yet.</p>
+}
+else
+{
+    <table class="table table-sm align-middle">
+        <thead>
+            <tr><th>Agent</th><th>Connection</th><th>MakeMKV</th><th>Drives</th><th>Staging space</th><th></th></tr>
+        </thead>
+        <tbody>
+            @foreach (var a in Registry.Agents)
+            {
+                <tr>
+                    <td>
+                        <div class="fw-semibold">@a.Name</div>
+                        @if (a.Hello is { } hello)
+                        {
+                            <div class="text-muted small">agent @hello.AgentVersion</div>
+                        }
+                    </td>
+                    <td>
+                        @if (a.Connected)
+                        {
+                            <span class="badge bg-success">Connected</span>
+                        }
+                        else
+                        {
+                            <span class="badge bg-secondary">Offline</span>
+                            <div class="text-muted small">
+                                @(a.LastSeen is { } seen ? $"last seen {Riparr.Web.Components.Pages.Health.Ago(seen)}" : "never connected")
+                            </div>
+                        }
+                    </td>
+                    <td>
+                        @if (a.Hello is not { } h)
+                        {
+                            <span class="text-muted small">—</span>
+                        }
+                        else if (!h.MakeMkvPresent)
+                        {
+                            <span class="badge bg-warning text-dark">Not found</span>
+                        }
+                        else
+                        {
+                            <span>@(h.MakeMkvVersion ?? "Found")</span>
+                            @if (!h.MakeMkvKeySet)
+                            {
+                                <span class="badge bg-warning text-dark ms-1" title="Set the MakeMKV key in the agent's settings">no key</span>
+                            }
+                        }
+                    </td>
+                    <td>
+                        @if (a.Connected)
+                        {
+                            @a.ReportedDrives.Count
+                            <div class="text-muted small">@string.Join(", ", a.ReportedDrives.Select(d => d.Name))</div>
+                        }
+                        else
+                        {
+                            <span class="text-muted small">—</span>
+                        }
+                    </td>
+                    <td>
+                        @if (a.Space is { FreeBytes: { } free } space)
+                        {
+                            <span class="@(free < space.MinFreeBytes * 2 ? "text-warning" : "")">@Gb(free) GB free on @space.Volume</span>
+                            <div class="text-muted small">keeps @Gb(space.MinFreeBytes) GB</div>
+                        }
+                        else
+                        {
+                            <span class="text-muted small">—</span>
+                        }
+                    </td>
+                    <td class="text-end">
+                        @if (_confirmRevoke == a.Id)
+                        {
+                            <button type="button" class="btn btn-sm btn-danger" @onclick="() => Revoke(a.Id)">Remove</button>
+                            <button type="button" class="btn btn-sm btn-link" @onclick="() => _confirmRevoke = null">Keep</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _confirmRevoke = a.Id"
+                                    title="Its token stops working and its drives leave the board">Remove</button>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private string _newName = "";
+    private string? _newToken;
+    private string? _newTokenFor;
+    private string? _confirmRevoke;
+
+    private string ServerAddress => Nav.BaseUri.TrimEnd('/');
+
+    protected override void OnInitialized() => Registry.Changed += OnChanged;
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void Pair()
+    {
+        var (agent, token) = Registry.Pair(string.IsNullOrWhiteSpace(_newName) ? "Agent" : _newName);
+        _newToken = token;
+        _newTokenFor = agent.Name;
+        _newName = "";
+    }
+
+    private void Revoke(string id)
+    {
+        Registry.Revoke(id);
+        _confirmRevoke = null;
+    }
+
+    private static string Gb(long bytes) => (bytes / (1024d * 1024 * 1024)).ToString("0.0");
+
+    public void Dispose() => Registry.Changed -= OnChanged;
+}

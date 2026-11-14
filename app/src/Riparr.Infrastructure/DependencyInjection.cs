@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Riparr.Core.Abstractions;
+using Riparr.Infrastructure.Agents;
 using Riparr.Infrastructure.Configuration;
 using Riparr.Infrastructure.Covers;
 using Riparr.Infrastructure.Degraded;
@@ -25,15 +26,20 @@ namespace Riparr.Infrastructure;
 public static class DependencyInjection
 {
     /// <summary>
-    /// Register the Riparr infrastructure services. The MakeMKV client + drive service are chosen by
-    /// platform: Windows uses CIM enumeration, Linux (the Docker/Unraid runtime) uses
+    /// Register the Riparr infrastructure services. This server's own MakeMKV client + drive service are
+    /// chosen by platform: Windows uses CIM enumeration, Linux (the Docker/Unraid runtime) uses
     /// <c>/dev/sr*</c>; any other OS falls back to the degraded-mode (<c>Null*</c>) implementations
     /// so the app reports "no drive" instead of crashing. When <paramref name="useMock"/> is set
     /// (the dev-only <c>Riparr:Mock:Enabled</c> flag), the drive/MakeMKV/DiscDB services are
     /// replaced with fixture-driven mocks so the UI can be exercised with no hardware or network.
+    /// <para>
+    /// The rest of the app sees drives through <see cref="DriveRouter"/>, which joins this server's drives
+    /// (unless <paramref name="localDrives"/> is off, <c>Riparr:Drives:Local</c>) with any Riparr Agent's.
+    /// </para>
     /// Options are bound by the host (see Web's <c>Program.cs</c>).
     /// </summary>
-    public static IServiceCollection AddRiparrInfrastructure(this IServiceCollection services, bool useMock = false)
+    public static IServiceCollection AddRiparrInfrastructure(
+        this IServiceCollection services, bool useMock = false, bool localDrives = true)
     {
         if (useMock)
         {
@@ -41,27 +47,17 @@ public static class DependencyInjection
             // below) so release resolution is deterministic and offline, and the fixture
             // alone decides whether there's a match.
             services.AddSingleton<MockFixtureProvider>();
-            services.AddSingleton<IMakeMkvClient, MockMakeMkvClient>();
-            services.AddSingleton<IDriveService, MockDriveService>();
+            AddLocalDrives<MockDriveService, MockMakeMkvClient>(services);
             services.AddSingleton<IDiscDbClient, MockDiscDbClient>();
         }
         else
         {
             if (OperatingSystem.IsWindows())
-            {
-                services.AddSingleton<IMakeMkvClient, MakeMkvCliClient>();
-                services.AddSingleton<IDriveService, WindowsDriveService>();
-            }
+                AddLocalDrives<WindowsDriveService, MakeMkvCliClient>(services);
             else if (OperatingSystem.IsLinux())
-            {
-                services.AddSingleton<IMakeMkvClient, MakeMkvCliClient>();
-                services.AddSingleton<IDriveService, LinuxDriveService>();
-            }
+                AddLocalDrives<LinuxDriveService, MakeMkvCliClient>(services);
             else
-            {
-                services.AddSingleton<IMakeMkvClient, NullMakeMkvClient>();
-                services.AddSingleton<IDriveService, NullDriveService>();
-            }
+                AddLocalDrives<NullDriveService, NullMakeMkvClient>(services);
 
             // DiscDB over HTTP.
             services.AddHttpClient<IDiscDbClient, DiscDbGraphQlClient>(c =>
@@ -71,9 +67,26 @@ public static class DependencyInjection
 
             // Undo any MakeMKV selection rule stranded by a hard-killed rip. Registered before the worker
             // (hosted services start in registration order) so reconciliation runs before a rip is dequeued.
-            // Real-client path only — the mock branch never touches MakeMKV's global settings.
-            services.AddHostedService<MakeMkvSelectionReconciler>();
+            // Real-client path only — the mock branch never touches MakeMKV's global settings — and only
+            // when this server rips from its own drives.
+            if (localDrives) services.AddHostedService<MakeMkvSelectionReconciler>();
         }
+
+        // Every machine's drives behind one IDriveService/IMakeMkvClient, under numbers that stick.
+        services.AddSingleton<IDriveRegistryStore, SqliteDriveRegistryStore>();
+        services.AddSingleton<DriveRegistry>();
+        services.AddSingleton(sp => new DriveSourceCatalog(localDrives
+            ? DriveSource.Local(sp.GetRequiredService<LocalDrives>().Drives, sp.GetRequiredService<LocalDrives>().MakeMkv)
+            : null));
+        services.AddSingleton<DriveRouter>();
+        services.AddSingleton<IDriveService>(sp => sp.GetRequiredService<DriveRouter>());
+        services.AddSingleton<IMakeMkvClient>(sp => sp.GetRequiredService<DriveRouter>());
+        // Riparr Agents (other PCs' drives). Always registered so pages can read the pairings. A paired agent's drives
+        // only reach the board once it connects, which needs the hub: the web host registers the hub's invoker (in
+        // place of this null one) when Agents:Enabled is on.
+        services.AddSingleton<SqliteAgentStore>();
+        services.AddSingleton<AgentRegistry>();
+        services.AddSingleton<IAgentInvoker, NullAgentInvoker>();
 
         // Anonymous contribution log upload (no auth — the user creates the contribution in their
         // browser, the app just POSTs the raw log). Longer timeout: logs can be a few MB.
@@ -200,4 +213,18 @@ public static class DependencyInjection
         services.AddHostedService<StatusEventsBridge>();
         return services;
     }
+
+    // This server's own drive service and MakeMKV client, kept as concrete singletons (the router reaches them
+    // through LocalDrives, nothing else resolves them as the interfaces).
+    private static void AddLocalDrives<TDrives, TMakeMkv>(IServiceCollection services)
+        where TDrives : class, IDriveService
+        where TMakeMkv : class, IMakeMkvClient
+    {
+        services.AddSingleton<TDrives>();
+        services.AddSingleton<TMakeMkv>();
+        services.AddSingleton(sp => new LocalDrives(sp.GetRequiredService<TDrives>(), sp.GetRequiredService<TMakeMkv>()));
+    }
 }
+
+/// <summary>This server's own drive service and MakeMKV client, before the router joins them with agents'.</summary>
+public sealed record LocalDrives(IDriveService Drives, IMakeMkvClient MakeMkv);

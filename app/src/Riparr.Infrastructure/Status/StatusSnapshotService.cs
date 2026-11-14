@@ -33,6 +33,7 @@ public sealed class StatusSnapshotService
     private (bool Available, DateTimeOffset At)? _makeMkvCache;
     private readonly IReadOnlyList<IReleaseTaskSource> _tasks;
     private readonly Jobs.RipQueuePause? _pause;
+    private readonly Agents.AgentRegistry? _agents;
     private (StatusReleaseCounts Counts, StatusLastRip? LastRip, IReadOnlyDictionary<Guid, string> Names, DateTimeOffset At)? _releaseCache;
 
     public StatusSnapshotService(
@@ -43,8 +44,12 @@ public sealed class StatusSnapshotService
         IOptionsMonitor<RiparrOptions> options,
         RiparrEventHub hub,
         IEnumerable<IReleaseTaskSource>? tasks = null,
-        Jobs.RipQueuePause? pause = null)
+        Jobs.RipQueuePause? pause = null,
+        Agents.AgentRegistry? agents = null)
     {
+        _agents = agents;
+        // An agent connecting, leaving or reporting space changes the status.
+        if (agents is not null) agents.Changed += hub.MarkChanged;
         _pause = pause;
         // Pausing or resuming changes the status without any event of its own.
         if (pause is not null) pause.Changed += hub.MarkChanged;
@@ -107,8 +112,8 @@ public sealed class StatusSnapshotService
 
         return StatusComposer.Compose(
             Version,
-            new StatusHealth(makeMkv, drives.Count > 0),
-            Libraries(_options.CurrentValue),
+            new StatusHealth(makeMkv, drives.Any(d => d.State != DriveDiscState.Offline)),
+            [.. Libraries(_options.CurrentValue), .. AgentLibraries()],
             drives,
             _jobs.GetAll(),
             releases,
@@ -158,6 +163,14 @@ public sealed class StatusSnapshotService
             new StatusLibrary("identify", staging, CachedFreeBytes(staging), floor, CachedUsedBytes(staging)),
         ];
     }
+
+    /// <summary>Each paired agent's staging folder, as <c>agent:{name}</c>, with the space it last reported and
+    /// its own floor (so <c>low</c> means under the agent's minimum free space).</summary>
+    private IEnumerable<StatusLibrary> AgentLibraries() =>
+        _agents is null || !_options.CurrentValue.Agents.Enabled
+            ? []
+            : _agents.Agents.Select(a => new StatusLibrary(
+                $"agent:{a.Name}", a.Space?.Volume ?? "", a.Space?.FreeBytes, a.Space?.MinFreeBytes ?? 0));
 
     private static readonly TimeSpan UsedSpaceTtl = TimeSpan.FromMinutes(1);
     private static readonly Dictionary<string, (long? Bytes, DateTimeOffset At)> UsedSpaceCache = [];
