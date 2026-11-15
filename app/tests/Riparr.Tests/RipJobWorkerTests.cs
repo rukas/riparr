@@ -311,6 +311,43 @@ public class RipJobWorkerTests : IDisposable
         Assert.Equal([0], h.Drives.Ejected); // only the completed job ejected
     }
 
+    // A failure outside any one title's rip must not leave the job "Running" or strand the drive's queue.
+    [Fact]
+    public async Task AnUnexpectedFailureFailsTheJobAndTheDrivesNextJobStillRuns()
+    {
+        var broken = NewJob(0, "Broken", 0, 1);
+        var next = NewJob(0, "Next", 0);
+
+        await using var h = new WorkerHarness(new ThrowsOnceBeforeRipping());
+        await h.Queue.EnqueueAsync(broken);
+        await h.Queue.EnqueueAsync(next);
+        await h.StartAsync();
+        await WorkerHarness.WaitForTerminalAsync(broken, next);
+
+        Assert.Equal(RipJobStatus.Failed, broken.Status);
+        Assert.NotNull(broken.CompletedAt);
+        Assert.All(broken.Titles, t => Assert.Equal(RipJobStatus.Failed, t.Status));
+        Assert.Contains("boom", broken.Titles[0].Error);
+        Assert.Equal(RipJobStatus.Completed, next.Status);
+        Assert.Empty(Directory.GetDirectories(_outDir, ".riparr-*"));
+    }
+
+    private sealed class ThrowsOnceBeforeRipping : IMakeMkvClient
+    {
+        private readonly FakeMakeMkv _inner = new();
+        private int _calls;
+
+        public Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(true);
+        public Task<MakeMkvScanResult> ScanDiscAsync(int driveIndex, int minLengthSec, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public bool DefersOutput(int driveIndex) =>
+            Interlocked.Increment(ref _calls) == 1 ? throw new InvalidOperationException("boom") : false;
+        public IAsyncEnumerable<RipProgress> RipTitleAsync(
+            int driveIndex, int titleIndex, string dir, int minLengthSec,
+            string? selectionRule = null, CancellationToken ct = default) =>
+            _inner.RipTitleAsync(driveIndex, titleIndex, dir, minLengthSec, selectionRule, ct);
+    }
+
     // MakeMKV fake writing its default-named output into the directory it's told to rip into.
     private sealed class FakeMakeMkv(int? throwOnTitle = null) : IMakeMkvClient
     {

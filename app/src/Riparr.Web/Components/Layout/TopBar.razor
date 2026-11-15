@@ -150,7 +150,7 @@
                                     else if (Watchlist.RefreshedAt is { } synced)
                                     {
                                         <span class="badge bg-success">Yes</span>
-                                        <span class="text-secondary small ms-1">@Watchlist.All.Count items, synced @Riparr.Web.Components.Pages.Health.Ago(synced)</span>
+                                        <span class="text-secondary small ms-1">@Watchlist.All.Count item@(Watchlist.All.Count == 1 ? "" : "s"), synced @Riparr.Web.Components.Pages.Health.Ago(synced)</span>
                                     }
                                     else
                                     {
