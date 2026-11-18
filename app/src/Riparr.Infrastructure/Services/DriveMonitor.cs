@@ -5,6 +5,7 @@ using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
 using Riparr.Core.Hashing;
 using Riparr.Core.Models;
+using Riparr.Core.Parsing;
 using Riparr.Core.Util;
 
 namespace Riparr.Infrastructure.Services;
@@ -53,6 +54,8 @@ public sealed class DriveMonitor(
         // Scan holds the accepted title-layout suggestion (UnmatchedScan is the disc's own scan).
         public bool MatchedBySuggestion;
         public string? Error;
+        // Why a scan found no titles (Error is its message), for the board's details and report link.
+        public DiscScanFailure? ScanFailure;
         public CancellationTokenSource? Cts;
     }
 
@@ -75,6 +78,7 @@ public sealed class DriveMonitor(
             board = _slots.Values
                 .Select(s => new DriveStatus(
                     s.Drive.Index, s.Drive.Name, s.Drive.Description, s.State, s.MatchLabel, s.Scan, s.Error,
+                    ScanFailure: s.ScanFailure,
                     MatchedByUpc: s.UnmatchedScan is not null && !s.MatchedBySuggestion,
                     MatchedBySuggestion: s.UnmatchedScan is not null && s.MatchedBySuggestion,
                     HardwareId: s.Drive.HardwareId,
@@ -171,6 +175,7 @@ public sealed class DriveMonitor(
                         slot.Scan = null;
                         slot.UnmatchedScan = null;
                         slot.Error = null;
+                        slot.ScanFailure = null;
                         changed = true;
                     }
                     continue;
@@ -205,6 +210,7 @@ public sealed class DriveMonitor(
                     slot.Scan = null;
                     slot.UnmatchedScan = null;
                     slot.Error = null;
+                    slot.ScanFailure = null;
                     changed = true;
                 }
 
@@ -231,6 +237,7 @@ public sealed class DriveMonitor(
                         slot.Scan = null;
                         slot.UnmatchedScan = null;
                         slot.Error = null;
+                        slot.ScanFailure = null;
                         changed = true;
                     }
                     continue;
@@ -353,6 +360,7 @@ public sealed class DriveMonitor(
         slot.Scan = null;
         slot.UnmatchedScan = null;
         slot.Error = null;
+        slot.ScanFailure = null;
         _ = RunPipelineAsync(slot, upc, forceScan, cts.Token);
     }
 
@@ -437,7 +445,8 @@ public sealed class DriveMonitor(
             SetState(slot, ct, s =>
             {
                 s.State = DriveDiscState.ScanFailed;
-                s.Error = ErrorHintProvider.GetHint(ex) ?? ex.Message;
+                s.Error = ex is DiscScanException ? ex.Message : ErrorHintProvider.GetHint(ex) ?? ex.Message;
+                s.ScanFailure = (ex as DiscScanException)?.Failure;
             });
         }
     }

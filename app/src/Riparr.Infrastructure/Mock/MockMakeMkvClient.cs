@@ -28,6 +28,7 @@ public sealed class MockMakeMkvClient(
         {
             Name = disc.Name,
             Type = disc.Type,
+            Errors = disc.Errors ?? [],
             Titles = disc.Titles
                 .Where(t => (DurationParser.ToSeconds(t.Duration) ?? 0) >= minLengthSec)
                 .Select(t => new LocalTitle

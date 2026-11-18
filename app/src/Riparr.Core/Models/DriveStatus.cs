@@ -1,3 +1,5 @@
+using Riparr.Core.Parsing;
+
 namespace Riparr.Core.Models;
 
 /// <summary>Where a drive's inserted disc is in the detect → identify → scan pipeline.</summary>
@@ -56,7 +58,9 @@ public sealed record DriveStatus(
     string? Alias = null,
     DriveHardwareInfo? Hardware = null,
     string Source = OpticalDrive.LocalSource,
-    string? SourceName = null)
+    string? SourceName = null,
+    // Why a scan found no titles, when that's what failed (Error is its message).
+    DiscScanFailure? ScanFailure = null)
 {
     /// <summary>True for a drive in this server rather than on an agent.</summary>
     public bool IsLocal => Source == OpticalDrive.LocalSource;

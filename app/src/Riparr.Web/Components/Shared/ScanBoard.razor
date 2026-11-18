@@ -165,9 +165,35 @@ else
                             break;
                         case DriveDiscState.ScanFailed:
                             <div class="small text-danger">@d.Error</div>
+                            @if (d.ScanFailure is { } failure)
+                            {
+                                @if (failure.ReportUrl is { } reportUrl)
+                                {
+                                    <div class="small mt-1">
+                                        MakeMKV asks to hear about discs like this one:
+                                        <a href="@reportUrl" target="_blank" rel="noopener noreferrer">report it to MakeMKV</a>.
+                                    </div>
+                                }
+                                @if (failure.Details.Count > 0)
+                                {
+                                    <details class="scan-failure-details small mt-1">
+                                        <summary>What MakeMKV said</summary>
+                                        <ul class="mb-0">
+                                            @foreach (var line in failure.Details)
+                                            {
+                                                <li>@line</li>
+                                            }
+                                        </ul>
+                                    </details>
+                                }
+                            }
                             <div class="d-flex gap-2 mt-1">
-                                <button class="btn btn-outline-primary btn-sm" @onclick="() => Monitor.RequestScan(d.Index)">Retry</button>
-                                <button class="btn btn-outline-secondary btn-sm" @onclick="() => EjectAsync(d.Index)">Eject</button>
+                                @* Retry stays (it's how a fixed MakeMKV gets used), just not as the suggested action
+                                   when scanning again can't help. *@
+                                <button class="btn btn-sm @(d.ScanFailure?.RetryHelps == false ? "btn-outline-secondary" : "btn-outline-primary")"
+                                        @onclick="() => Monitor.RequestScan(d.Index)">@(d.ScanFailure?.RetryHelps == false ? "Scan again" : "Retry")</button>
+                                <button class="btn btn-sm @(d.ScanFailure?.RetryHelps == false ? "btn-outline-primary" : "btn-outline-secondary")"
+                                        @onclick="() => EjectAsync(d.Index)">Eject</button>
                             </div>
                             break;
                         case DriveDiscState.NotResponding:
