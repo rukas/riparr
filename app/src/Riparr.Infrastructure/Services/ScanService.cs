@@ -3,6 +3,7 @@ using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
 using Riparr.Core.Hashing;
 using Riparr.Core.Models;
+using Riparr.Core.Parsing;
 using Riparr.Core.Releases;
 
 namespace Riparr.Infrastructure.Services;
@@ -30,16 +31,12 @@ public sealed class ScanService(
         var scan = await makeMkv.ScanDiscAsync(driveIndex, options.CurrentValue.MakeMkv.MinLengthSeconds, ct);
         var discInfo = scan.DiscInfo;
 
-        // No titles means the disc was never really read — e.g. the tray was opened mid-scan, or the disc
-        // is blank/unreadable. Fail loudly so the UI shows a scan error instead of dropping into an empty
-        // Review screen and persisting a phantom release with no details. Surface any MakeMKV messages.
+        // No titles means the disc was never really read — e.g. the tray was opened mid-scan, the disc is
+        // blank/unreadable, or MakeMKV has no keys for its copy protection. Fail loudly so the UI shows a scan
+        // error instead of dropping into an empty Review screen and persisting a phantom release with no
+        // details. MakeMKV's messages say which it was.
         if (discInfo.Titles.Count == 0)
-        {
-            var detail = discInfo.Errors is { Count: > 0 } errs ? " " + string.Join(" ", errs) : "";
-            throw new InvalidOperationException(
-                "No titles were found on the disc. Make sure a disc is inserted and the tray is closed, then scan again."
-                + detail);
-        }
+            throw new DiscScanException(DiscScanFailure.FromMakeMkvMessages(discInfo.Errors));
         // Fall back to a structure-derived pseudo-hash when the on-disc structure couldn't be read (empty
         // hash) but we still parsed titles — so the disc can be located on the Release for rip write-back
         // and a re-scan doesn't append a duplicate disc.
