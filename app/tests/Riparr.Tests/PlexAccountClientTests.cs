@@ -11,7 +11,7 @@ public class PlexAccountClientTests
       { "name": "Unraid", "provides": "server", "owned": true, "accessToken": "server-token", "clientIdentifier": "abc",
         "connections": [
           { "protocol": "https", "address": "203.0.113.7", "port": 32400, "uri": "https://203-0-113-7.abc.plex.direct:32400", "local": false, "relay": false },
-          { "protocol": "https", "address": "192.168.1.125", "port": 32400, "uri": "https://192-168-1-125.abc.plex.direct:32400", "local": true, "relay": false },
+          { "protocol": "https", "address": "192.168.1.20", "port": 32400, "uri": "https://192-168-1-20.abc.plex.direct:32400", "local": true, "relay": false },
           { "protocol": "https", "address": "10.0.0.1", "port": 8443, "uri": "https://relay.plex.direct:8443", "local": false, "relay": true }
         ] },
       { "name": "Friend's Plex", "provides": "server", "owned": false, "accessToken": "shared-token", "clientIdentifier": "def", "connections": [] },
@@ -70,7 +70,7 @@ public class PlexAccountClientTests
         var server = (await client.GetServersAsync("riparr-1", "t"))![0];
 
         Assert.Equal(
-            ["http://192.168.1.125:32400", "https://192-168-1-125.abc.plex.direct:32400", "https://203-0-113-7.abc.plex.direct:32400"],
+            ["http://192.168.1.20:32400", "https://192-168-1-20.abc.plex.direct:32400", "https://203-0-113-7.abc.plex.direct:32400"],
             PlexAccountClient.Candidates(server));
     }
 
@@ -82,12 +82,12 @@ public class PlexAccountClientTests
         var client = new PlexAccountClient(new HttpClient(handler));
         var server = (await client.GetServersAsync("riparr-1", "t"))![0];
         // Plain http is refused (a server set to "secure connections: required"); the plex.direct name works.
-        handler.Fail("192.168.1.125");
+        handler.Fail("192.168.1.20");
         handler.Reply("/library/sections", """{ "MediaContainer": {} }""");
 
         var address = await client.FindWorkingAddressAsync(server, "server-token");
 
-        Assert.Equal("https://192-168-1-125.abc.plex.direct:32400", address);
+        Assert.Equal("https://192-168-1-20.abc.plex.direct:32400", address);
         Assert.Equal("server-token", handler.Requests.Last().Headers.GetValues("X-Plex-Token").Single());
     }
 

@@ -4,17 +4,27 @@ Shows Riparr's drives, rip progress and finished rips in Home Assistant, fires a
 step (disc inserted, scan ready, rip finished, …) for automations, and lets you rip, eject, rescan,
 cancel and pause the queue from Home Assistant, including from a phone notification.
 
+[Riparr](../../README.md) rips Blu-rays, DVDs and 4K UHD discs with MakeMKV and files them into your
+Plex or Jellyfin library. You need Riparr running somewhere Home Assistant can reach, and Home
+Assistant 2026.8 or later.
+
 ## Install
 
 1. In Riparr: **Settings → Home Assistant → Generate a key**. The status API stays off until a key is set.
-2. Copy `custom_components/riparr` into Home Assistant's `/config/custom_components/`, or add this
-   repository to HACS as a custom repository (category: Integration). Restart Home Assistant.
+2. Install the integration, then restart Home Assistant. Either:
+   - **With HACS:** open HACS, choose **⋮ → Custom repositories**, add `https://github.com/rukas/riparr`
+     with the type **Integration**, then find **Riparr** in HACS and download it.
+   - **By hand:** copy the `custom_components/riparr` folder into Home Assistant's
+     `/config/custom_components/`.
 3. **Settings → Devices & services → Add integration → Riparr.** Enter Riparr's address (where its web
-   page opens, e.g. `http://192.168.1.50:5039`) and the key.
+   page opens: `http://<your-server>:8080` in Docker, or `http://<your-pc>:5039` when it runs straight
+   on Windows or Linux) and the key.
+
+The key lets Home Assistant start and cancel rips and eject discs, so keep it as private as a
+password. You can generate a new one in Riparr at any time, and Home Assistant will ask for it.
 
 Home Assistant keeps a connection open to Riparr's event stream, so changes show up within a couple
-of seconds. If the connection drops, it reconnects and polls once a minute in the meantime. If the key
-changes in Riparr, Home Assistant asks for the new one.
+of seconds. If the connection drops, it reconnects and polls once a minute in the meantime.
 
 ## What you get
 
@@ -34,7 +44,7 @@ changes in Riparr, Home Assistant asks for the new one.
 | Releases needing names / details, ready to submit / promote | Ripped releases waiting on you in Riparr |
 | Pause rip queue (switch) | On holds queued rips (they stay Queued until it's turned off); rips already running carry on. Riparr's Rips page shows it's paused, with a Resume button. A Riparr restart resumes the queue |
 
-**Riparr drive Upstairs** (one device per optical drive)
+**Riparr drive E:** (one device per optical drive)
 
 Each drive's device is named after the alias you give it in Riparr (the drive's settings on the scan page),
 or its drive letter when it has none, and follows a rename. Drives are tracked by hardware id, so a drive
@@ -71,13 +81,21 @@ data:
 
 ## Blueprint: rip from a phone notification
 
-`blueprints/automation/riparr/disc_ready_notification.yaml` (in this repository): when Riparr finishes
-scanning a disc, it sends a phone notification with **Rip** and **Eject** buttons, and tapping one does it.
-Options: only notify for discs found in TheDiscDB, and how long the buttons stay live.
+When Riparr finishes scanning a disc, this blueprint sends a phone notification with **Rip** and
+**Eject** buttons, and tapping one does it. Options: only notify for discs found in TheDiscDB, and how
+long the buttons stay live.
 
-Import it from **Settings → Automations & scenes → Blueprints → Import blueprint** with the file's URL on
-GitHub, or copy it to `/config/blueprints/automation/riparr/` and reload automations. Then
-**Create automation** from it and pick your phone.
+[![Open your Home Assistant instance and show the blueprint import dialog with this blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Frukas%2Friparr%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Friparr%2Fdisc_ready_notification.yaml)
+
+Or import it from **Settings → Automations & scenes → Blueprints → Import blueprint** with this URL:
+
+```
+https://github.com/rukas/riparr/blob/main/blueprints/automation/riparr/disc_ready_notification.yaml
+```
+
+You can also copy [`disc_ready_notification.yaml`](../../blueprints/automation/riparr/disc_ready_notification.yaml)
+to `/config/blueprints/automation/riparr/` and reload automations. Then **Create automation** from the
+blueprint and pick your phone.
 
 ## Events
 
@@ -101,6 +119,9 @@ trigger**: in the automation editor pick *Device → Riparr drive E: → Rip com
 
 ## Example automations
 
+Change `notify.mobile_app_your_phone` to your own phone's notify action, and the drive and speaker
+entities to yours.
+
 Phone notification with the cover when a rip finishes, and a Plex refresh so it shows up right away:
 
 ```yaml
@@ -111,7 +132,7 @@ triggers:
     event_data:
       type: rip_completed
 actions:
-  - action: notify.mobile_app_pixel_10_pro
+  - action: notify.mobile_app_your_phone
     data:
       title: "Rip finished"
       message: >-
@@ -122,7 +143,7 @@ actions:
         image: "{{ trigger.event.data.cover_url }}"
   - action: plex.refresh_library
     data:
-      server_name: Deer Creek Manor   # your Plex server's name
+      server_name: My Plex Server    # your Plex server's name
       library_name: Movies
 ```
 
@@ -138,7 +159,7 @@ triggers:
     event_type: riparr_event
     event_data: { type: drive_not_responding }
 actions:
-  - action: notify.mobile_app_pixel_10_pro
+  - action: notify.mobile_app_your_phone
     data:
       title: "Riparr: {{ trigger.event.data.drive_name }} needs help"
       message: "{{ trigger.event.data.error or 'The drive stopped responding. Eject the disc.' }}"
@@ -162,7 +183,7 @@ actions:
     target:
       entity_id: tts.home_assistant_cloud
     data:
-      media_player_entity_id: media_player.front_room_avr
+      media_player_entity_id: media_player.living_room
       message: >-
         Disc {{ trigger.event.data.disc }} of {{ trigger.event.data.release }} is done.
         Put in disc {{ trigger.event.data.disc + 1 }}.
@@ -178,7 +199,7 @@ triggers:
     to: "on"
     for: { minutes: 10 }
 actions:
-  - action: notify.mobile_app_pixel_10_pro
+  - action: notify.mobile_app_your_phone
     data:
       message: "{{ states('sensor.riparr_drive_e_disc') }} is waiting for review in Riparr."
 ```
@@ -192,7 +213,7 @@ triggers:
     event_type: riparr_event
     event_data: { type: task_finished, kind: ai_identify }
 actions:
-  - action: notify.mobile_app_pixel_10_pro
+  - action: notify.mobile_app_your_phone
     data:
       message: "AI suggestions are ready for {{ trigger.event.data.release }}."
 ```
