@@ -293,3 +293,27 @@ async def test_cover_photos_stored_on_riparr_get_its_address(
     expected = f"{URL}/covers/abc/front.jpg?v=1"
     assert _state(hass, config_entry, "sensor", "last_rip").attributes["cover_url"] == expected
     assert events[-1].data["cover_url"] == expected
+
+
+async def test_only_drives_riparr_no_longer_reports_can_be_deleted(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_riparr: Any
+) -> None:
+    """A drive that's gone for good (unplugged, or a hardware id that changed) can be deleted from its device page."""
+    from custom_components.riparr import async_remove_config_entry_device
+
+    await _setup(hass, config_entry)
+    devices = dr.async_get(hass)
+    entry_id = config_entry.entry_id
+    server = devices.async_get_device(identifiers={server_identifier(entry_id)})
+    current = devices.async_get_device(identifiers={drive_identifier(entry_id, HW0)})
+    by_position = devices.async_get_device(identifiers={drive_identifier(entry_id, "1")})
+    stale = devices.async_get_or_create(
+        config_entry_id=entry_id,
+        identifiers={drive_identifier(entry_id, "OLD-DRIVE#123")},
+        name="Riparr drive Blu-ray (Top)",
+    )
+
+    assert not await async_remove_config_entry_device(hass, config_entry, server)
+    assert not await async_remove_config_entry_device(hass, config_entry, current)
+    assert not await async_remove_config_entry_device(hass, config_entry, by_position)
+    assert await async_remove_config_entry_device(hass, config_entry, stale)
