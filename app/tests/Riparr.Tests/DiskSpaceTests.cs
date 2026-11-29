@@ -48,7 +48,7 @@ public class DiskSpaceTests
     {
         if (!OperatingSystem.IsWindows()) return;
         Assert.Equal(@"\\nas\media", DiskSpace.UncShareRoot(@"\\nas\media\Movies\Heat (1995)"));
-        Assert.Equal(@"\\192.168.1.125\makemkv", DiskSpace.UncShareRoot(@"\\192.168.1.125\makemkv\riparr\Movies\"));
+        Assert.Equal(@"\\192.168.1.20\makemkv", DiskSpace.UncShareRoot(@"\\192.168.1.20\makemkv\riparr\Movies\"));
         Assert.Null(DiskSpace.UncShareRoot(@"C:\Movies"));
         Assert.Null(DiskSpace.UncShareRoot(@"\\?\C:\Movies"));
         Assert.Null(DiskSpace.UncShareRoot(@"\\nas"));
