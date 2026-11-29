@@ -140,3 +140,15 @@
     color: var(--rip-accent);
     background: var(--rip-accent-subtle);
 }
+
+/* MakeMKV's own messages under a failed scan: folded away, wrapped (they carry long paths and links). */
+.scan-failure-details summary {
+    cursor: pointer;
+    color: var(--bs-secondary-color);
+}
+
+.scan-failure-details ul {
+    padding-left: 1.1rem;
+    overflow-wrap: anywhere;
+    color: var(--bs-secondary-color);
+}

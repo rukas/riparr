@@ -30,14 +30,16 @@ public sealed record MockDriveFixture(
 /// <summary>
 /// The disc in a virtual drive: the MakeMKV-scan shape (<paramref name="Titles"/>,
 /// <paramref name="RawOutput"/>) plus the on-disc file <paramref name="Structure"/> the content
-/// hash is computed from.
+/// hash is computed from. <paramref name="Errors"/> are MakeMKV's problem messages
+/// (<c>"&lt;code&gt; - &lt;text&gt;"</c>, as the robot parser keeps them); with no titles they make a failed scan.
 /// </summary>
 public sealed record MockDiscFixture(
     string Name,
     string Type,
     List<MockTitleFixture> Titles,
     List<MockFileFixture> Structure,
-    string? RawOutput = null);
+    string? RawOutput = null,
+    List<string>? Errors = null);
 
 /// <summary>One title as MakeMKV would report it (mirrors <see cref="LocalTitle"/>).</summary>
 public sealed record MockTitleFixture(
