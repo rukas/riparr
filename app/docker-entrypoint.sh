@@ -36,45 +36,87 @@ chown "$PUID:$PGID" /app/.MakeMKV 2>/dev/null || true
 
 # --- MakeMKV install (compiled on first start) ---------------------------------
 # The image ships no MakeMKV: makemkv-bin is proprietary and its EULA doesn't allow redistribution.
-# Instead each container downloads MAKEMKV_VERSION from makemkv.com and compiles it once, after the
-# user accepts the EULA with MAKEMKV_ACCEPT_EULA=yes. The build is staged under /usr and cached in
+# Instead each container downloads MakeMKV from makemkv.com and compiles it once, after the user
+# accepts the EULA with MAKEMKV_ACCEPT_EULA=yes. The build is staged under /usr and cached in
 # /config/makemkv/<version>; every start copies it into place (a few MB), so only the first start of
-# a new version pays the few-minute compile. If that build fails (offline, or makemkv.com is
-# unreachable) an older cached build is used instead, with a warning.
-MAKEMKV_CACHE=/config/makemkv
+# a new version pays the few-minute compile.
+#
+# The version is MAKEMKV_VERSION when it's set (the Unraid template's "MakeMKV Version"), otherwise the
+# one this image pins (MAKEMKV_PINNED_VERSION, from the Dockerfile). Changing it and restarting installs
+# that version. If it can't be downloaded, verified or built (offline, a typo, makemkv.com unreachable),
+# the build already in the cache keeps running and the failure is reported.
+MAKEMKV_CACHE="${MAKEMKV_CACHE:-/config/makemkv}"
 
-# sha256sum-format checksums of the tarballs for the version(s) this image knows about. A tarball
-# listed here must match; one that isn't (a MAKEMKV_VERSION override) is used with a warning.
-MAKEMKV_CHECKSUMS=/usr/local/share/riparr/makemkv.sha256
+# sha256sum-format checksums of the tarballs for the version this image pins. Another version is checked
+# against the makemkv-sha-<version>.txt makemkv.com publishes next to its tarballs; one with neither is
+# installed, but the status says it couldn't be verified.
+MAKEMKV_CHECKSUMS="${MAKEMKV_CHECKSUMS:-/usr/local/share/riparr/makemkv.sha256}"
+
+# What this start did about MakeMKV, as one line of JSON that Riparr shows in Settings → MakeMKV, on the
+# Health page and in the status API. Rewritten when something changes; an unchanged start leaves the last
+# change on record (so "updated on restart" survives another restart) unless the requested version moved.
+MAKEMKV_STATUS="${Riparr__DataPath:-/config/data}/makemkv-install.json"
+
+# How the tarballs of the build in progress were checked: pinned, published or none (the weakest of the
+# two tarballs). And why the last build failed, as a sentence for the status.
+MAKEMKV_VERIFIED=
+MAKEMKV_FAILURE=
 
 # makemkv.com serves the current release from /download/ and moves older ones to /download/old/,
 # so a pinned version keeps downloading after MakeMKV ships a newer one.
-download_makemkv_tarball() {
+fetch_makemkv() {
     name="$1"
     out="$2"
     for dir in download download/old; do
         if curl -fsL -o "$out" "https://www.makemkv.com/${dir}/${name}"; then
-            verify_makemkv_tarball "$name" "$out"
-            return
+            return 0
         fi
     done
-    echo "ERROR: could not download ${name} from makemkv.com (tried /download/ and /download/old/)." >&2
     return 1
+}
+
+# The sha256 a sha256sum-format file lists for a file name (plain or "*name"), or nothing. makemkv.com's
+# sha files are PGP clear-signed, which leaves the "<hash>  <name>" lines as they are.
+checksum_for() {
+    awk -v n="$1" '$2 == n || $2 == "*" n { print $1 }' "$2" 2>/dev/null | grep -E '^[0-9a-f]{64}$' | head -n1
+}
+
+download_makemkv_tarball() {
+    name="$1"
+    out="$2"
+    published="$3"
+    if ! fetch_makemkv "$name" "$out"; then
+        echo "ERROR: could not download ${name} from makemkv.com (tried /download/ and /download/old/)." >&2
+        MAKEMKV_FAILURE="couldn't download ${name} from makemkv.com."
+        return 1
+    fi
+    verify_makemkv_tarball "$name" "$out" "$published"
 }
 
 verify_makemkv_tarball() {
     name="$1"
     file="$2"
-    expected="$(awk -v n="$name" '$2 == n || $2 == "*" n { print $1 }' "$MAKEMKV_CHECKSUMS" 2>/dev/null | head -n1)"
+    published="$3"
+    how=pinned
+    expected="$(checksum_for "$name" "$MAKEMKV_CHECKSUMS")"
+    if [ -z "$expected" ] && [ -n "$published" ]; then
+        how=published
+        expected="$(checksum_for "$name" "$published")"
+    fi
     if [ -z "$expected" ]; then
-        echo "WARNING: no known checksum for ${name}; it can't be verified." >&2
+        echo "WARNING: no checksum for ${name} in this image or on makemkv.com; it can't be verified." >&2
+        MAKEMKV_VERIFIED=none
         return 0
     fi
     actual="$(sha256sum "$file" | cut -d' ' -f1)"
     if [ "$actual" != "$expected" ]; then
-        echo "ERROR: ${name} doesn't match its known checksum (expected ${expected}, got ${actual})." >&2
+        echo "ERROR: ${name} doesn't match its ${how} checksum (expected ${expected}, got ${actual})." >&2
+        MAKEMKV_FAILURE="${name} doesn't match its checksum, so it wasn't installed."
         return 1
     fi
+    case "$MAKEMKV_VERIFIED" in
+        ""|pinned) MAKEMKV_VERIFIED="$how" ;;
+    esac
 }
 
 build_makemkv() {
@@ -83,12 +125,26 @@ build_makemkv() {
     work="$(mktemp -d)"
     stage="$work/stage"
     log="$work/build.log"
+    MAKEMKV_VERIFIED=
+    MAKEMKV_FAILURE=
 
     echo "Downloading and compiling MakeMKV ${ver} (first start of this version only; takes a few minutes)…"
+    # A version this image doesn't pin is checked against the checksums makemkv.com publishes for it.
+    published=""
+    if [ -z "$(checksum_for "makemkv-oss-${ver}.tar.gz" "$MAKEMKV_CHECKSUMS")" ]; then
+        published="$work/makemkv-sha-${ver}.txt"
+        if ! fetch_makemkv "makemkv-sha-${ver}.txt" "$published"; then
+            published=""
+        fi
+    fi
     for pkg in oss bin; do
         tarball="$work/makemkv-${pkg}-${ver}.tar.gz"
-        if ! download_makemkv_tarball "makemkv-${pkg}-${ver}.tar.gz" "$tarball" \
-            || ! tar xzf "$tarball" -C "$work"; then
+        if ! download_makemkv_tarball "makemkv-${pkg}-${ver}.tar.gz" "$tarball" "$published"; then
+            rm -rf "$work"
+            return 1
+        fi
+        if ! tar xzf "$tarball" -C "$work"; then
+            MAKEMKV_FAILURE="makemkv-${pkg}-${ver}.tar.gz isn't a valid archive."
             rm -rf "$work"
             return 1
         fi
@@ -106,6 +162,7 @@ build_makemkv() {
         || [ ! -x "$stage/usr/bin/makemkvcon" ]; then
         echo "ERROR: MakeMKV ${ver} failed to build. Last lines of the build log:" >&2
         tail -n 20 "$log" >&2
+        MAKEMKV_FAILURE="it didn't compile (the container log has the build output)."
         cd /
         rm -rf "$work"
         return 1
@@ -124,11 +181,54 @@ build_makemkv() {
     echo "MakeMKV ${ver} compiled and cached in ${dest}."
 }
 
-install_makemkv() {
-    ver="${MAKEMKV_VERSION:?MAKEMKV_VERSION is not set}"
-    cached="$MAKEMKV_CACHE/$ver"
+# The newest complete build in the cache (normally the only one), or nothing.
+cached_makemkv_version() {
+    newest="$(ls -d "$MAKEMKV_CACHE"/*/.complete 2>/dev/null | sort -V | tail -n1)"
+    if [ -n "$newest" ]; then
+        basename "$(dirname "$newest")"
+    fi
+}
 
-    if [ ! -f "$cached/.complete" ]; then
+json_str() {
+    printf '%s' "$1" | tr -d '\r\n' | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+# write_makemkv_status <result> <requested> <installed> <previous> <verified> <message>
+# result: installed (first install), updated, unchanged or failed. verified: pinned, published, none or "".
+write_makemkv_status() {
+    mkdir -p "$(dirname "$MAKEMKV_STATUS")"
+    tmp="${MAKEMKV_STATUS}.tmp"
+    printf '{"result":"%s","requested":"%s","installed":"%s","previous":"%s","pinned":"%s","verified":"%s","message":"%s","at":"%s"}\n' \
+        "$(json_str "$1")" "$(json_str "$2")" "$(json_str "$3")" "$(json_str "$4")" \
+        "$(json_str "${MAKEMKV_PINNED_VERSION:-}")" "$(json_str "$5")" "$(json_str "$6")" \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$tmp" && mv "$tmp" "$MAKEMKV_STATUS"
+    chown "$PUID:$PGID" "$MAKEMKV_STATUS" 2>/dev/null || true
+}
+
+install_makemkv() {
+    # Trimmed, and a leading "v" dropped ("v1.18.1" is how makemkv.com writes it).
+    ver="$(printf '%s' "${MAKEMKV_VERSION:-${MAKEMKV_PINNED_VERSION:-}}" | tr -d '[:space:]')"
+    ver="${ver#[vV]}"
+    previous="$(cached_makemkv_version)"
+
+    # The version names a folder and a download URL, so only a plain version number gets that far.
+    if ! printf '%s' "$ver" | grep -Eq '^[0-9]+(\.[0-9]+){1,3}$'; then
+        echo "ERROR: MAKEMKV_VERSION=\"${ver}\" isn't a MakeMKV version number (like 1.18.1)." >&2
+        if [ -z "$previous" ]; then
+            write_makemkv_status failed "$ver" "" "" "" \
+                "MAKEMKV_VERSION \"${ver}\" isn't a MakeMKV version number (like 1.18.1), and no MakeMKV is installed."
+            exit 1
+        fi
+        write_makemkv_status failed "$ver" "$previous" "$previous" "" \
+            "MAKEMKV_VERSION \"${ver}\" isn't a MakeMKV version number (like 1.18.1). Still using MakeMKV ${previous}."
+        cached="$MAKEMKV_CACHE/$previous"
+    elif [ -f "$MAKEMKV_CACHE/$ver/.complete" ]; then
+        cached="$MAKEMKV_CACHE/$ver"
+        if ! grep -qF "\"requested\":\"${ver}\"" "$MAKEMKV_STATUS" 2>/dev/null; then
+            write_makemkv_status unchanged "$ver" "$ver" "" "" "MakeMKV ${ver} is installed."
+        fi
+    else
+        cached="$MAKEMKV_CACHE/$ver"
         case "$(printf '%s' "${MAKEMKV_ACCEPT_EULA:-}" | tr '[:upper:]' '[:lower:]')" in
             yes|y|true|1) ;;
             *)
@@ -146,14 +246,28 @@ EOF
                 ;;
         esac
 
-        if ! build_makemkv "$ver" "$cached"; then
-            fallback="$(ls -d "$MAKEMKV_CACHE"/*/.complete 2>/dev/null | sort -V | tail -n1)"
-            if [ -z "$fallback" ]; then
+        if build_makemkv "$ver" "$cached"; then
+            if [ -z "$previous" ]; then
+                result=installed
+                message="MakeMKV ${ver} installed."
+            else
+                result=updated
+                message="MakeMKV updated ${previous} → ${ver} on restart."
+            fi
+            if [ "$MAKEMKV_VERIFIED" = none ]; then
+                message="${message} Its download couldn't be verified: neither this image nor makemkv.com has a checksum for it."
+            fi
+            write_makemkv_status "$result" "$ver" "$ver" "$previous" "$MAKEMKV_VERIFIED" "$message"
+        else
+            if [ -z "$previous" ]; then
+                write_makemkv_status failed "$ver" "" "" "" "Couldn't install MakeMKV ${ver}: ${MAKEMKV_FAILURE}"
                 echo "ERROR: no MakeMKV build is available; Riparr cannot rip without it." >&2
                 exit 1
             fi
-            cached="$(dirname "$fallback")"
-            echo "WARNING: using the cached MakeMKV $(basename "$cached") build instead of ${ver}." >&2
+            write_makemkv_status failed "$ver" "$previous" "$previous" "" \
+                "Couldn't install MakeMKV ${ver}: ${MAKEMKV_FAILURE} Still using MakeMKV ${previous}."
+            echo "WARNING: using the cached MakeMKV ${previous} build instead of ${ver}." >&2
+            cached="$MAKEMKV_CACHE/$previous"
         fi
     fi
 

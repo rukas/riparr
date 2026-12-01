@@ -10,7 +10,8 @@ namespace Riparr.Infrastructure.Services;
 /// <summary>Snapshot of what the host can do, surfaced in the UI's degraded banner.</summary>
 public sealed record HealthStatus(
     bool MakeMkvAvailable, bool DriveAccess, string Platform, bool ExtensionSyncEnabled, DateTimeOffset? ExtensionLastSyncedAt,
-    string? FfmpegVersion = null, IReadOnlyList<MachineHealth>? Machines = null)
+    string? FfmpegVersion = null, IReadOnlyList<MachineHealth>? Machines = null,
+    Riparr.Core.Models.MakeMkvInstallStatus? MakeMkvInstall = null)
 {
     /// <summary>True when the app can actually scan/rip (MakeMKV present and at least one drive).</summary>
     public bool IsHealthy => MakeMkvAvailable && DriveAccess;
@@ -35,7 +36,7 @@ public sealed record MachineHealth(
 /// </summary>
 public sealed class HealthService(
     IMakeMkvClient makeMkv, IDriveService drives, IOptionsMonitor<RiparrOptions> options, IFrameExtractor? frames = null,
-    DriveSourceCatalog? catalog = null, AgentRegistry? agents = null)
+    DriveSourceCatalog? catalog = null, AgentRegistry? agents = null, MakeMkv.MakeMkvInstallStatusStore? install = null)
 {
     public async Task<HealthStatus> GetStatusAsync(CancellationToken ct = default)
     {
@@ -45,7 +46,7 @@ public sealed class HealthService(
         var extEnabled = !string.IsNullOrEmpty(opts.Contribution.CookieSyncToken);
         var ffmpeg = frames is null ? null : await frames.GetVersionAsync(ct);
         return new HealthStatus(available, driveList.Any(d => !d.Offline), DescribePlatform(), extEnabled,
-            opts.Contribution.CookieLastSyncedAt, ffmpeg, await MachinesAsync(driveList, ct));
+            opts.Contribution.CookieLastSyncedAt, ffmpeg, await MachinesAsync(driveList, ct), install?.Read());
     }
 
     // Every machine, when there's more than this server to report (an agent paired, or local drives off).

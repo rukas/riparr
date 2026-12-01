@@ -83,6 +83,13 @@ Then open `http://<your-server>:8080`.
 **MakeMKV key:** without one, MakeMKV runs in trial mode. Set `MAKEMKV_KEY` to your own key,
 or to `BETA` to use the free beta key MakeMKV publishes on its forum.
 
+**MakeMKV version:** each image comes with a tested MakeMKV version. To use a different one,
+set `MAKEMKV_VERSION` (for example `1.18.1`) and restart the container; leave it blank to go
+back to the default. On the next start Riparr downloads that version, checks it against
+makemkv.com's published checksums and builds it. If anything goes wrong, the version you already
+had keeps working. Either way, Riparr tells you what happened when you next open it, and
+*Settings → MakeMKV* shows which version is running.
+
 **Unraid:** add the template at [`app/unraid/riparr.xml`](app/unraid/riparr.xml). It sets up
 the drive, the folders and the settings above.
 

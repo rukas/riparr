@@ -112,6 +112,28 @@ else
                 <td>MakeMKV available</td>
                 <td>@Badge(_status.MakeMkvAvailable)</td>
             </tr>
+            @if (_status.MakeMkvInstall is { } install)
+            {
+                @* Docker only: what the last start did about MakeMKV (Settings → MakeMKV has the details). *@
+                <tr>
+                    <td>MakeMKV version</td>
+                    <td>
+                        <span class="font-monospace">@(install.Installed ?? "none")</span>
+                        @if (install.Failed)
+                        {
+                            <span class="badge bg-danger ms-1" title="@install.Message">@install.Requested failed</span>
+                        }
+                        else if (install.Unverified)
+                        {
+                            <span class="badge bg-warning text-dark ms-1" title="@install.Message">not verified</span>
+                        }
+                        @if (install.Result != Riparr.Core.Models.MakeMkvInstallStatus.ResultUnchanged && install.Message is { } message)
+                        {
+                            <div class="text-muted small">@message</div>
+                        }
+                    </td>
+                </tr>
+            }
             <tr>
                 <td>Optical drive access</td>
                 <td>@Badge(_status.DriveAccess)</td>

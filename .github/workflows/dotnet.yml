@@ -30,3 +30,9 @@ jobs:
 
       - name: Test
         run: dotnet test app/Riparr.slnx -c Release --no-build
+
+      # The Docker entrypoint's MakeMKV install (version choice, checksums, fallback, status file).
+      - name: Entrypoint
+        run: |
+          shellcheck -s sh -S warning app/docker-entrypoint.sh app/tests/entrypoint/makemkv-install.test.sh
+          sh app/tests/entrypoint/makemkv-install.test.sh

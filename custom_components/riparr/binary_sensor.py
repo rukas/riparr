@@ -65,7 +65,14 @@ class RiparrHealthSensor(RiparrEntity, BinarySensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         health = self._health
-        return {"makemkv": health.get("makeMkv"), "drive_access": health.get("driveAccess")}
+        attrs = {"makemkv": health.get("makeMkv"), "drive_access": health.get("driveAccess")}
+        # The Docker image's last MakeMKV install: which version runs now and whether a change failed.
+        install = health.get("makeMkvInstall")
+        if install:
+            attrs["makemkv_version"] = install.get("installed")
+            attrs["makemkv_install"] = install.get("result")
+            attrs["makemkv_install_message"] = install.get("message")
+        return attrs
 
 
 class RiparrBusySensor(RiparrEntity, BinarySensorEntity):
