@@ -32,6 +32,8 @@ else if (Directory.Exists(Path.Combine(appDir, "wwwroot")))
 
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = contentRoot });
 builder.Services.AddWindowsService(o => o.ServiceName = "Riparr");
+// A blank Riparr__* variable counts as unset (Unraid passes every template variable, filled in or not).
+ConfigurationLayering.IgnoreBlankRiparrVariables(builder.Configuration.Sources);
 
 // Add services to the container.
 builder.Services.AddRazorComponents()

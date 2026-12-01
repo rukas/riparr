@@ -50,6 +50,24 @@ public class ConfigurationLayeringTests : IDisposable
         Assert.Equal("appsettings", config["Riparr:D"]);
     }
 
+    // Unraid passes every template variable, filled in or not: a blank one must not beat the settings DB.
+    [Fact]
+    public void Blank_riparr_env_vars_are_ignored()
+    {
+        Environment.SetEnvironmentVariable(_envPrefix + "Riparr__A", "");
+        Environment.SetEnvironmentVariable(_envPrefix + "Riparr__B", "env");
+
+        var builder = HostLike(new() { ["Riparr:C"] = "appsettings" });
+        ConfigurationLayering.IgnoreBlankRiparrVariables(builder.Sources);
+        ConfigurationLayering.AddRiparrSources(builder.Sources, _dataDir,
+            Db(new() { ["Riparr:A"] = "db", ["Riparr:B"] = "db" }));
+        var config = builder.Build();
+
+        Assert.Equal("db", config["Riparr:A"]);
+        Assert.Equal("env", config["Riparr:B"]);
+        Assert.Equal("appsettings", config["Riparr:C"]);
+    }
+
     [Fact]
     public void Missing_data_folder_or_file_is_fine()
     {

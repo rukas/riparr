@@ -7,7 +7,7 @@
 #   docker buildx build --platform linux/amd64 -t riparr -f app/Dockerfile app
 #
 # Runtime expects an optical drive passed through (`--device=/dev/sr0`), the library volumes, a /config
-# volume and MAKEMKV_ACCEPT_EULA=yes. See app/unraid/riparr.xml for the Unraid Community-Apps template.
+# volume and MAKEMKV_ACCEPT_EULA=yes. The Unraid template lives in github.com/rukas/unraid-templates.
 
 # ---------------------------------------------------------------------------
 # Stage 1 — publish the .NET app.

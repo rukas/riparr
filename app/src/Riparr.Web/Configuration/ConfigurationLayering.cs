@@ -40,6 +40,38 @@ internal static class ConfigurationLayering
         sources.Insert(index, file);
     }
 
+    /// <summary>
+    /// Swaps the application's environment-variable source for one that skips blank <c>Riparr__*</c>
+    /// variables, so a variable set to an empty string counts as unset: it doesn't override the settings
+    /// database, and <see cref="Riparr.Core.Configuration.SettingKeys.IsEnvLocked"/> doesn't lock its field.
+    /// Unraid passes every template variable to the container, filled in or not, which is why this matters.
+    /// </summary>
+    public static void IgnoreBlankRiparrVariables(IList<IConfigurationSource> sources)
+    {
+        var index = LastEnvironmentVariablesSourceIndex(sources);
+        if (index < 0) return;
+        var prefix = ((EnvironmentVariablesConfigurationSource)sources[index]).Prefix;
+        sources[index] = new NonBlankRiparrEnvironmentSource { Prefix = prefix };
+    }
+
+    private sealed class NonBlankRiparrEnvironmentSource : EnvironmentVariablesConfigurationSource, IConfigurationSource
+    {
+        IConfigurationProvider IConfigurationSource.Build(IConfigurationBuilder builder) => new Provider(Prefix);
+
+        private sealed class Provider(string? prefix) : EnvironmentVariablesConfigurationProvider(prefix)
+        {
+            public override void Load()
+            {
+                base.Load();
+                foreach (var key in Data.Keys.ToList())
+                    if (string.IsNullOrEmpty(Data[key]) && key.StartsWith(RiparrSectionPrefix, StringComparison.OrdinalIgnoreCase))
+                        Data.Remove(key);
+            }
+        }
+    }
+
+    private const string RiparrSectionPrefix = Riparr.Core.Configuration.RiparrOptions.SectionName + ":";
+
     private static int LastEnvironmentVariablesSourceIndex(IList<IConfigurationSource> sources)
     {
         for (var i = sources.Count - 1; i >= 0; i--)
