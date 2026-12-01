@@ -34,7 +34,7 @@ async def test_user_flow_creates_entry(hass: HomeAssistant) -> None:
         patch("custom_components.riparr.async_setup_entry", return_value=True),
     ):
         result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], {"url": "riparr.test:5039/", CONF_API_KEY: f" {KEY} "}
+            result["flow_id"], {"url": "riparr.test:5193/", CONF_API_KEY: f" {KEY} "}
         )
 
     assert result["type"] is FlowResultType.CREATE_ENTRY

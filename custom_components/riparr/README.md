@@ -17,8 +17,8 @@ Assistant 2026.8 or later.
    - **By hand:** copy the `custom_components/riparr` folder into Home Assistant's
      `/config/custom_components/`.
 3. **Settings → Devices & services → Add integration → Riparr.** Enter Riparr's address (where its web
-   page opens: `http://<your-server>:5193` in Docker, or `http://<your-pc>:5039` when it runs straight
-   on Windows or Linux with `--urls http://0.0.0.0:5039`) and the key.
+   page opens: `http://<your-server>:5193` in Docker, or `http://<your-pc>:5193` when it runs straight
+   on Windows or Linux with `--urls http://0.0.0.0:5193`) and the key.
 
 The key lets Home Assistant start and cancel rips and eject discs, so keep it as private as a
 password. You can generate a new one in Riparr at any time, and Home Assistant will ask for it.

@@ -17,7 +17,7 @@ It works in Chrome, Edge, Brave and other Chromium browsers. Firefox isn't suppo
    **Developer mode**, click **Load unpacked**, and choose this `extension` folder.
 3. **Fill in the extension's settings:** click its toolbar icon and enter:
    - **Riparr URL**: the address you open Riparr at in this browser, such as
-     `http://your-server:5193` for Docker or `http://localhost:5039` when Riparr runs on this PC.
+     `http://your-server:5193` for Docker or `http://localhost:5193` when Riparr runs on this PC.
    - **Cookie-sync token**: the same text you entered in step 1.
 
    Click **Save**, and allow the browser to reach your Riparr address when it asks.

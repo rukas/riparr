@@ -18,7 +18,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry  # noqa
 
 from custom_components.riparr.const import CONF_API_KEY, DOMAIN  # noqa: E402
 
-URL = "http://riparr.test:5039"
+URL = "http://riparr.test:5193"
 HW0 = "BW-16D1HT#KZ123"  # drive 0's hardware id; drive 1 has none (a Riparr build before drive aliases)
 KEY = "test-key"
 

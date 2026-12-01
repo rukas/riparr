@@ -104,8 +104,7 @@ opens its guide, which covers each setting, phone setup and troubleshooting.
 
 **Settings as environment variables:** most settings can also be set with a variable, like
 `-e PLEX_TOKEN=...` or `-e AI_MODEL=...`. A variable wins over the Settings page and locks that
-field there; one left blank counts as unset. Older setups used long names like
-`Riparr__Plex__Token`, and those still work.
+field there; one left blank counts as unset.
 
 <details>
 <summary>All the variables</summary>
@@ -170,9 +169,7 @@ field there; one left blank counts as unset. Older setups used long names like
 </details>
 
 **Updating:** pull the new image and recreate the container (on Unraid, **Apply Update**).
-Your settings in `/config` carry over. Riparr used to listen on port 8080 and now uses 5193, so
-after updating an older install, change its port mapping to `5193` (or map `-p 8080:5193` to keep
-your old address). `:latest` is the newest release; `:edge` follows the
+Your settings in `/config` carry over. `:latest` is the newest release; `:edge` follows the
 main branch if you want to try changes before they're released.
 
 ## Keep it on your home network
@@ -188,8 +185,8 @@ include everything else, so you don't need to install .NET.
 
 **Windows:** download the `win-x64.msi` from the
 [latest release](https://github.com/rukas/riparr/releases/latest) and run it. Riparr installs as a
-Windows service that starts with your PC, and the installer opens port 5039 in Windows Firewall for
-your home network. Open `http://localhost:5039`, or `http://<this-pc>:5039` from your phone, and set
+Windows service that starts with your PC, and the installer opens port 5193 in Windows Firewall for
+your home network. Open `http://localhost:5193`, or `http://<this-pc>:5193` from your phone, and set
 your library folders in Settings. There's also a Riparr shortcut in the Start menu.
 
 Settings and history are kept in `C:\ProgramData\Riparr\data`. Uninstalling or upgrading keeps
@@ -214,10 +211,10 @@ Log On tab set it to run as your own Windows account.
 
 ```bash
 # Windows
-.\Riparr.Web.exe --urls http://0.0.0.0:5039
+.\Riparr.Web.exe --urls http://0.0.0.0:5193
 
 # Linux
-./Riparr.Web --urls http://0.0.0.0:5039
+./Riparr.Web --urls http://0.0.0.0:5193
 ```
 
 Riparr keeps its settings and history in the `data` folder next to `Riparr.Web`. Keep that folder
