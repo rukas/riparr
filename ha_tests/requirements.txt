@@ -1,1 +1,3 @@
-pytest-homeassistant-custom-component
+# Pinned to the plugin release that ships homeassistant==2026.8.0, the minimum in hacs.json.
+# Move both together when raising the minimum HA version. Needs Python 3.14.
+pytest-homeassistant-custom-component==0.13.354

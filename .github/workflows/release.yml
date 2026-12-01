@@ -30,6 +30,19 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      # HACS installs the integration from the tagged commit, so its manifest should carry the
+      # same version. A mismatch is only cosmetic in HA, so this warns rather than failing.
+      - name: Check the integration version matches the tag
+        run: |
+          manifest=$(jq -r .version custom_components/riparr/manifest.json)
+          if [ "v$manifest" != "$TAG" ]; then
+            echo "::warning file=custom_components/riparr/manifest.json::manifest.json version is $manifest but the tag is $TAG"
+          fi
+
       - name: Create the release if it doesn't exist
         run: |
           if ! gh release view "$TAG" > /dev/null 2>&1; then

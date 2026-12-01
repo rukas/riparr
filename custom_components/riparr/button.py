@@ -89,9 +89,7 @@ class RiparrDriveButton(RiparrDriveEntity, ButtonEntity):
 
     entity_description: RiparrButtonDescription
 
-    def __init__(
-        self, coordinator: RiparrCoordinator, key: str, description: RiparrButtonDescription
-    ) -> None:
+    def __init__(self, coordinator: RiparrCoordinator, key: str, description: RiparrButtonDescription) -> None:
         super().__init__(coordinator, key, description.key)
         self.entity_description = description
 
@@ -107,9 +105,7 @@ class RiparrDriveButton(RiparrDriveEntity, ButtonEntity):
         await press(self.coordinator, drive, self.entity_description)
 
 
-async def press(
-    coordinator: RiparrCoordinator, drive: dict[str, Any], description: RiparrButtonDescription
-) -> None:
+async def press(coordinator: RiparrCoordinator, drive: dict[str, Any], description: RiparrButtonDescription) -> None:
     """Ask Riparr to do a button's action, showing Riparr's reason when it refuses."""
     try:
         await description.press_fn(coordinator.client, drive)

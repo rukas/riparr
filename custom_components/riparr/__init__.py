@@ -39,9 +39,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: RiparrConfigEntry) -> bool:
     """Connect to Riparr, create the entities, and start listening for events."""
-    client = RiparrClient(
-        async_get_clientsession(hass), entry.data[CONF_URL], entry.data[CONF_API_KEY]
-    )
+    client = RiparrClient(async_get_clientsession(hass), entry.data[CONF_URL], entry.data[CONF_API_KEY])
     coordinator = RiparrCoordinator(hass, entry, client)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
@@ -51,14 +49,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: RiparrConfigEntry) -> bo
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     _sync_drive_devices(hass, entry, coordinator)
-    entry.async_on_unload(
-        coordinator.async_add_listener(lambda: _sync_drive_devices(hass, entry, coordinator))
-    )
+    entry.async_on_unload(coordinator.async_add_listener(lambda: _sync_drive_devices(hass, entry, coordinator)))
 
     # Started after the platforms so the drive devices exist when the first events arrive.
-    entry.async_create_background_task(
-        hass, coordinator.async_listen(), f"riparr_events_{entry.entry_id}"
-    )
+    entry.async_create_background_task(hass, coordinator.async_listen(), f"riparr_events_{entry.entry_id}")
     return True
 
 
@@ -75,10 +69,7 @@ async def async_remove_config_entry_device(
     kept = {server_identifier(entry_id)}
     coordinator: RiparrCoordinator | None = getattr(entry, "runtime_data", None)
     if coordinator is not None:
-        kept |= {
-            drive_identifier(entry_id, drive_key(drive))
-            for drive in (coordinator.data or {}).get("drives", [])
-        }
+        kept |= {drive_identifier(entry_id, drive_key(drive)) for drive in (coordinator.data or {}).get("drives", [])}
     return not (device_entry.identifiers & kept)
 
 
@@ -107,27 +98,19 @@ def _migrate_drives_to_hardware_ids(
             if entities.async_get_entity_id(entity.domain, entity.platform, new_unique_id) is None:
                 entities.async_update_entity(entity.entity_id, new_unique_id=new_unique_id)
         device = devices.async_get_device(identifiers={drive_identifier(entry_id, old_key)})
-        if device is not None and devices.async_get_device(
-            identifiers={drive_identifier(entry_id, new_key)}
-        ) is None:
-            devices.async_update_device(
-                device.id, new_identifiers={drive_identifier(entry_id, new_key)}
-            )
+        if device is not None and devices.async_get_device(identifiers={drive_identifier(entry_id, new_key)}) is None:
+            devices.async_update_device(device.id, new_identifiers={drive_identifier(entry_id, new_key)})
 
 
 @callback
-def _sync_drive_devices(
-    hass: HomeAssistant, entry: RiparrConfigEntry, coordinator: RiparrCoordinator
-) -> None:
+def _sync_drive_devices(hass: HomeAssistant, entry: RiparrConfigEntry, coordinator: RiparrCoordinator) -> None:
     """Keep each drive's device name on its alias when it's renamed in Riparr.
 
     A name the user gave the device in Home Assistant (name_by_user) is left alone; it shows instead.
     """
     devices = dr.async_get(hass)
     for drive in (coordinator.data or {}).get("drives", []):
-        device = devices.async_get_device(
-            identifiers={drive_identifier(entry.entry_id, drive_key(drive))}
-        )
+        device = devices.async_get_device(identifiers={drive_identifier(entry.entry_id, drive_key(drive))})
         name = f"Riparr drive {drive_display_name(drive)}"
         if device is not None and device.name != name:
             devices.async_update_device(device.id, name=name)

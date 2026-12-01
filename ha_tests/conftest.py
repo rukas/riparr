@@ -14,9 +14,9 @@ import pytest
 # The integration lives in <repo>/custom_components, one level up from these tests.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from pytest_homeassistant_custom_component.common import MockConfigEntry  # noqa: E402
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.riparr.const import CONF_API_KEY, DOMAIN  # noqa: E402
+from custom_components.riparr.const import CONF_API_KEY, DOMAIN
 
 URL = "http://riparr.test:5193"
 HW0 = "BW-16D1HT#KZ123"  # drive 0's hardware id; drive 1 has none (a Riparr build before drive aliases)
@@ -29,8 +29,14 @@ STATUS: dict[str, Any] = {
     "libraries": [
         {"name": "movies", "path": "D:\\Movies", "freeBytes": 500_000_000_000, "minFreeBytes": 0, "low": False},
         {"name": "tv", "path": "D:\\TV", "freeBytes": 500_000_000_000, "minFreeBytes": 0, "low": False},
-        {"name": "identify", "path": "C:\\temp\\rips\\_identify", "freeBytes": 80_000_000_000, "minFreeBytes": 0,
-         "low": False, "usedBytes": 45_000_000_000},
+        {
+            "name": "identify",
+            "path": "C:\\temp\\rips\\_identify",
+            "freeBytes": 80_000_000_000,
+            "minFreeBytes": 0,
+            "low": False,
+            "usedBytes": 45_000_000_000,
+        },
     ],
     "drives": [
         {
@@ -39,7 +45,13 @@ STATUS: dict[str, Any] = {
             "hardwareId": HW0,
             "alias": "Upstairs",
             "displayName": "Upstairs",
-            "hardware": {"vendor": "ASUS", "model": "BW-16D1HT", "firmware": "3.10", "serial": "KZ123", "connection": "USB"},
+            "hardware": {
+                "vendor": "ASUS",
+                "model": "BW-16D1HT",
+                "firmware": "3.10",
+                "serial": "KZ123",
+                "connection": "USB",
+            },
             "state": "ripping",
             "discLabel": "Heat (1995)",
             "identified": True,
@@ -113,9 +125,7 @@ def status() -> dict[str, Any]:
 @pytest.fixture
 def config_entry() -> MockConfigEntry:
     """A Riparr config entry."""
-    return MockConfigEntry(
-        domain=DOMAIN, title="Riparr", unique_id=URL, data={"url": URL, CONF_API_KEY: KEY}
-    )
+    return MockConfigEntry(domain=DOMAIN, title="Riparr", unique_id=URL, data={"url": URL, CONF_API_KEY: KEY})
 
 
 class FakeStream:
@@ -129,6 +139,20 @@ class FakeStream:
     async def events(self) -> AsyncIterator[tuple[str, dict[str, Any]]]:
         while (item := await self.queue.get()) is not None:
             yield item
+            # The consumer is back for the next item, so it has finished handling this one.
+            self.queue.task_done()
+
+    async def flush(self, hass: Any) -> None:
+        """Wait until every queued event has been handled, then for whatever that set off.
+
+        The integration reads the stream in a background task, which hass.async_block_till_done()
+        does not wait for, so blocking alone can return before the events have been handled.
+        """
+        import asyncio
+
+        async with asyncio.timeout(10):
+            await self.queue.join()
+        await hass.async_block_till_done()
 
 
 @pytest.fixture

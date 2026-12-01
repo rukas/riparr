@@ -60,9 +60,7 @@ class RiparrConfigFlow(ConfigFlow, domain=DOMAIN):
             return {"base": "unknown"}
         return {}
 
-    async def async_step_user(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Ask for the address and key."""
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -72,9 +70,7 @@ class RiparrConfigFlow(ConfigFlow, domain=DOMAIN):
             self._abort_if_unique_id_configured()
             errors = await self._async_validate(url, api_key)
             if not errors:
-                return self.async_create_entry(
-                    title="Riparr", data={CONF_URL: url, CONF_API_KEY: api_key}
-                )
+                return self.async_create_entry(title="Riparr", data={CONF_URL: url, CONF_API_KEY: api_key})
 
         return self.async_show_form(
             step_id="user",
@@ -82,15 +78,11 @@ class RiparrConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
-    async def async_step_reauth(
-        self, entry_data: Mapping[str, Any]
-    ) -> ConfigFlowResult:
+    async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
         """The key stopped working (changed or cleared in Riparr's settings)."""
         return await self.async_step_reauth_confirm()
 
-    async def async_step_reauth_confirm(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
+    async def async_step_reauth_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Ask for the new key."""
         entry = self._get_reauth_entry()
         errors: dict[str, str] = {}
@@ -98,9 +90,7 @@ class RiparrConfigFlow(ConfigFlow, domain=DOMAIN):
             api_key = user_input[CONF_API_KEY].strip()
             errors = await self._async_validate(entry.data[CONF_URL], api_key)
             if not errors:
-                return self.async_update_reload_and_abort(
-                    entry, data_updates={CONF_API_KEY: api_key}
-                )
+                return self.async_update_reload_and_abort(entry, data_updates={CONF_API_KEY: api_key})
 
         return self.async_show_form(
             step_id="reauth_confirm",

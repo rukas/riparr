@@ -77,7 +77,10 @@ async def test_a_refused_press_shows_riparrs_reason(
     await _setup(hass, config_entry)
 
     with (
-        patch(f"{CLIENT}.async_eject", AsyncMock(side_effect=RiparrRequestError("F: is ripping: cancel the rip to eject."))),
+        patch(
+            f"{CLIENT}.async_eject",
+            AsyncMock(side_effect=RiparrRequestError("F: is ripping: cancel the rip to eject.")),
+        ),
         pytest.raises(HomeAssistantError, match="cancel the rip to eject"),
     ):
         await hass.services.async_call(
@@ -92,8 +95,10 @@ async def test_cancel_button_cancels_the_drives_job(
 
     with patch(f"{CLIENT}.async_cancel_job", AsyncMock()) as cancel:
         await hass.services.async_call(
-            "button", "press",
-            {"entity_id": _entity_id(hass, config_entry, "button", f"drive_{HW0}_cancel_rip")}, blocking=True,
+            "button",
+            "press",
+            {"entity_id": _entity_id(hass, config_entry, "button", f"drive_{HW0}_cancel_rip")},
+            blocking=True,
         )
     cancel.assert_awaited_once_with("6f1c")
 
@@ -144,12 +149,15 @@ async def test_blueprint_is_valid(hass: HomeAssistant) -> None:
     from homeassistant.setup import async_setup_component
 
     assert await async_setup_component(hass, "automation", {})
-    blueprint = models.Blueprint(
-        load_yaml(BLUEPRINT), expected_domain="automation", schema=AUTOMATION_BLUEPRINT_SCHEMA
-    )
+    blueprint = models.Blueprint(load_yaml(BLUEPRINT), expected_domain="automation", schema=AUTOMATION_BLUEPRINT_SCHEMA)
     inputs = models.BlueprintInputs(
         blueprint,
-        {"use_blueprint": {"path": "riparr/disc_ready_notification.yaml", "input": {"notify_device": "phone-device-id"}}},
+        {
+            "use_blueprint": {
+                "path": "riparr/disc_ready_notification.yaml",
+                "input": {"notify_device": "phone-device-id"},
+            }
+        },
     )
     config = inputs.async_substitute()
     assert config["triggers"][0]["event_data"] == {"type": "scan_ready"}
