@@ -60,7 +60,7 @@ public sealed class MockFixtureProvider
                 path ?? "(unset)");
         }
 
-        _fixture = BuildDefault();
+        _fixture = BuildDefault(mock.AgentDrives);
     }
 
     /// <summary>The active fixture (loaded from disk or the built-in default).</summary>
@@ -76,8 +76,10 @@ public sealed class MockFixtureProvider
 
     // A self-consistent two-disc movie release: disc 1 (feature + extras) and disc 2 (bonus). The
     // DiscDB disc content hashes are computed from each disc's structure so mock-mode per-disc title
-    // mapping (content-hash first) resolves correctly without a generator pass.
-    private static MockFixture BuildDefault()
+    // mapping (content-hash first) resolves correctly without a generator pass. Two single-disc films
+    // are known to the mock DiscDB as well; with agentDrives they're what the drives hold instead, so a
+    // mock agent's drives show different discs from the server's.
+    private static MockFixture BuildDefault(bool agentDrives = false)
     {
         var disc1Structure = new List<MockFileFixture>
         {
@@ -174,8 +176,8 @@ public sealed class MockFixtureProvider
                         ContentHash = HashOf(disc1Structure),
                         Titles =
                         [
-                            DbTitle(0, "2:46:00", "MainMovie", "Dune: Part Two", "Movie", featureDbTracks),
-                            DbTitle(1, "0:12:30", "Extra", "Deleted Scenes", "Extra"),
+                            DbTitle(0, "2:46:00", "MainMovie", "Dune: Part Two", "MainMovie", featureDbTracks),
+                            DbTitle(1, "0:12:30", "DeletedScene", "Deleted Scenes", "DeletedScene"),
                             DbTitle(2, "0:02:15", "Trailer", "Theatrical Trailer", "Trailer"),
                         ],
                     },
@@ -194,14 +196,88 @@ public sealed class MockFixtureProvider
             },
         };
 
-        return new MockFixture(
-            Drives:
+        var (matrixDisc, matrix) = SingleFilmDisc(
+            "THE_MATRIX", "The Matrix", 1999, "https://image.tmdb.org/t/p/w500/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg",
+            "085391163916", "the-matrix-blu-ray", "2:16:18", 31_457_280_000, SimpleTracks("5.1", 6));
+        var (bladeRunnerDisc, bladeRunner) = SingleFilmDisc(
+            "BLADE_RUNNER_FINAL_CUT", "Blade Runner", 1982, "https://image.tmdb.org/t/p/w500/63N9uy8nd9j7Eog2axPQ8lbr3Wj.jpg",
+            "085391116806", "blade-runner-final-cut-blu-ray", "1:57:37", 28_991_029_248, SimpleTracks("5.1", 6));
+
+        List<MockDriveFixture> drives = agentDrives
+            ?
             [
-                new(0, "E:", "Mock BD-RE (Disc 1 — Feature)", disc1),
-                new(1, "F:", "Mock BD-RE (Disc 2 — Bonus)", disc2),
-            ],
+                new(0, "E:", "ASUS BW-16D1HT", matrixDisc),
+                new(1, "F:", "LG WH16NS40", bladeRunnerDisc),
+            ]
+            :
+            [
+                new(0, "E:", "PIONEER BD-RW BDR-XD08", disc1),
+                new(1, "F:", "LG BU40N", disc2),
+            ];
+
+        return new MockFixture(
+            Drives: drives,
             MatchEnabled: true,
-            DiscDbMatch: release);
+            DiscDbMatch: release,
+            MoreMatches: [matrix, bladeRunner]);
+    }
+
+    // A one-disc film: the feature and its trailer, with the DiscDB release that matches it by hash.
+    private static (MockDiscFixture Disc, ReleaseResult Release) SingleFilmDisc(
+        string label, string title, int year, string imageUrl, string upc, string slug,
+        string duration, long size, List<MockTrackFixture> featureTracks)
+    {
+        const long trailerSize = 188_743_680;
+        List<MockFileFixture> structure =
+        [
+            new("BDMV/STREAM/00001.m2ts", size),
+            new("BDMV/STREAM/00002.m2ts", trailerSize),
+        ];
+        List<MockTrackFixture> trailerTracks =
+        [
+            new(0, "Video", CodecShort: "Mpeg4", VideoSize: "1920x1080"),
+            new(1, "Audio", LangCode: "eng", LangName: "English", CodecShort: "AC3", Channels: 2, ChannelLayout: "2.0"),
+        ];
+        var gb = $"{size / 1_073_741_824.0:0.0} GB";
+        var disc = new MockDiscFixture(
+            Name: label,
+            Type: "Blu-ray",
+            RawOutput: $"MSG:1005,0,1,\"MakeMKV v1.17.7 (mock)\"\nDRV:0,2,999,12,\"BD-ROM {label}\"",
+            Structure: structure,
+            Titles:
+            [
+                new(0, duration, gb, size, "00001.m2ts", 24, "1-24", featureTracks),
+                new(1, "0:02:10", "0.2 GB", trailerSize, "00002.m2ts", 1, "2", trailerTracks),
+            ]);
+        var release = new ReleaseResult
+        {
+            Source = ReleaseSource.DiscDb,
+            ImageUrl = imageUrl,
+            MediaItem = new DiscDbMediaItem { Title = title, Year = year, Type = "Movie" },
+            Release = new DiscDbRelease
+            {
+                Title = title,
+                FullTitle = $"{title} ({year}) [Blu-ray]",
+                Upc = upc,
+                Slug = slug,
+                Discs =
+                [
+                    new DiscDbDisc
+                    {
+                        Index = 0,
+                        Name = "Feature",
+                        Format = "Blu-ray",
+                        ContentHash = HashOf(structure),
+                        Titles =
+                        [
+                            DbTitle(0, duration, "MainMovie", title, "MainMovie"),
+                            DbTitle(1, "0:02:10", "Trailer", "Theatrical Trailer", "Trailer"),
+                        ],
+                    },
+                ],
+            },
+        };
+        return (disc, release);
     }
 
     private static string HashOf(IEnumerable<MockFileFixture> files) =>

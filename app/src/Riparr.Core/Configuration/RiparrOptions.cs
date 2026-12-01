@@ -386,6 +386,12 @@ public sealed class MockOptions
 
     /// <summary>Seconds the fake rip streams progress per title, so the progress bars are visible.</summary>
     public int RipSeconds { get; set; } = 3;
+
+    /// <summary>
+    /// With no fixture file, give the drives the agent's built-in discs (two other films) instead of the
+    /// server's two-disc set, so a mock agent's drives don't show the same release as the server's.
+    /// </summary>
+    public bool AgentDrives { get; set; }
 }
 
 /// <summary>

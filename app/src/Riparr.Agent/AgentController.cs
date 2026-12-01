@@ -68,7 +68,7 @@ public sealed class AgentController(bool mock, ILogger logger) : IAsyncDisposabl
         {
             DataPath = AgentSettings.DataDirectory,
             MakeMkv = { ExecutablePath = WindowsMakeMkv.Resolve(settings.MakeMkvPath) },
-            Mock = { Enabled = mock, RipSeconds = 10 },
+            Mock = { Enabled = mock, RipSeconds = 10, AgentDrives = true },
         };
         var monitor = new FixedOptionsMonitor<RiparrOptions>(options);
 
