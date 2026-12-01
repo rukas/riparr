@@ -10,6 +10,10 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+    <!-- The SDK only restores the package with _framework/blazor.web.js when it sees .razor files. The
+         Dockerfile restores with just the project files copied in, so without this the image ships no
+         Blazor script and nothing on the page is interactive. -->
+    <RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>
     <Version>0.1.0</Version>
   </PropertyGroup>
 
