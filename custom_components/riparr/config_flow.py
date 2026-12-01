@@ -32,7 +32,7 @@ REAUTH_SCHEMA = vol.Schema({vol.Required(CONF_API_KEY): str})
 
 
 def normalize_url(url: str) -> str:
-    """Trim the address and add http:// when no scheme was typed ("t470p:5039")."""
+    """Trim the address and add http:// when no scheme was typed ("t470p:5193")."""
     url = url.strip().rstrip("/")
     if "://" not in url:
         url = f"http://{url}"

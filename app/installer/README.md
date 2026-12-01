@@ -13,8 +13,8 @@ What it does:
 
 - Installs the service as LocalSystem, starts it, and sets it to start with Windows. If it fails,
   Windows restarts it after 60 seconds. The failure count resets after a day.
-- Listens on `http://0.0.0.0:5039`. Pick another port with `msiexec /i riparr.msi PORT=5050`.
-  Upgrades go back to 5039 unless you pass `PORT` again.
+- Listens on `http://0.0.0.0:5193`. Pick another port with `msiexec /i riparr.msi PORT=5050`.
+  Upgrades go back to 5193 unless you pass `PORT` again.
 - Opens that port in Windows Firewall for private networks.
 - Adds a Riparr shortcut to the Start menu that opens the page.
 - Runs as LocalSystem, which can't see mapped drive letters and reaches NAS shares as a guest.

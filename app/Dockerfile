@@ -62,7 +62,7 @@ WORKDIR /app
 COPY --from=build /app/publish ./
 
 # Config via env (overrides appsettings.json).
-ENV ASPNETCORE_URLS=http://+:8080 \
+ENV ASPNETCORE_URLS=http://+:5193 \
     DOTNET_RUNNING_IN_CONTAINER=true \
     Riparr__DataPath=/config/data \
     Riparr__MakeMkv__ExecutablePath=/usr/bin/makemkvcon \
@@ -76,7 +76,7 @@ ENV ASPNETCORE_URLS=http://+:8080 \
     PGID=100 \
     UMASK=022
 
-EXPOSE 8080
+EXPOSE 5193
 VOLUME /config /movies /tv /identify
 
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh

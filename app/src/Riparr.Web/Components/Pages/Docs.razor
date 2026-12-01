@@ -1,5 +1,6 @@
 @page "/docs"
 @using Riparr.Web.Services
+@using Riparr.Core.Configuration
 @inject UiState Ui
 @inject IJSRuntime JS
 
@@ -125,7 +126,7 @@
     <p class="small text-muted mb-0">
         Scans run server-side, so they keep going (and start!) with no browser open — the drive board
         just shows whatever state each drive is in when you look. Auto-scanning can be turned off with
-        <code>Riparr__Monitor__AutoScan=false</code>; detection then still labels the card and scanning
+        <code>AUTO_SCAN=false</code>; detection then still labels the card and scanning
         becomes a per-drive button.
     </p>
 </section>
@@ -340,7 +341,7 @@
 @* ---------------- Settings ---------------- *@
 <section class="mb-5">
     <h2 id="settings" class="h3 border-bottom pb-1"><span class="kicker">Reference</span> Settings</h2>
-    <p><button type="button" class="linkish" @onclick="() => Ui.OpenSettings()">Settings</button> opens as a dialog over whatever you're doing — from the gear in the top bar, or contextual links like that one. Every change saves automatically as you edit (no Save button, no restart) and is stored in Riparr's database under the data directory. A setting fixed by an environment variable (e.g. <code>Riparr__Output__MoviesPath</code>) shows as locked.</p>
+    <p><button type="button" class="linkish" @onclick="() => Ui.OpenSettings()">Settings</button> opens as a dialog over whatever you're doing — from the gear in the top bar, or contextual links like that one. Every change saves automatically as you edit (no Save button, no restart) and is stored in Riparr's database under the data directory. A setting fixed by an environment variable (e.g. <code>PLEX_TOKEN</code>) shows as locked; <a href="docs#env">Environment variables</a> lists them.</p>
 
     <div class="table-responsive">
         <table class="table table-sm">
@@ -414,7 +415,8 @@
     </p>
     <ul class="small">
         <li><strong>Device:</strong> pass the drive through with <code>--device=/dev/sr0</code> (adjust if
-            your host uses a different node).</li>
+            your host uses a different node). If every drive is on a Riparr Agent, leave it out and set
+            <code>USE_LOCAL_DRIVES=false</code>.</li>
         <li><strong>Volumes:</strong> map <code>/movies</code>, <code>/tv</code>, <code>/identify</code>
             (staging), and <code>/config</code> (settings, the release database and the MakeMKV build) so
             everything persists.</li>
@@ -428,12 +430,32 @@
             only: on Windows or Linux without Docker, Riparr uses the MakeMKV you installed.</li>
         <li><strong>Permissions:</strong> set <code>PUID</code>, <code>PGID</code>, and <code>UMASK</code>
             so ripped files are owned correctly.</li>
-        <li><strong>WebUI:</strong> the app listens on port <code>8080</code>.</li>
+        <li><strong>WebUI:</strong> the app listens on port <code>5193</code>.</li>
     </ul>
-    <p class="small mb-0">
-        An Unraid Community-Apps template (<code>app/unraid/riparr.xml</code>) wires all of this up with the
-        WebUI port, the four volume mounts, the device passthrough, and the PUID/PGID/UMASK variables.
+    <p class="small">
+        The Unraid template (in <code>rukas/unraid-templates</code>) wires all of this up with the
+        WebUI port, the four volume mounts, the optical drive, and the PUID/PGID/UMASK variables.
     </p>
+
+    <h3 id="env" class="h5 mt-4">Environment variables</h3>
+    <p class="small">
+        These settings can also be set with an environment variable. It then wins over the Settings page,
+        and its field there is locked. A variable left blank counts as unset, so it's fine for Unraid to pass
+        every one. Each also has a long name built from its place in the settings, like
+        <code>Riparr__Plex__Token</code> for <code>PLEX_TOKEN</code>; the long name still works and wins
+        when both are set.
+    </p>
+    <div class="table-responsive">
+        <table class="table table-sm small">
+            <thead><tr><th>Variable</th><th>Long name</th></tr></thead>
+            <tbody>
+                @foreach (var (subKey, shortName) in SettingKeys.ShortNames)
+                {
+                    <tr><td><code>@shortName</code></td><td><code>@SettingKeys.LongEnvVarName(subKey)</code></td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
 </section>
 
 @* ---------------- Troubleshooting ---------------- *@

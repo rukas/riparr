@@ -60,15 +60,16 @@ by setting `MAKEMKV_ACCEPT_EULA=yes`; the container won't start without it.
 **On Unraid**, go to the **Docker** tab, add Riparr's template repository
 `https://github.com/rukas/unraid-templates` under **Template repositories** and save.
 Then go to **Docker → Add Container**, pick **riparr** from the template list, check the
-folders, set **Accept MakeMKV EULA** to `yes`, and apply. The template passes `/dev/sr0`
-through; change it if your drive is somewhere else (`ls /dev/sr*`).
+folders, set **Accept MakeMKV EULA** to `yes`, and apply. The **Optical drive** field passes
+`/dev/sr0`; change it if your drive is somewhere else (`ls /dev/sr*`). If the server has no
+drive because they're all on Riparr Agents, click **Remove** next to that field.
 
 **Anywhere else**, with your optical drive at `/dev/sr0`:
 
 ```bash
 docker run -d --name riparr \
   --device=/dev/sr0 \
-  -p 8080:8080 \
+  -p 5193:5193 \
   -v /path/to/config:/config \
   -v /path/to/movies:/movies \
   -v /path/to/tv:/tv \
@@ -78,7 +79,7 @@ docker run -d --name riparr \
   ghcr.io/rukas/riparr:latest
 ```
 
-Then open `http://<your-server>:8080`.
+Then open `http://<your-server>:5193`.
 
 | Folder | What goes there |
 |---|---|
@@ -101,6 +102,72 @@ had keeps working. Either way, Riparr tells you what happened when you next open
 Everything else is set on the Settings page in the app. The book icon at the top of Riparr
 opens its guide, which covers each setting, phone setup and troubleshooting.
 
+**Settings as environment variables:** most settings can also be set with a variable, like
+`-e PLEX_TOKEN=...` or `-e AI_MODEL=...`. A variable wins over the Settings page and locks that
+field there; one left blank counts as unset.
+
+<details>
+<summary>All the variables</summary>
+
+| Variable | Long name |
+|---|---|
+| `AGENTS_ENABLED` | `Riparr__Agents__Enabled` |
+| `USE_LOCAL_DRIVES` | `Riparr__Drives__Local` |
+| `MIN_TITLE_SECONDS` | `Riparr__MakeMkv__MinLengthSeconds` |
+| `MIN_FREE_SPACE_GB` | `Riparr__Output__MinFreeSpaceGb` |
+| `SKIP_COVER_IMAGE` | `Riparr__Output__SkipCoverImageCopy` |
+| `WATCH_DRIVES` | `Riparr__Monitor__Enabled` |
+| `DRIVE_POLL_SECONDS` | `Riparr__Monitor__PollSeconds` |
+| `AUTO_SCAN` | `Riparr__Monitor__AutoScan` |
+| `KEEP_ALL_LANGUAGES` | `Riparr__Tracks__SelectAllLanguages` |
+| `AUDIO_LANGUAGES` | `Riparr__Tracks__PreferredAudioLanguages` |
+| `KEEP_UNTAGGED_AUDIO` | `Riparr__Tracks__KeepUnknownLanguageAudio` |
+| `SUBTITLE_MODE` | `Riparr__Tracks__SubtitleMode` |
+| `SUBTITLE_LANGUAGES` | `Riparr__Tracks__PreferredSubtitleLanguages` |
+| `MOVIE_FOLDER_FORMAT` | `Riparr__Naming__MovieFolderFormat` |
+| `MOVIE_FILE_FORMAT` | `Riparr__Naming__MovieFileFormat` |
+| `SERIES_FOLDER_FORMAT` | `Riparr__Naming__SeriesFolderFormat` |
+| `SEASON_FOLDER_FORMAT` | `Riparr__Naming__SeasonFolderFormat` |
+| `EPISODE_FILE_FORMAT` | `Riparr__Naming__EpisodeFileFormat` |
+| `FEATURE_PLAYLIST_GRAPH` | `Riparr__Features__PlaylistGraph` |
+| `FEATURE_DISC_HINTS` | `Riparr__Features__DiscHints` |
+| `FEATURE_CONTACT_SHEETS` | `Riparr__Features__ContactSheets` |
+| `FEATURE_DIALOGUE_SAMPLES` | `Riparr__Features__DialogueSamples` |
+| `FEATURE_ONE_PASS_RIPPING` | `Riparr__Features__OnePassRipping` |
+| `FEATURE_EPISODE_SPLITTING` | `Riparr__Features__EpisodeSplitting` |
+| `DISCDB_API_URL` | `Riparr__DiscDb__ApiUrl` |
+| `DISCDB_IMAGE_URL` | `Riparr__DiscDb__ImageBaseUrl` |
+| `DISCDB_RECHECK` | `Riparr__DiscDb__RecheckEnabled` |
+| `DISCDB_RECHECK_HOURS` | `Riparr__DiscDb__RecheckIntervalHours` |
+| `DISCDB_CONTRIBUTE_URL` | `Riparr__Contribution__BaseUrl` |
+| `DISCDB_AUTH_COOKIE` | `Riparr__Contribution__AuthCookie` |
+| `DISCDB_COOKIE_SYNC_TOKEN` | `Riparr__Contribution__CookieSyncToken` |
+| `TMDB_TOKEN` | `Riparr__Tmdb__ApiReadAccessToken` |
+| `TMDB_API_URL` | `Riparr__Tmdb__ApiBaseUrl` |
+| `TMDB_IMAGE_URL` | `Riparr__Tmdb__ImageBaseUrl` |
+| `PLEX_URL` | `Riparr__Plex__BaseUrl` |
+| `PLEX_TOKEN` | `Riparr__Plex__Token` |
+| `PLEX_REFRESH_MINUTES` | `Riparr__Plex__RefreshMinutes` |
+| `PLEX_DISCOVER_URL` | `Riparr__Plex__DiscoverBaseUrl` |
+| `UPCITEMDB_API_KEY` | `Riparr__UpcItemDb__ApiKey` |
+| `UPCITEMDB_KEY_TYPE` | `Riparr__UpcItemDb__KeyType` |
+| `UPCITEMDB_URL` | `Riparr__UpcItemDb__BaseUrl` |
+| `USE_PLEX_WATCHLIST` | `Riparr__WishList__UsePlexWatchlist` |
+| `REMOVE_OWNED_FROM_WATCHLIST` | `Riparr__WishList__RemoveFromPlexWatchlistWhenOwned` |
+| `AI_ENABLED` | `Riparr__Ai__Enabled` |
+| `AI_PROVIDER` | `Riparr__Ai__Provider` |
+| `AI_BASE_URL` | `Riparr__Ai__BaseUrl` |
+| `AI_API_KEY` | `Riparr__Ai__ApiKey` |
+| `AI_MODEL` | `Riparr__Ai__Model` |
+| `AI_REASONING_EFFORT` | `Riparr__Ai__ReasoningEffort` |
+| `AI_REQUESTS_PER_MINUTE` | `Riparr__Ai__RequestsPerMinute` |
+| `AI_AUTO_SUGGEST` | `Riparr__Ai__AutoSuggest` |
+| `AI_AUTO_APPLY_CONFIDENCE` | `Riparr__Ai__AutoApplyConfidence` |
+| `SPEECH_MODEL` | `Riparr__Ai__SpeechModel` |
+| `STATUS_API_KEY` | `Riparr__Api__Key` |
+
+</details>
+
 **Updating:** pull the new image and recreate the container (on Unraid, **Apply Update**).
 Your settings in `/config` carry over. `:latest` is the newest release; `:edge` follows the
 main branch if you want to try changes before they're released.
@@ -118,8 +185,8 @@ include everything else, so you don't need to install .NET.
 
 **Windows:** download the `win-x64.msi` from the
 [latest release](https://github.com/rukas/riparr/releases/latest) and run it. Riparr installs as a
-Windows service that starts with your PC, and the installer opens port 5039 in Windows Firewall for
-your home network. Open `http://localhost:5039`, or `http://<this-pc>:5039` from your phone, and set
+Windows service that starts with your PC, and the installer opens port 5193 in Windows Firewall for
+your home network. Open `http://localhost:5193`, or `http://<this-pc>:5193` from your phone, and set
 your library folders in Settings. There's also a Riparr shortcut in the Start menu.
 
 Settings and history are kept in `C:\ProgramData\Riparr\data`. Uninstalling or upgrading keeps
@@ -144,10 +211,10 @@ Log On tab set it to run as your own Windows account.
 
 ```bash
 # Windows
-.\Riparr.Web.exe --urls http://0.0.0.0:5039
+.\Riparr.Web.exe --urls http://0.0.0.0:5193
 
 # Linux
-./Riparr.Web --urls http://0.0.0.0:5039
+./Riparr.Web --urls http://0.0.0.0:5193
 ```
 
 Riparr keeps its settings and history in the `data` folder next to `Riparr.Web`. Keep that folder
@@ -163,9 +230,10 @@ in a Windows laptop), install the Riparr Agent on the PC with the drives. Its dr
 Riparr next to any the server has, and you scan, review and rip them from Riparr as usual. The agent
 rips each disc on that PC and uploads the files to the server, which puts them in your library.
 
-1. Turn agents on in Riparr: set `Riparr__Agents__Enabled=true` (on Unraid, **Riparr Agents** in the
-   template). If the server has no drives of its own, also set `Riparr__Drives__Local=false` (on
-   Unraid, **Use this server's drives**) and leave out `--device`. The server then doesn't need
+1. Turn agents on in Riparr: set `AGENTS_ENABLED=true` (on Unraid, **Riparr Agents** in the
+   template). If the server has no drives of its own, also set `USE_LOCAL_DRIVES=false` (on
+   Unraid, **Use this server's drives**) and leave out `--device` (on Unraid, remove **Optical
+   drive**). The server then doesn't need
    MakeMKV, or `MAKEMKV_ACCEPT_EULA`.
 2. In Riparr, open Settings → Agents, type a name for the PC (e.g. Laptop) and press
    **Add an agent**. It shows the server address and a token. The token is only shown once.

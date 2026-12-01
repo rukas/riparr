@@ -19,7 +19,7 @@
     <MediaTemplate EmbedCab="yes" />
 
     <!-- The port Riparr listens on (all interfaces). Override with: msiexec /i riparr.msi PORT=5050 -->
-    <Property Id="PORT" Value="5039" Secure="yes" />
+    <Property Id="PORT" Value="5193" Secure="yes" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="Riparr" />

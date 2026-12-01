@@ -9,7 +9,7 @@ namespace Riparr.Agent.Core;
 /// </summary>
 public sealed class AgentSettings
 {
-    /// <summary>The Riparr server's address, e.g. <c>http://192.168.1.10:8080</c>.</summary>
+    /// <summary>The Riparr server's address, e.g. <c>http://192.168.1.10:5193</c>.</summary>
     public string ServerUrl { get; set; } = "";
 
     /// <summary>The pairing token from the server's Agents tab.</summary>
