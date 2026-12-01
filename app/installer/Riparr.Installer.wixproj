@@ -1,0 +1,26 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+
+  <!--
+    Windows installer for Riparr: installs a self-contained win-x64 publish of Riparr.Web to
+    Program Files\Riparr and runs it as the "Riparr" Windows service. Not part of Riparr.slnx (it only
+    builds on Windows). Publish the web app first, then build this with AppDir set to the publish
+    folder. See README.md next to this file for the commands.
+  -->
+  <PropertyGroup>
+    <OutputName>riparr</OutputName>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <Version Condition="'$(Version)' == ''">0.1.0</Version>
+    <DefineConstants>AppDir=$(AppDir);Version=$(Version)</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.Firewall.wixext" Version="5.0.2" />
+    <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
+  </ItemGroup>
+
+  <Target Name="CheckAppDir" BeforeTargets="Build">
+    <Error Condition="'$(AppDir)' == '' Or !Exists('$(AppDir)\Riparr.Web.exe')"
+           Text="Set AppDir to a win-x64 self-contained publish of Riparr.Web (folder with Riparr.Web.exe)." />
+  </Target>
+
+</Project>

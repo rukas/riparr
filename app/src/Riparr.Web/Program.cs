@@ -1,4 +1,4 @@
-using Microsoft.Extensions.Configuration.EnvironmentVariables;
+using Microsoft.Extensions.Hosting.WindowsServices;
 using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
 using Riparr.Infrastructure;
@@ -10,7 +10,28 @@ using Riparr.Web.Configuration;
 using Riparr.Web.Endpoints;
 using Riparr.Web.Services;
 
-var builder = WebApplication.CreateBuilder(args);
+// Where relative paths (DataPath "data", the default Output folders) and the web files resolve from:
+//  - Windows service (the MSI install): the app folder for web files; %ProgramData%\Riparr for data, so it
+//    survives upgrades and isn't under Program Files. A service otherwise starts in System32.
+//  - A published build (the release zip/tar.gz, Docker): its own folder, wherever it's started from.
+//  - dotnet run: unchanged — the project folder, with web files from the static web assets manifest.
+var contentRoot = (string?)null;
+var appDir = AppContext.BaseDirectory;
+if (WindowsServiceHelpers.IsWindowsService())
+{
+    contentRoot = appDir;
+    var serviceHome = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Riparr");
+    Directory.CreateDirectory(serviceHome);
+    Directory.SetCurrentDirectory(serviceHome);
+}
+else if (Directory.Exists(Path.Combine(appDir, "wwwroot")))
+{
+    contentRoot = appDir;
+    Directory.SetCurrentDirectory(appDir);
+}
+
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = contentRoot });
+builder.Services.AddWindowsService(o => o.ServiceName = "Riparr");
 
 // Add services to the container.
 builder.Services.AddRazorComponents()
@@ -27,11 +48,10 @@ var settingsStore = SqliteSettingsStore.ForDataPath(dataPath);
 // environment-variable source (the last one — the host also adds an early, DOTNET_-prefixed env source
 // before appsettings). This puts the DB above appsettings but below env vars: the DB wins over appsettings
 // defaults, but a Riparr__* env var still wins over — and locks — a field in the UI. Reloading (on save)
-// re-reads the table so IOptionsMonitor consumers update without a restart.
+// re-reads the table so IOptionsMonitor consumers update without a restart. Just below the DB sits an
+// optional {DataPath}/appsettings.json that upgrades never replace (see ConfigurationLayering).
 var settingsSource = new SqliteSettingsConfigurationSource(settingsStore);
-var envSourceIndex = LastEnvironmentVariablesSourceIndex(builder.Configuration.Sources);
-if (envSourceIndex >= 0) builder.Configuration.Sources.Insert(envSourceIndex, settingsSource);
-else builder.Configuration.Sources.Add(settingsSource);
+ConfigurationLayering.AddRiparrSources(builder.Configuration.Sources, dataPath, settingsSource);
 
 // Bind app options (appsettings + settings DB + env overrides) and register Riparr services. Mock mode
 // (dev-only flag) swaps in fixture-driven drive/MakeMKV/DiscDB services — read here at startup because
@@ -60,13 +80,6 @@ builder.Services.AddSingleton<RemoteRipService>();
 builder.Services.AddScoped<SettingsWriter>();
 // Shell overlay state (the settings modal), shared between the top bar and any page that raises it.
 builder.Services.AddScoped<UiState>();
-
-static int LastEnvironmentVariablesSourceIndex(IList<IConfigurationSource> sources)
-{
-    for (var i = sources.Count - 1; i >= 0; i--)
-        if (sources[i] is EnvironmentVariablesConfigurationSource) return i;
-    return -1;
-}
 
 var app = builder.Build();
 

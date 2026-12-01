@@ -1,0 +1,126 @@
+name: Release
+
+# On a v* tag, makes sure the tag has a GitHub release (created with generated notes if missing),
+# then attaches:
+#   - RiparrAgent.exe (the remote drive agent, win-x64)
+#   - riparr-<version>-win-x64.zip and riparr-<version>-linux-x64.tar.gz: self-contained builds of
+#     the web app, so people running Riparr without Docker don't need .NET installed.
+#   - riparr-<version>-win-x64.msi: installs that Windows build as the "Riparr" service
+#     (app/installer). MSI versions must be plain numbers, so tags like v1.2.3-beta fail this step.
+# The release is created once, up front, so the parallel upload jobs never race to create it.
+# The Docker image for the tag is built by docker.yml.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build and attach the downloads to (e.g. v0.1.0)
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create the release if it doesn't exist
+        run: |
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --generate-notes --verify-tag
+          fi
+
+  agent:
+    needs: release
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish RiparrAgent.exe
+        shell: pwsh
+        run: |
+          $version = $env:TAG.TrimStart('v')
+          dotnet publish app/src/Riparr.Agent -c Release -r win-x64 -o publish -p:Version=$version
+
+      - name: Attach to the release
+        shell: pwsh
+        run: gh release upload $env:TAG publish/RiparrAgent.exe --clobber
+
+  web:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: win-x64
+            os: windows-latest
+            ext: zip
+          - rid: linux-x64
+            os: ubuntu-latest
+            ext: tar.gz
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      # Not single-file: the app serves wwwroot and its static web assets from disk. Files go in a
+      # riparr-<version>-<rid>/ folder so unpacking doesn't spill into the current directory.
+      - name: Publish Riparr
+        shell: pwsh
+        run: |
+          $version = $env:TAG.TrimStart('v')
+          $name = "riparr-$version-${{ matrix.rid }}"
+          dotnet publish app/src/Riparr.Web -c Release -r ${{ matrix.rid }} --self-contained `
+            -p:Version=$version -o "out/$name"
+          # Dev-only settings and debug symbols (SkiaSharp's alone is ~90 MB) aren't for users.
+          Remove-Item "out/$name/appsettings.Development.json" -ErrorAction SilentlyContinue
+          Get-ChildItem "out/$name" -Recurse -Filter *.pdb | Remove-Item
+          "ARCHIVE=$name.${{ matrix.ext }}" >> $env:GITHUB_ENV
+
+      - name: Package (zip)
+        if: matrix.ext == 'zip'
+        shell: pwsh
+        run: Compress-Archive -Path "out/$($env:ARCHIVE -replace '\.zip$')" -DestinationPath $env:ARCHIVE
+
+      - name: Package (tar.gz)
+        if: matrix.ext == 'tar.gz'
+        # tar keeps the executable bit on Riparr.Web; a zip would lose it.
+        run: tar -czf "$ARCHIVE" -C out "${ARCHIVE%.tar.gz}"
+
+      # The Windows installer (runs Riparr as a service), built from the same publish output.
+      - name: Build the MSI
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          $version = $env:TAG.TrimStart('v')
+          $appDir = Resolve-Path "out/riparr-$version-win-x64"
+          dotnet build app/installer/Riparr.Installer.wixproj -c Release -o msi `
+            -p:AppDir=$appDir -p:Version=$version
+          Move-Item msi/riparr.msi "riparr-$version-win-x64.msi"
+          "MSI=riparr-$version-win-x64.msi" >> $env:GITHUB_ENV
+
+      - name: Attach to the release
+        shell: pwsh
+        run: |
+          $files = @($env:ARCHIVE)
+          if ($env:MSI) { $files += $env:MSI }
+          gh release upload $env:TAG @files --clobber
