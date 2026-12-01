@@ -1,18 +1,21 @@
 name: Home Assistant integration
 
-# HACS requires both of these to pass before the repo can be listed in its default store, and
-# re-runs them on listed repos, so they also run daily to catch new rules.
+# HACS requires the hacs and hassfest jobs to pass before the repo can be listed in its default
+# store, and re-runs them on listed repos, so they also run daily to catch new rules. The tests job
+# runs ha_tests against the minimum HA version in hacs.json.
 on:
   push:
     branches: [main]
     paths:
       - 'custom_components/**'
       - 'hacs.json'
+      - 'ha_tests/**'
       - '.github/workflows/validate-ha.yml'
   pull_request:
     paths:
       - 'custom_components/**'
       - 'hacs.json'
+      - 'ha_tests/**'
       - '.github/workflows/validate-ha.yml'
   schedule:
     - cron: '17 4 * * *'
@@ -34,3 +37,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: home-assistant/actions/hassfest@master
+
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+          cache: pip
+          cache-dependency-path: ha_tests/requirements.txt
+      - run: pip install -r ha_tests/requirements.txt
+      - run: python -m pytest ha_tests -v
