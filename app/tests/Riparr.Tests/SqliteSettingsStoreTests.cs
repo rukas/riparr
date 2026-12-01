@@ -76,16 +76,48 @@ public class SqliteSettingsStoreTests : IDisposable
     [InlineData("Output:MoviesPath", "Riparr__Output__MoviesPath")]
     [InlineData("MakeMkv:MinLengthSeconds", "Riparr__MakeMkv__MinLengthSeconds")]
     [InlineData("DataPath", "Riparr__DataPath")]
-    public void SettingKeys_maps_a_sub_key_to_its_environment_variable(string subKey, string expected)
+    public void SettingKeys_maps_a_sub_key_to_its_long_environment_variable(string subKey, string expected)
     {
-        Assert.Equal(expected, SettingKeys.EnvVarName(subKey));
+        Assert.Equal(expected, SettingKeys.LongEnvVarName(subKey));
+    }
+
+    // The Settings page names the variable that locks a field: the long one when it's set, else the short one.
+    [Theory]
+    [InlineData("Plex:Token", null, "PLEX_TOKEN")]
+    [InlineData("Plex:Token", "", "PLEX_TOKEN")]
+    [InlineData("Plex:Token", "abc", "Riparr__Plex__Token")]
+    [InlineData("Output:MoviesPath", null, "Riparr__Output__MoviesPath")]
+    public void SettingKeys_names_the_variable_to_show(string subKey, string? longValue, string expected)
+    {
+        var env = new Dictionary<string, string?> { [SettingKeys.LongEnvVarName(subKey)] = longValue };
+        Assert.Equal(expected, SettingKeys.EnvVarName(subKey, n => env.GetValueOrDefault(n)));
+    }
+
+    [Theory]
+    [InlineData("Riparr__Plex__Token", "abc", true)]
+    [InlineData("PLEX_TOKEN", "abc", true)]
+    [InlineData("PLEX_TOKEN", "", false)]
+    [InlineData("PLEX_URL", "http://plex", false)]
+    public void SettingKeys_locks_on_the_long_or_short_name(string name, string value, bool locked)
+    {
+        var env = new Dictionary<string, string?> { [name] = value };
+        Assert.Equal(locked, SettingKeys.IsEnvLocked("Plex:Token", n => env.GetValueOrDefault(n)));
+    }
+
+    // Short names are what people type into Docker and Unraid: each one unique, upper-case, no prefix.
+    [Fact]
+    public void SettingKeys_short_names_are_unique_upper_snake_case()
+    {
+        var names = SettingKeys.ShortNames.Values.ToList();
+        Assert.Equal(names.Count, names.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.All(names, n => Assert.Matches("^[A-Z][A-Z0-9_]*$", n));
     }
 
     [Fact]
     public void SettingKeys_detects_a_present_environment_override()
     {
         const string key = "Output:MoviesPath";
-        var envName = SettingKeys.EnvVarName(key);
+        var envName = SettingKeys.LongEnvVarName(key);
         try
         {
             Environment.SetEnvironmentVariable(envName, "/movies");

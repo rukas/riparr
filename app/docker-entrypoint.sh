@@ -274,12 +274,13 @@ EOF
     cp -a "$cached/usr/." /usr/
     ldconfig
 }
-# A server whose drives are all on Riparr Agents (Riparr__Drives__Local=false) never runs MakeMKV itself:
+# A server whose drives are all on Riparr Agents (USE_LOCAL_DRIVES=false) never runs MakeMKV itself:
 # each agent PC has its own MakeMKV and key. Skip the download, the build and the EULA then.
-case "$(printf '%s' "${Riparr__Drives__Local:-true}" | tr '[:upper:]' '[:lower:]')" in
+# The long name Riparr__Drives__Local wins over USE_LOCAL_DRIVES, as it does in the app; blank means unset.
+case "$(printf '%s' "${Riparr__Drives__Local:-${USE_LOCAL_DRIVES:-true}}" | tr '[:upper:]' '[:lower:]')" in
     false|0|no)
         LOCAL_DRIVES=no
-        echo "Riparr__Drives__Local=false: the drives are on Riparr Agents, so MakeMKV isn't set up in this container."
+        echo "USE_LOCAL_DRIVES=false: the drives are on Riparr Agents, so MakeMKV isn't set up in this container."
         ;;
     *) LOCAL_DRIVES=yes ;;
 esac

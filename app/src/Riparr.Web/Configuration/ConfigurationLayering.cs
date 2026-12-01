@@ -41,24 +41,34 @@ internal static class ConfigurationLayering
     }
 
     /// <summary>
-    /// Swaps the application's environment-variable source for one that skips blank <c>Riparr__*</c>
-    /// variables, so a variable set to an empty string counts as unset: it doesn't override the settings
-    /// database, and <see cref="Riparr.Core.Configuration.SettingKeys.IsEnvLocked"/> doesn't lock its field.
-    /// Unraid passes every template variable to the container, filled in or not, which is why this matters.
+    /// Swaps the application's environment-variable source for Riparr's own, which:
+    /// <list type="bullet">
+    ///   <item>skips blank <c>Riparr__*</c> variables, so a variable set to an empty string counts as unset: it
+    ///         doesn't override the settings database, and
+    ///         <see cref="Riparr.Core.Configuration.SettingKeys.IsEnvLocked(string)"/> doesn't lock its field.
+    ///         Unraid passes every template variable to the container, filled in or not, which is why this
+    ///         matters;</item>
+    ///   <item>reads the short names (<c>PLEX_TOKEN</c>) in
+    ///         <see cref="Riparr.Core.Configuration.SettingKeys.ShortNames"/>, skipping blank ones too. A
+    ///         non-blank long name (<c>Riparr__Plex__Token</c>) wins over the short one.</item>
+    /// </list>
+    /// <paramref name="env"/> reads a short name's value (the process environment when null); tests pass their own.
     /// </summary>
-    public static void IgnoreBlankRiparrVariables(IList<IConfigurationSource> sources)
+    public static void IgnoreBlankRiparrVariables(IList<IConfigurationSource> sources, Func<string, string?>? env = null)
     {
         var index = LastEnvironmentVariablesSourceIndex(sources);
         if (index < 0) return;
         var prefix = ((EnvironmentVariablesConfigurationSource)sources[index]).Prefix;
-        sources[index] = new NonBlankRiparrEnvironmentSource { Prefix = prefix };
+        sources[index] = new RiparrEnvironmentSource { Prefix = prefix, Env = env ?? Environment.GetEnvironmentVariable };
     }
 
-    private sealed class NonBlankRiparrEnvironmentSource : EnvironmentVariablesConfigurationSource, IConfigurationSource
+    private sealed class RiparrEnvironmentSource : EnvironmentVariablesConfigurationSource, IConfigurationSource
     {
-        IConfigurationProvider IConfigurationSource.Build(IConfigurationBuilder builder) => new Provider(Prefix);
+        public required Func<string, string?> Env { get; init; }
 
-        private sealed class Provider(string? prefix) : EnvironmentVariablesConfigurationProvider(prefix)
+        IConfigurationProvider IConfigurationSource.Build(IConfigurationBuilder builder) => new Provider(Prefix, Env);
+
+        private sealed class Provider(string? prefix, Func<string, string?> env) : EnvironmentVariablesConfigurationProvider(prefix)
         {
             public override void Load()
             {
@@ -66,6 +76,14 @@ internal static class ConfigurationLayering
                 foreach (var key in Data.Keys.ToList())
                     if (string.IsNullOrEmpty(Data[key]) && key.StartsWith(RiparrSectionPrefix, StringComparison.OrdinalIgnoreCase))
                         Data.Remove(key);
+
+                foreach (var (subKey, shortName) in Riparr.Core.Configuration.SettingKeys.ShortNames)
+                {
+                    var key = RiparrSectionPrefix + subKey;
+                    if (Data.ContainsKey(key)) continue; // the long name is set, and it wins
+                    var value = env(shortName);
+                    if (!string.IsNullOrEmpty(value)) Data[key] = value;
+                }
             }
         }
     }
