@@ -222,7 +222,9 @@ Log On tab set it to run as your own Windows account.
 Riparr keeps its settings and history in the `data` folder next to `Riparr.Web`. Keep that folder
 when you update to a new release.
 
-**Checking a download:** each release has a `SHA256SUMS` file listing the hash of every download.
+**Checking a download:** the Windows downloads are code-signed (see the
+[code signing policy](#code-signing-policy)). Each release also has a `SHA256SUMS` file listing
+the hash of every download.
 GitHub also records that each download was built from this repo by its release workflow. With the
 [GitHub CLI](https://cli.github.com/) you can check that yourself, for example:
 
@@ -297,6 +299,41 @@ troubleshooting section first, then open an issue on
 Riparr is meant for making backups of discs you own, where the law where you live allows it.
 It isn't meant for piracy or copyright infringement, and you're responsible for making sure
 your use of Riparr is legal where you are.
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org).
+
+The Windows downloads (the MSI, the zip and `RiparrAgent.exe`) are signed so Windows can tell they
+really come from this project. Each one is built from this repository by the
+[release workflow](.github/workflows/release.yml) on GitHub's own build machines, and only
+Riparr's own files are signed. The third-party libraries inside are left as their makers shipped
+them.
+
+Riparr is made by one person, so all three roles are the same account:
+
+- Committers and reviewers: [rukas](https://github.com/rukas)
+- Approvers: [rukas](https://github.com/rukas), who approves every release before it's signed
+
+### Privacy
+
+Riparr has no analytics or telemetry, and nothing is sent to the project. It talks to these
+services so it can do its job:
+
+- [TheDiscDB](https://thediscdb.com/), to recognise a disc from its file sizes or barcode. When you
+  choose to contribute a disc, Riparr sends that disc's details there under your TheDiscDB account.
+- [TMDB](https://www.themoviedb.org/), to look up titles and posters.
+- [UPCitemdb](https://www.upcitemdb.com/), to name a barcode TheDiscDB doesn't know.
+- [Plex](https://www.plex.tv/), only if you sign in to Plex in Riparr, to read your watchlist and
+  library.
+- The AI service you pick under Settings → AI, only if you turn it on. It gets the screenshots and
+  details of the disc you're naming. See [Gemini](https://policies.google.com/privacy) and
+  [OpenAI](https://openai.com/policies/privacy-policy/), or your own server.
+- [makemkv.com](https://www.makemkv.com/), from the Docker image only, to download MakeMKV.
+
+The remote drive agent only talks to the Riparr server you point it at. Each service has its own
+privacy policy, linked above.
 
 ## Development
 

@@ -8,6 +8,12 @@ name: Release
 #   - riparr-<version>-win-x64.msi: installs that Windows build as the "Riparr" service
 #     (app/installer). MSI versions must be plain numbers, so tags like v1.2.3-beta fail this step.
 # The release is created once, up front, so the parallel upload jobs never race to create it.
+#
+# The Windows files are code-signed through SignPath (free certificate from SignPath Foundation)
+# once the SIGNPATH_* repository variables and secret exist; until then they ship unsigned. All of
+# them go in one signing request, so a release needs one approval in SignPath. The artifact
+# configuration that request uses is kept in .signpath/artifact-configuration.xml.
+#
 # Every download gets a GitHub build attestation (check one with `gh attestation verify <file> -R
 # rukas/riparr`), and a last job adds SHA256SUMS covering them all.
 # The Docker image for the tag is built by docker.yml.
@@ -47,15 +53,19 @@ jobs:
             echo "::warning file=custom_components/riparr/manifest.json::manifest.json version is $manifest but the tag is $TAG"
           fi
 
+      # SignPath Foundation asks for the code signing policy to be linked from release pages.
       - name: Create the release if it doesn't exist
         run: |
           if ! gh release view "$TAG" > /dev/null 2>&1; then
-            gh release create "$TAG" --generate-notes --verify-tag
+            gh release create "$TAG" --generate-notes --verify-tag \
+              --notes "[Code signing policy](https://github.com/$GH_REPO#code-signing-policy)"
           fi
 
-  agent:
+  windows:
     needs: release
     runs-on: windows-latest
+    env:
+      SIGN: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -66,34 +76,94 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Publish RiparrAgent.exe
+      # Everything to sign is gathered in stage/ under fixed names (the artifact configuration
+      # matches on them): RiparrAgent.exe, web/ and riparr.msi. The web build is not single-file:
+      # the app serves wwwroot and its static web assets from disk.
+      - name: Publish the agent and the web app
         shell: pwsh
         run: |
           $version = $env:TAG.TrimStart('v')
-          dotnet publish app/src/Riparr.Agent -c Release -r win-x64 -o publish -p:Version=$version
+          "VERSION=$version" >> $env:GITHUB_ENV
+          dotnet publish app/src/Riparr.Agent -c Release -r win-x64 -o build/agent -p:Version=$version
+          dotnet publish app/src/Riparr.Web -c Release -r win-x64 --self-contained `
+            -p:Version=$version -o stage/web
+          # Dev-only settings and debug symbols (SkiaSharp's alone is ~90 MB) aren't for users.
+          Remove-Item stage/web/appsettings.Development.json -ErrorAction SilentlyContinue
+          Get-ChildItem stage/web -Recurse -Filter *.pdb | Remove-Item
+          Copy-Item build/agent/RiparrAgent.exe stage/
+
+      # The Windows installer (runs Riparr as a service), built from the same publish output. Its
+      # files are signed inside the MSI by the same signing request that signs the MSI itself.
+      - name: Build the MSI
+        shell: pwsh
+        run: |
+          $appDir = Resolve-Path stage/web
+          dotnet build app/installer/Riparr.Installer.wixproj -c Release -o build/msi `
+            -p:AppDir=$appDir -p:Version=$env:VERSION
+          Copy-Item build/msi/riparr.msi stage/
+
+      - name: Upload the unsigned files for SignPath
+        if: env.SIGN == 'true'
+        id: unsigned
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-unsigned
+          path: stage/
+          if-no-files-found: error
+          overwrite: true
+
+      # Waits while the request sits for manual approval in SignPath (each release needs one).
+      # If it times out, approve the request and re-run this job.
+      - name: Sign with SignPath
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'riparr' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+          parameters: |
+            version: ${{ toJSON(env.VERSION) }}
+
+      - name: Use the signed files
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          Remove-Item stage -Recurse -Force
+          Move-Item signed stage
+          $files = @('stage/RiparrAgent.exe', 'stage/riparr.msi', 'stage/web/Riparr.Web.exe') +
+            (Get-ChildItem stage/web -Filter 'Riparr.*.dll').FullName
+          $bad = $files | Get-AuthenticodeSignature | Where-Object Status -ne 'Valid'
+          if ($bad) { $bad | Format-Table Path, Status, StatusMessage -AutoSize | Out-String | Write-Host; exit 1 }
+
+      # Files go in a riparr-<version>-win-x64/ folder so unpacking doesn't spill into the current
+      # directory.
+      - name: Package
+        shell: pwsh
+        run: |
+          $name = "riparr-$env:VERSION-win-x64"
+          New-Item -ItemType Directory dist | Out-Null
+          Rename-Item stage/web $name
+          Compress-Archive -Path "stage/$name" -DestinationPath "dist/$name.zip"
+          Move-Item stage/riparr.msi "dist/$name.msi"
+          Move-Item stage/RiparrAgent.exe dist/
 
       - name: Attest
         uses: actions/attest@v4
         with:
-          subject-path: publish/RiparrAgent.exe
+          subject-path: dist/*
 
       - name: Attach to the release
         shell: pwsh
-        run: gh release upload $env:TAG publish/RiparrAgent.exe --clobber
+        run: gh release upload $env:TAG (Get-ChildItem dist).FullName --clobber
 
-  web:
+  linux:
     needs: release
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - rid: win-x64
-            os: windows-latest
-            ext: zip
-          - rid: linux-x64
-            os: ubuntu-latest
-            ext: tar.gz
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -104,64 +174,30 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      # Not single-file: the app serves wwwroot and its static web assets from disk. Files go in a
-      # riparr-<version>-<rid>/ folder so unpacking doesn't spill into the current directory.
       - name: Publish Riparr
-        shell: pwsh
         run: |
-          $version = $env:TAG.TrimStart('v')
-          $name = "riparr-$version-${{ matrix.rid }}"
-          dotnet publish app/src/Riparr.Web -c Release -r ${{ matrix.rid }} --self-contained `
-            -p:Version=$version -o "out/$name"
-          # Dev-only settings and debug symbols (SkiaSharp's alone is ~90 MB) aren't for users.
-          Remove-Item "out/$name/appsettings.Development.json" -ErrorAction SilentlyContinue
-          Get-ChildItem "out/$name" -Recurse -Filter *.pdb | Remove-Item
-          "ARCHIVE=$name.${{ matrix.ext }}" >> $env:GITHUB_ENV
+          version="${TAG#v}"
+          name="riparr-$version-linux-x64"
+          dotnet publish app/src/Riparr.Web -c Release -r linux-x64 --self-contained \
+            -p:Version="$version" -o "out/$name"
+          rm -f "out/$name/appsettings.Development.json"
+          find "out/$name" -name '*.pdb' -delete
+          # tar keeps the executable bit on Riparr.Web; a zip would lose it.
+          tar -czf "$name.tar.gz" -C out "$name"
+          echo "ARCHIVE=$name.tar.gz" >> "$GITHUB_ENV"
 
-      - name: Package (zip)
-        if: matrix.ext == 'zip'
-        shell: pwsh
-        run: Compress-Archive -Path "out/$($env:ARCHIVE -replace '\.zip$')" -DestinationPath $env:ARCHIVE
-
-      - name: Package (tar.gz)
-        if: matrix.ext == 'tar.gz'
-        # tar keeps the executable bit on Riparr.Web; a zip would lose it.
-        run: tar -czf "$ARCHIVE" -C out "${ARCHIVE%.tar.gz}"
-
-      # The Windows installer (runs Riparr as a service), built from the same publish output.
-      - name: Build the MSI
-        if: matrix.rid == 'win-x64'
-        shell: pwsh
-        run: |
-          $version = $env:TAG.TrimStart('v')
-          $appDir = Resolve-Path "out/riparr-$version-win-x64"
-          dotnet build app/installer/Riparr.Installer.wixproj -c Release -o msi `
-            -p:AppDir=$appDir -p:Version=$version
-          Move-Item msi/riparr.msi "riparr-$version-win-x64.msi"
-          "MSI=riparr-$version-win-x64.msi" >> $env:GITHUB_ENV
-
-      - name: Attest the archive
+      - name: Attest
         uses: actions/attest@v4
         with:
           subject-path: ${{ env.ARCHIVE }}
 
-      - name: Attest the MSI
-        if: matrix.rid == 'win-x64'
-        uses: actions/attest@v4
-        with:
-          subject-path: ${{ env.MSI }}
-
       - name: Attach to the release
-        shell: pwsh
-        run: |
-          $files = @($env:ARCHIVE)
-          if ($env:MSI) { $files += $env:MSI }
-          gh release upload $env:TAG @files --clobber
+        run: gh release upload "$TAG" "$ARCHIVE" --clobber
 
   # One checksum file for everything the jobs above attached, for people who'd rather compare a
   # hash than install the GitHub CLI. Built from the uploaded files, so it matches what users get.
   checksums:
-    needs: [agent, web]
+    needs: [windows, linux]
     runs-on: ubuntu-latest
     steps:
       - name: Write and attach SHA256SUMS
