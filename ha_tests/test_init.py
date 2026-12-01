@@ -317,3 +317,27 @@ async def test_cant_rip_reports_the_docker_makemkv_install(
     assert problem.attributes["makemkv_version"] == "2.0.0"
     assert problem.attributes["makemkv_install"] == "failed"
     assert problem.attributes["makemkv_install_message"].startswith("Couldn't install MakeMKV 9.9.9")
+
+
+async def test_only_drives_riparr_no_longer_reports_can_be_deleted(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_riparr: Any
+) -> None:
+    """A drive that's gone for good (unplugged, or a hardware id that changed) can be deleted from its device page."""
+    from custom_components.riparr import async_remove_config_entry_device
+
+    await _setup(hass, config_entry)
+    devices = dr.async_get(hass)
+    entry_id = config_entry.entry_id
+    server = devices.async_get_device(identifiers={server_identifier(entry_id)})
+    current = devices.async_get_device(identifiers={drive_identifier(entry_id, HW0)})
+    by_position = devices.async_get_device(identifiers={drive_identifier(entry_id, "1")})
+    stale = devices.async_get_or_create(
+        config_entry_id=entry_id,
+        identifiers={drive_identifier(entry_id, "OLD-DRIVE#123")},
+        name="Riparr drive Blu-ray (Top)",
+    )
+
+    assert not await async_remove_config_entry_device(hass, config_entry, server)
+    assert not await async_remove_config_entry_device(hass, config_entry, current)
+    assert not await async_remove_config_entry_device(hass, config_entry, by_position)
+    assert await async_remove_config_entry_device(hass, config_entry, stale)

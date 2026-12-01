@@ -50,6 +50,7 @@ Each drive's device is named after the alias you give it in Riparr (the drive's 
 or its drive letter when it has none, and follows a rename. Drives are tracked by hardware id, so a drive
 keeps its entities when its letter changes or USB drives are replugged. The device shows the drive's make,
 model, firmware and serial.
+A drive Riparr no longer sees can be deleted from its device page (⋮ → Delete).
 
 | Entity | What it shows |
 |---|---|
