@@ -1,0 +1,87 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:fw="http://wixtoolset.org/schemas/v4/wxs/firewall"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+
+  <!--
+    UpgradeCode must never change: it's how a newer MSI finds and replaces an older install in place.
+    Data lives in %ProgramData%\Riparr (chosen by the app when it runs as a service), which the MSI never
+    touches, so settings and history survive upgrades and uninstalls.
+  -->
+  <Package Name="Riparr"
+           Manufacturer="Riparr"
+           Version="$(var.Version)"
+           UpgradeCode="7C3CFD4C-F4D6-47C1-8B91-3EE26B0FC56D"
+           Scope="perMachine">
+
+    <!-- Same-version installs replace each other instead of piling up side by side; older ones are refused. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of Riparr is already installed. Uninstall it first if you want this older one." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- The port Riparr listens on (all interfaces). Override with: msiexec /i riparr.msi PORT=5050 -->
+    <Property Id="PORT" Value="5039" Secure="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Riparr" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <Feature Id="Main">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="Service" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Package>
+
+  <Fragment>
+    <!-- Everything in the publish folder except the exe, which belongs to the service component. -->
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(var.AppDir)\**">
+        <Exclude Files="$(var.AppDir)\Riparr.Web.exe" />
+        <Exclude Files="$(var.AppDir)\appsettings.Development.json" />
+        <Exclude Files="$(var.AppDir)\**\*.pdb" />
+      </Files>
+    </ComponentGroup>
+
+    <!--
+      LocalSystem so the service can read the optical drives and run MakeMKV. Mapped drive letters
+      belong to a user's logon, so the service can't see them: library folders on a NAS need a UNC path
+      (\\server\share). Off a domain, LocalSystem reaches shares anonymously; for shares that need a
+      login, the user switches the service's Log On account to their own.
+    -->
+    <Component Id="Service" Directory="INSTALLFOLDER">
+      <File Id="RiparrExe" Source="$(var.AppDir)\Riparr.Web.exe" KeyPath="yes" />
+      <ServiceInstall Name="Riparr"
+                      DisplayName="Riparr"
+                      Description="Rips discs with MakeMKV and files them into your Plex library."
+                      Type="ownProcess"
+                      Start="auto"
+                      ErrorControl="normal"
+                      Account="LocalSystem"
+                      Arguments="--urls http://0.0.0.0:[PORT]">
+        <!--
+          Restart a minute after any failure; the failure count resets after a day. util:ServiceConfig
+          sets the actions (WiX's advice over the MSI tables). The core ServiceConfig only sets the flag
+          that also counts the app stopping itself with an error as a failure (the .NET host does that
+          when a background service throws), which util:ServiceConfig can't set.
+        -->
+        <util:ServiceConfig FirstFailureActionType="restart"
+                            SecondFailureActionType="restart"
+                            ThirdFailureActionType="restart"
+                            RestartServiceDelayInSeconds="60"
+                            ResetPeriodInDays="1" />
+        <ServiceConfig OnInstall="yes" OnReinstall="yes" FailureActionsWhen="failedToStopOrReturnedError" />
+      </ServiceInstall>
+      <ServiceControl Id="RiparrService" Name="Riparr" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+      <fw:FirewallException Id="RiparrPort" Name="Riparr" Port="[PORT]" Protocol="tcp" Scope="any" Profile="private" />
+    </Component>
+
+    <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder">
+      <util:InternetShortcut Id="RiparrUrl" Name="Riparr" Target="http://localhost:[PORT]" Directory="ProgramMenuFolder"
+                             IconFile="[#RiparrExe]" IconIndex="0" />
+      <!-- Windows Installer wants an HKCU key path for anything under the Start menu, even per-machine. -->
+      <RegistryValue Root="HKCU" Key="Software\Riparr" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+  </Fragment>
+
+</Wix>

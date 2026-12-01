@@ -60,4 +60,35 @@ public class MockFixtureProviderTests
             Assert.Equal(dbDisc.ContentHash, hash);
         }
     }
+
+    [Fact]
+    public async Task Agent_drives_hold_other_films_that_the_server_mock_recognises_by_hash()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "Riparr-mock-tests", Guid.NewGuid().ToString("N"));
+        var agent = new MockFixtureProvider(
+            TestOptionsMonitor.Of(new RiparrOptions { DataPath = dir, Mock = new MockOptions { AgentDrives = true } }),
+            NullLogger<MockFixtureProvider>.Instance);
+        var server = new MockDiscDbClient(MockTestHelpers.DefaultProvider());
+
+        var titles = new List<string>();
+        foreach (var d in agent.Fixture.Drives)
+        {
+            var hash = Core.Hashing.DiscContentHasher.ComputeHash(
+                d.Disc.Structure.Select(f => new Core.Models.DiscFile(f.Path, f.Size)));
+            var match = await server.GetByContentHashAsync(hash);
+            titles.Add(match!.MediaItem!.Title!);
+        }
+
+        Assert.Equal(["The Matrix", "Blade Runner"], titles);
+    }
+
+    [Fact]
+    public async Task Unknown_hash_still_gets_the_canned_release()
+    {
+        var server = new MockDiscDbClient(MockTestHelpers.DefaultProvider());
+
+        var match = await server.GetByContentHashAsync("not-a-known-hash");
+
+        Assert.Equal("Dune: Part Two", match!.MediaItem!.Title);
+    }
 }

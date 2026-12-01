@@ -15,10 +15,16 @@ namespace Riparr.Infrastructure.Mock;
 /// misses → the resolver falls back to a disc-label release → the "no DiscDB match" UI.
 /// </param>
 /// <param name="DiscDbMatch">The canned resolved release (a serialized <see cref="ReleaseResult"/>).</param>
+/// <param name="MoreMatches">
+/// Other releases the mock DiscDB knows. A content-hash or UPC lookup returns the release whose disc
+/// hash or UPC matches, from these or <paramref name="DiscDbMatch"/>; anything else still gets
+/// <paramref name="DiscDbMatch"/>.
+/// </param>
 public sealed record MockFixture(
     List<MockDriveFixture> Drives,
     bool MatchEnabled = true,
-    ReleaseResult? DiscDbMatch = null);
+    ReleaseResult? DiscDbMatch = null,
+    List<ReleaseResult>? MoreMatches = null);
 
 /// <summary>A virtual optical drive and the disc currently in it.</summary>
 public sealed record MockDriveFixture(

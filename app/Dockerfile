@@ -7,7 +7,7 @@
 #   docker buildx build --platform linux/amd64 -t riparr -f app/Dockerfile app
 #
 # Runtime expects an optical drive passed through (`--device=/dev/sr0`), the library volumes, a /config
-# volume and MAKEMKV_ACCEPT_EULA=yes. See app/unraid/riparr.xml for the Unraid Community-Apps template.
+# volume and MAKEMKV_ACCEPT_EULA=yes. The Unraid template lives in github.com/rukas/unraid-templates.
 
 # ---------------------------------------------------------------------------
 # Stage 1 — publish the .NET app.
@@ -24,7 +24,10 @@ COPY src/Riparr.Web/Riparr.Web.csproj src/Riparr.Web/
 RUN dotnet restore src/Riparr.Web/Riparr.Web.csproj
 
 COPY src/ src/
-RUN dotnet publish src/Riparr.Web/Riparr.Web.csproj -c Release -o /app/publish --no-restore
+# The release tag's version (docker.yml passes it); empty keeps <Version> from the project file.
+ARG RIPARR_VERSION=
+RUN dotnet publish src/Riparr.Web/Riparr.Web.csproj -c Release -o /app/publish --no-restore \
+    ${RIPARR_VERSION:+-p:Version=$RIPARR_VERSION}
 
 # ---------------------------------------------------------------------------
 # Stage 2 — runtime.

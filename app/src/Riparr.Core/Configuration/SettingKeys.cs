@@ -13,7 +13,8 @@ public static class SettingKeys
     public static string EnvVarName(string subKey) =>
         $"{RiparrOptions.SectionName}__{subKey.Replace(":", "__")}";
 
-    /// <summary>Whether an environment variable currently overrides (and therefore locks) this setting.</summary>
+    /// <summary>Whether an environment variable currently overrides (and therefore locks) this setting. A blank
+    /// variable doesn't count: the configuration skips it too (Unraid passes template variables left empty).</summary>
     public static bool IsEnvLocked(string subKey) =>
-        Environment.GetEnvironmentVariable(EnvVarName(subKey)) is not null;
+        !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(EnvVarName(subKey)));
 }
