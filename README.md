@@ -1,9 +1,11 @@
 # Riparr
 
 [![Latest release](https://img.shields.io/github/v/release/rukas/riparr?sort=semver)](https://github.com/rukas/riparr/releases/latest)
+[![Build](https://github.com/rukas/riparr/actions/workflows/dotnet.yml/badge.svg?branch=main)](https://github.com/rukas/riparr/actions/workflows/dotnet.yml)
 [![Docker image](https://github.com/rukas/riparr/actions/workflows/docker.yml/badge.svg?branch=main)](https://github.com/rukas/riparr/pkgs/container/riparr)
 [![License: GPL v3](https://img.shields.io/github/license/rukas/riparr)](LICENSE)
 [![HACS: custom repository](https://img.shields.io/badge/HACS-custom%20repository-41BDF5)](custom_components/riparr/README.md)
+[![Unraid: Community Apps](https://img.shields.io/badge/Unraid-Community%20Apps-F15A2C)](https://github.com/rukas/unraid-templates)
 
 Riparr rips your Blu-rays, DVDs and 4K UHD discs and files them into your Plex or Jellyfin
 library with the right names. Put a disc in, check what it found, and press Rip.
