@@ -8,6 +8,8 @@ name: Release
 #   - riparr-<version>-win-x64.msi: installs that Windows build as the "Riparr" service
 #     (app/installer). MSI versions must be plain numbers, so tags like v1.2.3-beta fail this step.
 # The release is created once, up front, so the parallel upload jobs never race to create it.
+# Every download gets a GitHub build attestation (check one with `gh attestation verify <file> -R
+# rukas/riparr`), and a last job adds SHA256SUMS covering them all.
 # The Docker image for the tag is built by docker.yml.
 on:
   push:
@@ -20,6 +22,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write      # build attestations sign through GitHub's Sigstore OIDC token
+  attestations: write
 
 env:
   TAG: ${{ inputs.tag || github.ref_name }}
@@ -67,6 +71,11 @@ jobs:
         run: |
           $version = $env:TAG.TrimStart('v')
           dotnet publish app/src/Riparr.Agent -c Release -r win-x64 -o publish -p:Version=$version
+
+      - name: Attest
+        uses: actions/attest@v4
+        with:
+          subject-path: publish/RiparrAgent.exe
 
       - name: Attach to the release
         shell: pwsh
@@ -131,9 +140,33 @@ jobs:
           Move-Item msi/riparr.msi "riparr-$version-win-x64.msi"
           "MSI=riparr-$version-win-x64.msi" >> $env:GITHUB_ENV
 
+      - name: Attest the archive
+        uses: actions/attest@v4
+        with:
+          subject-path: ${{ env.ARCHIVE }}
+
+      - name: Attest the MSI
+        if: matrix.rid == 'win-x64'
+        uses: actions/attest@v4
+        with:
+          subject-path: ${{ env.MSI }}
+
       - name: Attach to the release
         shell: pwsh
         run: |
           $files = @($env:ARCHIVE)
           if ($env:MSI) { $files += $env:MSI }
           gh release upload $env:TAG @files --clobber
+
+  # One checksum file for everything the jobs above attached, for people who'd rather compare a
+  # hash than install the GitHub CLI. Built from the uploaded files, so it matches what users get.
+  checksums:
+    needs: [agent, web]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Write and attach SHA256SUMS
+        run: |
+          mkdir dist && cd dist
+          gh release download "$TAG" -p '*.exe' -p '*.zip' -p '*.msi' -p '*.tar.gz'
+          sha256sum -- * | tee SHA256SUMS
+          gh release upload "$TAG" SHA256SUMS --clobber

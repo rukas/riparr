@@ -222,6 +222,16 @@ Log On tab set it to run as your own Windows account.
 Riparr keeps its settings and history in the `data` folder next to `Riparr.Web`. Keep that folder
 when you update to a new release.
 
+**Checking a download:** each release has a `SHA256SUMS` file listing the hash of every download.
+GitHub also records that each download was built from this repo by its release workflow. With the
+[GitHub CLI](https://cli.github.com/) you can check that yourself, for example:
+
+```bash
+gh attestation verify riparr-0.2.0-win-x64.msi -R rukas/riparr
+```
+
+The same works for the Docker image: `gh attestation verify oci://ghcr.io/rukas/riparr:latest -R rukas/riparr`.
+
 You can also build it yourself with the [.NET 10 SDK](https://dotnet.microsoft.com/): `git clone`
 this repo and run `dotnet run --project app/src/Riparr.Web`.
 
