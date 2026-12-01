@@ -2,10 +2,9 @@
 <!--
   Unraid Community-Applications template for Riparr.
 
-  The URLs below point at rukas/riparr. Icon and TemplateURL are raw GitHub links, so they only
-  load once the repo is public, and Repository (ghcr.io/rukas/riparr) needs the image published
-  first (issue #10). The icon is riparr-icon.png next to this file, rendered from
-  app/src/Riparr.Web/wwwroot/favicon.svg at 512x512.
+  The URLs below point at rukas/riparr. The image is published to ghcr.io/rukas/riparr by the
+  Docker workflow: :latest is the newest release, :edge follows main. The icon is riparr-icon.png
+  next to this file, rendered from app/src/Riparr.Web/wwwroot/favicon.svg at 512x512.
 
   Hardware: this app needs an optical drive passed through. The default
   ExtraParams passes /dev/sr0 — change it if your drive is a different node

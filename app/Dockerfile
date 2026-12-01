@@ -24,7 +24,10 @@ COPY src/Riparr.Web/Riparr.Web.csproj src/Riparr.Web/
 RUN dotnet restore src/Riparr.Web/Riparr.Web.csproj
 
 COPY src/ src/
-RUN dotnet publish src/Riparr.Web/Riparr.Web.csproj -c Release -o /app/publish --no-restore
+# The release tag's version (docker.yml passes it); empty keeps <Version> from the project file.
+ARG RIPARR_VERSION=
+RUN dotnet publish src/Riparr.Web/Riparr.Web.csproj -c Release -o /app/publish --no-restore \
+    ${RIPARR_VERSION:+-p:Version=$RIPARR_VERSION}
 
 # ---------------------------------------------------------------------------
 # Stage 2 — runtime.

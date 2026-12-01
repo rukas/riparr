@@ -1,3 +1,4 @@
+@using System.Reflection
 @using Riparr.Core.Abstractions
 @using Riparr.Infrastructure.Services
 @using Riparr.Web.Components.Settings
@@ -194,8 +195,10 @@
 <SettingsModal />
 
 @code {
-    // Stub — wire to the real build version later (e.g. <Version> in Riparr.Web.csproj / assembly info).
-    private const string Version = "v0.0.0-dev";
+    // <Version> in Riparr.Web.csproj, without the +commit suffix the SDK adds.
+    private static readonly string Version = "v" + (typeof(TopBar).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+        .Split('+')[0] ?? "0.0.0");
 
     [Inject] private IWebHostEnvironment Env { get; set; } = default!;
     [Inject] private IReleaseStore ReleaseStore { get; set; } = default!;
