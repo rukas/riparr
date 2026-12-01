@@ -47,10 +47,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential pkg-config libc6-dev libssl-dev libexpat1-dev libavcodec-dev zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# The MakeMKV version the entrypoint downloads, and its tarballs' checksums. Older releases stay
-# downloadable from makemkv.com's /download/old/, so this pin keeps working; the weekly
-# makemkv-update workflow proposes bumps to this line and makemkv.sha256 together.
+# The MakeMKV version the entrypoint installs by default, and its tarballs' checksums. Older releases
+# stay downloadable from makemkv.com's /download/old/, so this pin keeps working; the weekly
+# makemkv-update workflow proposes bumps to this line and makemkv.sha256 together. A user picks another
+# version with MAKEMKV_VERSION at run time (blank = this pin), and the next start installs it.
 ARG MAKEMKV_VERSION=2.0.0
+ENV MAKEMKV_PINNED_VERSION=${MAKEMKV_VERSION}
 COPY makemkv.sha256 /usr/local/share/riparr/makemkv.sha256
 
 WORKDIR /app

@@ -34,6 +34,7 @@ public sealed class StatusSnapshotService
     private readonly IReadOnlyList<IReleaseTaskSource> _tasks;
     private readonly Jobs.RipQueuePause? _pause;
     private readonly Agents.AgentRegistry? _agents;
+    private readonly MakeMkv.MakeMkvInstallStatusStore? _install;
     private (StatusReleaseCounts Counts, StatusLastRip? LastRip, IReadOnlyDictionary<Guid, string> Names, DateTimeOffset At)? _releaseCache;
 
     public StatusSnapshotService(
@@ -45,8 +46,10 @@ public sealed class StatusSnapshotService
         RiparrEventHub hub,
         IEnumerable<IReleaseTaskSource>? tasks = null,
         Jobs.RipQueuePause? pause = null,
-        Agents.AgentRegistry? agents = null)
+        Agents.AgentRegistry? agents = null,
+        MakeMkv.MakeMkvInstallStatusStore? install = null)
     {
+        _install = install;
         _agents = agents;
         // An agent connecting, leaving or reporting space changes the status.
         if (agents is not null) agents.Changed += hub.MarkChanged;
@@ -112,7 +115,8 @@ public sealed class StatusSnapshotService
 
         return StatusComposer.Compose(
             Version,
-            new StatusHealth(makeMkv, drives.Any(d => d.State != DriveDiscState.Offline)),
+            new StatusHealth(makeMkv, drives.Any(d => d.State != DriveDiscState.Offline),
+                StatusMakeMkvInstall.From(_install?.Read())),
             [.. Libraries(_options.CurrentValue), .. AgentLibraries()],
             drives,
             _jobs.GetAll(),

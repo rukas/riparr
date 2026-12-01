@@ -1,0 +1,41 @@
+@implements IDisposable
+@using Riparr.Core.Models
+@using Riparr.Infrastructure.MakeMkv
+@using Riparr.Web.Services
+@inject MakeMkvInstallStatusStore Store
+@inject UiState Ui
+
+@* One-time notice of what the Docker image did about MakeMKV on its last start: a new version installed, or the
+   requested one failing (the earlier build keeps working). Dismissing it records that in the install status file,
+   so it stays gone across restarts until the next change. Nothing shows outside Docker, where there's no file. *@
+
+@if (_status is { NeedsNotice: true } s)
+{
+    <div class="alert @(s.Failed ? "alert-danger" : s.Unverified ? "alert-warning" : "alert-success") d-flex align-items-start gap-2 mb-3"
+         role="status">
+        <div class="flex-grow-1">
+            @(s.Message ?? (s.Failed ? $"MakeMKV {s.Requested} couldn't be installed." : $"MakeMKV {s.Installed} installed."))
+            <button type="button" class="btn btn-link btn-sm p-0 align-baseline ms-1"
+                    @onclick='() => Ui.OpenSettings("makemkv")'>MakeMKV settings</button>
+        </div>
+        <button type="button" class="btn-close" aria-label="Dismiss" @onclick="Store.Dismiss"></button>
+    </div>
+}
+
+@code {
+    private MakeMkvInstallStatus? _status;
+
+    protected override void OnInitialized()
+    {
+        _status = Store.Read();
+        Store.Changed += OnChanged;
+    }
+
+    private void OnChanged() => InvokeAsync(() =>
+    {
+        _status = Store.Read();
+        StateHasChanged();
+    });
+
+    public void Dispose() => Store.Changed -= OnChanged;
+}

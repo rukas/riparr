@@ -295,6 +295,30 @@ async def test_cover_photos_stored_on_riparr_get_its_address(
     assert events[-1].data["cover_url"] == expected
 
 
+async def test_cant_rip_reports_the_docker_makemkv_install(
+    hass: HomeAssistant, config_entry: MockConfigEntry, mock_riparr: Any, status: dict[str, Any]
+) -> None:
+    _, stream = mock_riparr
+    await _setup(hass, config_entry)
+    # Outside Docker there's no install record, so no install attributes.
+    assert "makemkv_version" not in _state(hass, config_entry, "binary_sensor", "host_problem").attributes
+
+    status["health"]["makeMkvInstall"] = {
+        "result": "failed", "requested": "9.9.9", "installed": "2.0.0", "previous": "2.0.0", "verified": None,
+        "message": "Couldn't install MakeMKV 9.9.9: couldn't download makemkv-oss-9.9.9.tar.gz from makemkv.com. "
+                   "Still using MakeMKV 2.0.0.",
+        "at": "2026-11-29T10:00:00Z",
+    }
+    await stream.queue.put(("status", status))
+    await hass.async_block_till_done()
+
+    problem = _state(hass, config_entry, "binary_sensor", "host_problem")
+    assert problem.state == "off"  # the earlier build still rips
+    assert problem.attributes["makemkv_version"] == "2.0.0"
+    assert problem.attributes["makemkv_install"] == "failed"
+    assert problem.attributes["makemkv_install_message"].startswith("Couldn't install MakeMKV 9.9.9")
+
+
 async def test_only_drives_riparr_no_longer_reports_can_be_deleted(
     hass: HomeAssistant, config_entry: MockConfigEntry, mock_riparr: Any
 ) -> None:

@@ -355,6 +355,10 @@
                     <td>Titles shorter than this many seconds are ignored (MakeMKV <code>--minlength</code>) — filters out menus and stubs.</td>
                 </tr>
                 <tr>
+                    <td><strong>MakeMKV — Version</strong></td>
+                    <td>Docker only, and read-only here: the installed version and what the last restart did. Choose the version with <code>MAKEMKV_VERSION</code> (see <a href="docs#deploy">Deployment</a>).</td>
+                </tr>
+                <tr>
                     <td><strong>Output — Movie library</strong></td>
                     <td>Folder Plex/Jellyfin watches for movies. Must already exist.</td>
                 </tr>
@@ -416,6 +420,12 @@
             everything persists.</li>
         <li><strong>MakeMKV key:</strong> optional. Set <code>MAKEMKV_KEY</code> to your key, or to
             <code>BETA</code> for the public beta key; without one MakeMKV runs in trial mode.</li>
+        <li><strong>MakeMKV version:</strong> optional. Each image installs a tested version by default. Set
+            <code>MAKEMKV_VERSION</code> (e.g. <code>1.18.1</code>; on Unraid, <em>MakeMKV Version</em>) and restart
+            to switch: the container downloads, checks and builds that version on its next start, and keeps the
+            version it had if that fails. Blank goes back to the default. A notice says what happened, and
+            Settings → MakeMKV shows the installed version and how its download was checked. This is Docker
+            only: on Windows or Linux without Docker, Riparr uses the MakeMKV you installed.</li>
         <li><strong>Permissions:</strong> set <code>PUID</code>, <code>PGID</code>, and <code>UMASK</code>
             so ripped files are owned correctly.</li>
         <li><strong>WebUI:</strong> the app listens on port <code>8080</code>.</li>
