@@ -23,6 +23,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write      # build attestation, signed through GitHub's Sigstore OIDC token
+      attestations: write
     steps:
       - uses: actions/checkout@v4
 
@@ -52,6 +54,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build, and publish outside pull requests
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: app
@@ -64,3 +67,15 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # Records which workflow run built the pushed image. Check it with
+      # `gh attestation verify oci://ghcr.io/rukas/riparr:latest -R rukas/riparr`.
+      - name: Attest the image
+        if: github.event_name != 'pull_request'
+        uses: actions/attest@v4
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+          # Storage records only work for organization-owned repos; rukas/riparr is a user repo.
+          create-storage-record: false
