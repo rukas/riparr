@@ -24,9 +24,7 @@ GET_STATUS = "custom_components.riparr.config_flow.RiparrClient.async_get_status
 
 
 async def test_user_flow_creates_entry(hass: HomeAssistant) -> None:
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
     assert result["type"] is FlowResultType.FORM
 
     with (
@@ -52,27 +50,17 @@ async def test_user_flow_creates_entry(hass: HomeAssistant) -> None:
     ],
 )
 async def test_user_flow_errors(hass: HomeAssistant, error: Exception, expected: str) -> None:
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
     with patch(GET_STATUS, side_effect=error):
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], {"url": URL, CONF_API_KEY: KEY}
-        )
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {"url": URL, CONF_API_KEY: KEY})
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": expected}
 
 
-async def test_user_flow_aborts_when_already_set_up(
-    hass: HomeAssistant, config_entry: MockConfigEntry
-) -> None:
+async def test_user_flow_aborts_when_already_set_up(hass: HomeAssistant, config_entry: MockConfigEntry) -> None:
     config_entry.add_to_hass(hass)
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {"url": URL, CONF_API_KEY: KEY}
-    )
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"url": URL, CONF_API_KEY: KEY})
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
 
@@ -86,9 +74,7 @@ async def test_reauth_updates_the_key(hass: HomeAssistant, config_entry: MockCon
         patch(GET_STATUS, return_value={"apiVersion": 1}),
         patch("custom_components.riparr.async_setup_entry", return_value=True),
     ):
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], {CONF_API_KEY: "new-key"}
-        )
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_API_KEY: "new-key"})
 
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reauth_successful"

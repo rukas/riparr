@@ -136,11 +136,7 @@ def _tasks_attrs(status: dict[str, Any]) -> dict[str, Any]:
                 "task": TASK_KINDS.get(t.get("kind"), t.get("kind")),
                 "progress": t.get("progress"),
                 # Set only for work measured in bytes (a promote copying to the library).
-                **{
-                    attr: t[key]
-                    for attr, key in _TASK_BYTE_FIELDS.items()
-                    if t.get(key) is not None
-                },
+                **{attr: t[key] for attr, key in _TASK_BYTE_FIELDS.items() if t.get(key) is not None},
             }
             for t in tasks
         ],
@@ -245,9 +241,7 @@ async def async_setup_entry(
 ) -> None:
     """Create the server sensors, then each drive's as drives appear."""
     coordinator = entry.runtime_data
-    entities: list[SensorEntity] = [
-        RiparrServerSensor(coordinator, d) for d in SERVER_SENSORS
-    ]
+    entities: list[SensorEntity] = [RiparrServerSensor(coordinator, d) for d in SERVER_SENSORS]
     entities.extend(
         RiparrFreeSpaceSensor(coordinator, lib["name"])
         for lib in (coordinator.data or {}).get("libraries", [])
@@ -272,9 +266,7 @@ class RiparrServerSensor(RiparrEntity, SensorEntity):
 
     entity_description: RiparrSensorDescription
 
-    def __init__(
-        self, coordinator: RiparrCoordinator, description: RiparrSensorDescription
-    ) -> None:
+    def __init__(self, coordinator: RiparrCoordinator, description: RiparrSensorDescription) -> None:
         super().__init__(coordinator, description.key)
         self.entity_description = description
 

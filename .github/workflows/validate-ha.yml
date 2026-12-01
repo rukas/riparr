@@ -2,7 +2,8 @@ name: Home Assistant integration
 
 # HACS requires the hacs and hassfest jobs to pass before the repo can be listed in its default
 # store, and re-runs them on listed repos, so they also run daily to catch new rules. The tests job
-# runs ha_tests against the minimum HA version in hacs.json.
+# runs ha_tests against the minimum HA version in hacs.json; the ruff job lints and checks formatting
+# (settings in ruff.toml).
 on:
   push:
     branches: [main]
@@ -10,12 +11,14 @@ on:
       - 'custom_components/**'
       - 'hacs.json'
       - 'ha_tests/**'
+      - 'ruff.toml'
       - '.github/workflows/validate-ha.yml'
   pull_request:
     paths:
       - 'custom_components/**'
       - 'hacs.json'
       - 'ha_tests/**'
+      - 'ruff.toml'
       - '.github/workflows/validate-ha.yml'
   schedule:
     - cron: '17 4 * * *'
@@ -49,3 +52,13 @@ jobs:
           cache-dependency-path: ha_tests/requirements.txt
       - run: pip install -r ha_tests/requirements.txt
       - run: python -m pytest ha_tests -v
+
+  ruff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/ruff-action@v3
+        with:
+          version: '0.17.6'
+          args: check
+      - run: ruff format --check

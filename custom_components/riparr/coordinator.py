@@ -69,9 +69,7 @@ class RiparrCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     config_entry: RiparrConfigEntry
 
-    def __init__(
-        self, hass: HomeAssistant, entry: RiparrConfigEntry, client: RiparrClient
-    ) -> None:
+    def __init__(self, hass: HomeAssistant, entry: RiparrConfigEntry, client: RiparrClient) -> None:
         super().__init__(
             hass,
             _LOGGER,
@@ -118,7 +116,7 @@ class RiparrCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         _LOGGER.debug("Connected to Riparr's event stream")
                     self._handle(event, payload)
                 _LOGGER.debug("Riparr's event stream ended")
-            except (RiparrAuthError, RiparrApiDisabledError):
+            except RiparrAuthError, RiparrApiDisabledError:
                 # The poll raises ConfigEntryAuthFailed and starts reauth; stop hammering until then.
                 await self.async_request_refresh()
                 return

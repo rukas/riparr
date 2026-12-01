@@ -68,7 +68,9 @@ async def test_setup_creates_server_and_drive_entities(
     assert staging_used.attributes["friendly_name"] == "Riparr Staging used"
     assert _state(hass, config_entry, "binary_sensor", "identify_low_space").state == "off"
     # Only folders Riparr sizes get a used sensor.
-    assert er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{config_entry.entry_id}_movies_used_space") is None
+    assert (
+        er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{config_entry.entry_id}_movies_used_space") is None
+    )
     assert _state(hass, config_entry, "binary_sensor", "host_problem").state == "off"
     assert _state(hass, config_entry, "binary_sensor", "busy").state == "on"
     tasks = _state(hass, config_entry, "sensor", "background_tasks")
@@ -94,9 +96,16 @@ async def test_setup_creates_server_and_drive_entities(
     assert drive.via_device_id == server.id
     # Named after its alias, with what the drive reports about itself.
     assert drive.name == "Riparr drive Upstairs"
-    assert (drive.manufacturer, drive.model, drive.sw_version, drive.serial_number) == ("ASUS", "BW-16D1HT", "3.10", "KZ123")
+    assert (drive.manufacturer, drive.model, drive.sw_version, drive.serial_number) == (
+        "ASUS",
+        "BW-16D1HT",
+        "3.10",
+        "KZ123",
+    )
     # A drive without a hardware id (older Riparr) is keyed by its position.
-    assert devices.async_get_device(identifiers={drive_identifier(config_entry.entry_id, "1")}).name == "Riparr drive F:"
+    assert (
+        devices.async_get_device(identifiers={drive_identifier(config_entry.entry_id, "1")}).name == "Riparr drive F:"
+    )
 
 
 async def test_status_events_update_entities_and_add_new_drives(
@@ -109,11 +118,19 @@ async def test_status_events_update_entities_and_add_new_drives(
     status["drives"][0]["state"] = "no_disc"
     status["drives"][0]["job"] = None
     status["drives"].append(
-        {"index": 2, "name": "G:", "state": "reading", "discLabel": None, "identified": False,
-         "matchedBy": None, "error": None, "job": None}
+        {
+            "index": 2,
+            "name": "G:",
+            "state": "reading",
+            "discLabel": None,
+            "identified": False,
+            "matchedBy": None,
+            "error": None,
+            "job": None,
+        }
     )
     await stream.queue.put(("status", status))
-    await hass.async_block_till_done()
+    await stream.flush(hass)
 
     assert _state(hass, config_entry, "sensor", "drive_" + HW0 + "_status").state == "no_disc"
     assert _state(hass, config_entry, "binary_sensor", "drive_" + HW0 + "_disc_inserted").state == "off"
@@ -128,12 +145,21 @@ async def test_lifecycle_events_fire_on_the_bus_with_the_drive_device(
     await _setup(hass, config_entry)
 
     await stream.queue.put(
-        ("rip_completed", {"type": "rip_completed", "at": "2026-10-16T20:30:00Z", "driveIndex": 0,
-                           "release": "Heat (1995)", "titlesCompleted": 3, "coverUrl": None})
+        (
+            "rip_completed",
+            {
+                "type": "rip_completed",
+                "at": "2026-10-16T20:30:00Z",
+                "driveIndex": 0,
+                "release": "Heat (1995)",
+                "titlesCompleted": 3,
+                "coverUrl": None,
+            },
+        )
     )
     await stream.queue.put(("disk_space_low", {"type": "disk_space_low", "library": "movies"}))
     await stream.queue.put(("ping", {}))
-    await hass.async_block_till_done()
+    await stream.flush(hass)
 
     assert [e.data["type"] for e in events] == ["rip_completed", "disk_space_low"]
     devices = dr.async_get(hass)
@@ -146,9 +172,7 @@ async def test_lifecycle_events_fire_on_the_bus_with_the_drive_device(
     assert events[1].data["device_id"] == server.id
 
 
-async def test_device_triggers(
-    hass: HomeAssistant, config_entry: MockConfigEntry, mock_riparr: Any
-) -> None:
+async def test_device_triggers(hass: HomeAssistant, config_entry: MockConfigEntry, mock_riparr: Any) -> None:
     await _setup(hass, config_entry)
     devices = dr.async_get(hass)
     drive = devices.async_get_device(identifiers={drive_identifier(config_entry.entry_id, HW0)})
@@ -190,14 +214,12 @@ async def test_device_trigger_runs_an_automation(
     )
     await stream.queue.put(("rip_failed", {"driveIndex": 0, "release": "Other"}))
     await stream.queue.put(("rip_completed", {"driveIndex": 0, "release": "Heat (1995)"}))
-    await hass.async_block_till_done()
+    await stream.flush(hass)
 
     assert [c.data["release"] for c in calls] == ["Heat (1995)"]
 
 
-async def test_refused_key_starts_reauth(
-    hass: HomeAssistant, config_entry: MockConfigEntry, mock_riparr: Any
-) -> None:
+async def test_refused_key_starts_reauth(hass: HomeAssistant, config_entry: MockConfigEntry, mock_riparr: Any) -> None:
     get_status, _ = mock_riparr
     get_status.side_effect = RiparrAuthError("no")
     config_entry.add_to_hass(hass)
@@ -218,10 +240,16 @@ async def test_unload(hass: HomeAssistant, config_entry: MockConfigEntry, mock_r
 async def test_parse_sse() -> None:
     async def lines():
         for line in [
-            b"event: status\n", b'data: {"a":1}\n', b"\n",
-            b": comment\n", b"\n",
-            b"event: ping\r\n", b"data: {}\r\n", b"\r\n",
-            b'data: {"b":2}\n', b"\n",
+            b"event: status\n",
+            b'data: {"a":1}\n',
+            b"\n",
+            b": comment\n",
+            b"\n",
+            b"event: ping\r\n",
+            b"data: {}\r\n",
+            b"\r\n",
+            b'data: {"b":2}\n',
+            b"\n",
         ]:
             yield line
 
@@ -240,7 +268,7 @@ async def test_renaming_a_drive_in_riparr_renames_its_device(
 
     status["drives"][0]["alias"] = status["drives"][0]["displayName"] = "Office"
     await stream.queue.put(("status", status))
-    await hass.async_block_till_done()
+    await stream.flush(hass)
 
     drive = dr.async_get(hass).async_get_device(identifiers={drive_identifier(config_entry.entry_id, HW0)})
     assert drive.name == "Riparr drive Office"
@@ -259,8 +287,12 @@ async def test_drives_set_up_by_position_move_to_their_hardware_id(
         name="Riparr drive E:",
     )
     old = entities.async_get_or_create(
-        "sensor", DOMAIN, f"{config_entry.entry_id}_drive_0_status",
-        config_entry=config_entry, device_id=old_device.id, suggested_object_id="riparr_drive_e_status",
+        "sensor",
+        DOMAIN,
+        f"{config_entry.entry_id}_drive_0_status",
+        config_entry=config_entry,
+        device_id=old_device.id,
+        suggested_object_id="riparr_drive_e_status",
     )
 
     assert await hass.config_entries.async_setup(config_entry.entry_id)
@@ -285,10 +317,12 @@ async def test_cover_photos_stored_on_riparr_get_its_address(
     status["lastRip"]["coverUrl"] = "covers/abc/front.jpg?v=1"
     await stream.queue.put(("status", status))
     await stream.queue.put(
-        ("rip_started", {"type": "rip_started", "driveIndex": 0, "release": "Heat (1995)",
-                         "coverUrl": "covers/abc/front.jpg?v=1"})
+        (
+            "rip_started",
+            {"type": "rip_started", "driveIndex": 0, "release": "Heat (1995)", "coverUrl": "covers/abc/front.jpg?v=1"},
+        )
     )
-    await hass.async_block_till_done()
+    await stream.flush(hass)
 
     expected = f"{URL}/covers/abc/front.jpg?v=1"
     assert _state(hass, config_entry, "sensor", "last_rip").attributes["cover_url"] == expected
@@ -304,13 +338,17 @@ async def test_cant_rip_reports_the_docker_makemkv_install(
     assert "makemkv_version" not in _state(hass, config_entry, "binary_sensor", "host_problem").attributes
 
     status["health"]["makeMkvInstall"] = {
-        "result": "failed", "requested": "9.9.9", "installed": "2.0.0", "previous": "2.0.0", "verified": None,
+        "result": "failed",
+        "requested": "9.9.9",
+        "installed": "2.0.0",
+        "previous": "2.0.0",
+        "verified": None,
         "message": "Couldn't install MakeMKV 9.9.9: couldn't download makemkv-oss-9.9.9.tar.gz from makemkv.com. "
-                   "Still using MakeMKV 2.0.0.",
+        "Still using MakeMKV 2.0.0.",
         "at": "2026-11-29T10:00:00Z",
     }
     await stream.queue.put(("status", status))
-    await hass.async_block_till_done()
+    await stream.flush(hass)
 
     problem = _state(hass, config_entry, "binary_sensor", "host_problem")
     assert problem.state == "off"  # the earlier build still rips
