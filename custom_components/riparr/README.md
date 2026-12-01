@@ -18,7 +18,7 @@ Assistant 2026.8 or later.
      `/config/custom_components/`.
 3. **Settings → Devices & services → Add integration → Riparr.** Enter Riparr's address (where its web
    page opens: `http://<your-server>:8080` in Docker, or `http://<your-pc>:5039` when it runs straight
-   on Windows or Linux) and the key.
+   on Windows or Linux with `--urls http://0.0.0.0:5039`) and the key.
 
 The key lets Home Assistant start and cancel rips and eject discs, so keep it as private as a
 password. You can generate a new one in Riparr at any time, and Home Assistant will ask for it.
@@ -27,6 +27,11 @@ Home Assistant keeps a connection open to Riparr's event stream, so changes show
 of seconds. If the connection drops, it reconnects and polls once a minute in the meantime.
 
 ## What you get
+
+<p>
+  <img src="../../docs/images/ha-server.png" width="380" alt="The Riparr device in Home Assistant: the pause switch and the server's sensors">
+  <img src="../../docs/images/ha-drive.png" width="300" alt="A Riparr drive device in Home Assistant: its Rip, Eject, Scan and Cancel buttons and its sensors">
+</p>
 
 **Riparr** (the server device)
 
@@ -37,11 +42,11 @@ of seconds. If the connection drops, it reconnects and polls once a minute in th
 | Last rip cover | The cover art of the last rip, for a picture card |
 | Movies free space, TV free space | Free space on each library's disk |
 | Staging free space, Staging used | Free space on the identify staging folder (where discs not in TheDiscDB rip to), and how much is sitting in it waiting to be named and promoted |
-| Movies / TV / Staging space low | On below Riparr's minimum free space (*Settings → Library*; never on while that's 0) |
+| Movies / TV / Staging space low | On when free space drops below the minimum in *Settings → Library* (never, if that's 0) |
 | Can't rip | On when MakeMKV is missing or Riparr sees no drive |
 | Busy | On while a restart would cut something short: a rip queued or running, a disc being read, or background work below |
 | Background tasks | How many release jobs are running: AI suggestions, contact sheets, episode splitting, copying to the library. The `tasks` attribute lists each with its progress; `summary` has one line per task |
-| Releases needing names / details, ready to submit / promote | Ripped releases waiting on you in Riparr |
+| Releases needing names, Releases needing details, Releases ready to submit, Releases ready to promote | Ripped releases waiting on you in Riparr |
 | Pause rip queue (switch) | On holds queued rips (they stay Queued until it's turned off); rips already running carry on. Riparr's Rips page shows it's paused, with a Resume button. A Riparr restart resumes the queue |
 
 **Riparr drive E:** (one device per optical drive)

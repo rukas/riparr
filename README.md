@@ -1,5 +1,10 @@
 # Riparr
 
+[![Latest release](https://img.shields.io/github/v/release/rukas/riparr?sort=semver)](https://github.com/rukas/riparr/releases/latest)
+[![Docker image](https://github.com/rukas/riparr/actions/workflows/docker.yml/badge.svg?branch=main)](https://github.com/rukas/riparr/pkgs/container/riparr)
+[![License: GPL v3](https://img.shields.io/github/license/rukas/riparr)](LICENSE)
+[![HACS: custom repository](https://img.shields.io/badge/HACS-custom%20repository-41BDF5)](custom_components/riparr/README.md)
+
 Riparr rips your Blu-rays, DVDs and 4K UHD discs and files them into your Plex or Jellyfin
 library with the right names. Put a disc in, check what it found, and press Rip.
 
@@ -8,54 +13,57 @@ It uses [MakeMKV](https://www.makemkv.com/) to do the ripping and
 movie, which are the extras, and which episode is which. It runs in Docker on a NAS or home
 server (there's an Unraid template), or straight on Windows or Linux.
 
+![Riparr's home page: a card for each drive with the disc it recognised, a rip in progress, and the library of finished rips](docs/images/home.png)
+
 ## What it does
 
-- **Spots discs as you insert them.** Each drive gets its own card on the home page, and with
-  several drives you can rip several discs at once.
-- **Recognises most discs without any typing.** Riparr fingerprints the disc and looks it up
-  on TheDiscDB. If that doesn't find it, type or scan the UPC from the box. Discs that still
-  aren't found are checked again in the background, in case someone adds them later.
-- **Names files the way Plex and Jellyfin expect**, e.g. `Movie (Year)/` and
-  `Show (Year)/Season 01/`, including multi-disc sets, box sets and Plex edition tags. You can
-  change the naming templates in Settings.
-- **Keeps only the languages you want.** Choose which audio and subtitle languages to keep, or
-  keep them all.
-- **Helps with discs TheDiscDB doesn't know.** Riparr rips them to a staging folder and shows
-  you what it can find: the disc's own title labels, DVD menu text, and a sheet of screenshots
-  for every title. You can play any title in VLC with one click. If you like, an AI model
-  (Gemini, OpenAI, or one you run yourself) suggests names for you to check. Discs with several
-  episodes in one title can be split into separate episodes. Nothing reaches your library until
-  you've named it and pressed Promote.
-- **Lets you add discs to TheDiscDB**, so the next person with that disc gets it recognised
-  automatically. Riparr fills in the details from your rip, including box photos taken with
-  your phone. A small [browser extension](extension/README.md) keeps you signed in to
-  TheDiscDB so contributions go through automatically.
-- **Works from your phone.** Sign in with Plex, then scan a barcode in a shop to see whether
-  you already own that film or whether the disc would be an upgrade. You can keep a wish list
-  too, and import your Plex Watchlist into it.
-- **Uses drives on another PC.** Run Riparr on your server and keep the drives in a Windows PC:
-  a small Riparr Agent on that PC rips the discs and sends the files to the server.
-- **Connects to Home Assistant.** A [custom integration](custom_components/riparr/README.md)
-  shows rip progress and lets you rip, eject or pause from Home Assistant, including from a
-  phone notification.
+- Recognises discs on its own by looking them up in TheDiscDB, from the disc itself or the
+  UPC on the box
+- Names files with templates you can change. The defaults match what Plex and Jellyfin
+  expect, box sets and multi-disc releases included
+- Rips from several drives at once, including drives on another PC using the Riparr Agent
+- Keeps only the audio and subtitle languages you want
+- Helps you name discs TheDiscDB doesn't know yet, with screenshots, menu text, a TMDB
+  search and optional AI suggestions, and lets you add them to TheDiscDB afterwards
+- Works on your phone: scan a barcode in a shop to see if you already own something
+- Keeps a wish list of discs you want, and can sync it from your Plex Watchlist and check it
+  against your Plex library
+- Connects to [Home Assistant](custom_components/riparr/README.md) for progress and
+  notifications
+
+Before anything rips, you get this screen, with the name each file will get:
+
+![The review screen for a recognised disc: the release, its discs, and each title with the file name it will get](docs/images/review.png)
+
+It works on a phone too:
+
+<p align="center">
+  <img src="docs/images/phone-home.png" width="300" alt="Riparr on a phone: the drive cards and an active rip">
+</p>
+
+## What you need
+
+- A Blu-ray or DVD drive. For 4K UHD discs it has to be one MakeMKV can read UHDs with (see
+  MakeMKV's forum for which drives work).
+- A machine to run Riparr on: Docker on an x86-64 NAS or server (Unraid works well), or
+  Windows or Linux with .NET 10.
+- Room for staging. A single 4K film can be 50 GB or more while it waits to be named.
 
 ## Install with Docker
 
-You need a machine with an optical drive that Docker can see (usually `/dev/sr0`).
-
 The image doesn't include MakeMKV, because MakeMKV's licence doesn't allow it to be
 redistributed. Instead, the container downloads MakeMKV from makemkv.com and builds it the
-first time it starts. This takes a few minutes and only happens again when MakeMKV is updated.
-You have to accept the [MakeMKV EULA](https://www.makemkv.com/eula/) by setting
-`MAKEMKV_ACCEPT_EULA=yes`; the container won't start without it.
+first time it starts. This takes a few minutes and only happens again when a Riparr update
+moves to a newer MakeMKV. You have to accept the [MakeMKV EULA](https://www.makemkv.com/eula/)
+by setting `MAKEMKV_ACCEPT_EULA=yes`; the container won't start without it.
 
-Build the image:
+**On Unraid**, go to the **Docker** tab, add Riparr's template repository
+`https://github.com/rukas/unraid-templates` under **Template repositories** and save.
+Then go to **Docker → Add Container**, pick **riparr** from the template list, check the
+folders, set **Accept MakeMKV EULA** to `yes`, and apply. The template passes `/dev/sr0`
+through; change it if your drive is somewhere else (`ls /dev/sr*`).
 
-```bash
-docker build -t riparr -f app/Dockerfile app
-```
-
-Run it:
+**Anywhere else**, with your optical drive at `/dev/sr0`:
 
 ```bash
 docker run -d --name riparr \
@@ -67,7 +75,7 @@ docker run -d --name riparr \
   -v /path/to/identify:/identify \
   -e PUID=99 -e PGID=100 -e UMASK=022 \
   -e MAKEMKV_ACCEPT_EULA=yes \
-  riparr
+  ghcr.io/rukas/riparr:latest
 ```
 
 Then open `http://<your-server>:8080`.
@@ -83,22 +91,63 @@ Then open `http://<your-server>:8080`.
 **MakeMKV key:** without one, MakeMKV runs in trial mode. Set `MAKEMKV_KEY` to your own key,
 or to `BETA` to use the free beta key MakeMKV publishes on its forum.
 
-**Unraid:** add the template at [`app/unraid/riparr.xml`](app/unraid/riparr.xml). It sets up
-the drive, the folders and the settings above.
+Everything else is set on the Settings page in the app. The book icon at the top of Riparr
+opens its guide, which covers each setting, phone setup and troubleshooting.
 
-Everything else is set on the Settings page in the app.
+**Updating:** pull the new image and recreate the container (on Unraid, **Apply Update**).
+Your settings in `/config` carry over. `:latest` is the newest release; `:edge` follows the
+main branch if you want to try changes before they're released.
+
+## Keep it on your home network
+
+Riparr has no login. Anyone who can open its page can start rips, eject discs and change
+settings, so don't forward its port to the internet. To use it on your phone away from home,
+connect over a VPN such as WireGuard or Tailscale.
 
 ## Run it on Windows or Linux without Docker
 
-Install [MakeMKV](https://www.makemkv.com/) and the [.NET 10 SDK](https://dotnet.microsoft.com/),
-then from the repository folder:
+First install [MakeMKV](https://www.makemkv.com/). Riparr doesn't include it. The downloads below
+include everything else, so you don't need to install .NET.
 
-```bash
-dotnet run --project app/src/Riparr.Web
+**Windows:** download the `win-x64.msi` from the
+[latest release](https://github.com/rukas/riparr/releases/latest) and run it. Riparr installs as a
+Windows service that starts with your PC, and the installer opens port 5039 in Windows Firewall for
+your home network. Open `http://localhost:5039`, or `http://<this-pc>:5039` from your phone, and set
+your library folders in Settings. There's also a Riparr shortcut in the Start menu.
+
+Settings and history are kept in `C:\ProgramData\Riparr\data`. Uninstalling or upgrading keeps
+them. To upgrade, run the newer MSI. If the service crashes, Windows restarts it after a minute.
+
+A few settings aren't on the Settings page because Riparr only reads them when it starts, like
+turning on agents (see [Use drives on another PC](#use-drives-on-another-pc)). Put those in
+`C:\ProgramData\Riparr\data\appsettings.json`, then restart the Riparr service. Upgrades leave that
+file alone. For example:
+
+```json
+{ "Riparr": { "Agents": { "Enabled": true } } }
 ```
 
-Open the address it prints (usually `http://localhost:5039`) and set your library folders in
-Settings.
+The service runs as the Local System account. It can't see mapped drive letters like `Z:`, so give
+a NAS library folder as a network path (`\\nas\media\Movies`). On a home network the service
+reaches the NAS as a guest. If your share needs a login, open Services, find Riparr, and on the
+Log On tab set it to run as your own Windows account.
+
+**Without installing:** on Windows, download the `win-x64.zip`. On Linux, download the
+`linux-x64.tar.gz`. Unpack it and run:
+
+```bash
+# Windows
+.\Riparr.Web.exe --urls http://0.0.0.0:5039
+
+# Linux
+./Riparr.Web --urls http://0.0.0.0:5039
+```
+
+Riparr keeps its settings and history in the `data` folder next to `Riparr.Web`. Keep that folder
+when you update to a new release.
+
+You can also build it yourself with the [.NET 10 SDK](https://dotnet.microsoft.com/): `git clone`
+this repo and run `dotnet run --project app/src/Riparr.Web`.
 
 ## Use drives on another PC
 
@@ -108,31 +157,28 @@ Riparr next to any the server has, and you scan, review and rip them from Riparr
 rips each disc on that PC and uploads the files to the server, which puts them in your library.
 
 1. Turn agents on in Riparr: set `Riparr__Agents__Enabled=true` (on Unraid, **Riparr Agents** in the
-   template). If the server has no drives of its own, also set `Riparr__Drives__Local=false` and
-   leave out `--device`. MakeMKV then isn't needed on the server at all.
-2. In Riparr, open Settings → Agents and press **Add an agent**. It shows the server address and a
-   token. The token is only shown once.
+   template). If the server has no drives of its own, also set `Riparr__Drives__Local=false` (on
+   Unraid, **Use this server's drives**) and leave out `--device`. The server then doesn't need
+   MakeMKV, or `MAKEMKV_ACCEPT_EULA`.
+2. In Riparr, open Settings → Agents, type a name for the PC (e.g. Laptop) and press
+   **Add an agent**. It shows the server address and a token. The token is only shown once.
 3. On the PC with the drives, install [MakeMKV](https://www.makemkv.com/) and run `RiparrAgent.exe`
-   (see Development below to build it). Paste the address and token into its Settings, press
-   **Test connection**, then **Save**. Tick **Start Riparr Agent when I sign in** so it's always there.
+   from the [latest release](https://github.com/rukas/riparr/releases/latest). Paste the address
+   and token into its Settings, press **Test connection**, then **Save**. Tick **Start Riparr Agent
+   when I sign in to Windows** so it's always there.
+
+Once it connects, it shows up under Settings → Agents:
+
+![Settings → Agents in Riparr, with one connected agent and its two drives](docs/images/agents.png)
 
 The agent sits in the tray. Its window shows each drive's disc and how the rip and upload are
-going, with a link to open Riparr. It uses that PC's own MakeMKV and licence key (the same key the
-MakeMKV app there uses), keeps the PC awake while it works, and won't fill the PC's disk: set how much
-space to keep free in its Settings. It's for your home network; it isn't meant to run over the
-internet.
+going, with a link to open Riparr:
 
-**Moving Riparr from the PC to a server?** Riparr stores the paths of your ripped files, so they need
-updating for the server. Stop Riparr, then run this from PowerShell with one `--map` per folder,
-old location first:
+![The Riparr Agent window on the PC with the drives: connected to the server, one drive ripping](docs/images/agent-window.png)
 
-```powershell
-dotnet run --project app/tools/Riparr.Migrate -- --data <Riparr's data folder> --out <new config folder> `
-  --map "\\nas\media\Movies=/movies" --map "\\nas\media\TV=/tv" --map "C:\Rips\identify=/identify"
-```
-
-It copies the data folder (your original isn't changed), updates the paths in the copy, and lists any
-old paths it couldn't map. Your drive names and Home Assistant entities carry over.
+It uses that PC's own MakeMKV and licence key, keeps the PC awake while it works, and won't fill
+the PC's disk: set how much space to keep free in its Settings. It's meant for your home network,
+not for use over the internet.
 
 ## Optional: naming help from AI
 
@@ -140,24 +186,30 @@ Under Settings → AI you can pick Gemini, OpenAI, or **Custom** for any OpenAI-
 you run yourself, such as [Ollama](https://ollama.com) (`http://<host>:11434/v1/`, no API key).
 Riparr sends the model each title's screenshots and details, so the model has to accept images.
 
-Gemini Flash works best. Local models on an 8 GB graphics card weren't good enough in our tests:
+Gemini Flash works best. Local models on an 8 GB graphics card weren't good enough in testing:
 `gemma3:4b` runs but gets most names wrong, and Qwen's vision models run out of memory. Plan on
 more than 8 GB of VRAM if you want to run the model yourself.
 
+## Help and status
+
+Riparr is young (0.1) and made by one person. If something doesn't work, check the guide's
+troubleshooting section first, then open an issue on
+[GitHub Issues](https://github.com/rukas/riparr/issues).
+
 ## Credits
 
-- [MakeMKV](https://www.makemkv.com/) does the ripping. Riparr isn't affiliated with MakeMKV.
+- [MakeMKV](https://www.makemkv.com/) does the ripping.
 - Disc information comes from [TheDiscDB](https://thediscdb.com/).
 - This product uses the TMDB API but is not endorsed or certified by
   [TMDB](https://www.themoviedb.org/).
 - Barcode lookups for wish-list items use [UPCitemdb](https://www.upcitemdb.com/).
-- Riparr isn't affiliated with Plex, Jellyfin or Home Assistant.
+- Riparr isn't affiliated with MakeMKV, Plex, Jellyfin or Home Assistant.
 
 ## Disclaimer
 
 Riparr is meant for making backups of discs you own, where the law where you live allows it.
-We don't condone piracy or copyright infringement, and you're responsible for making sure your
-use of Riparr is legal where you are.
+It isn't meant for piracy or copyright infringement, and you're responsible for making sure
+your use of Riparr is legal where you are.
 
 ## Development
 
@@ -173,7 +225,10 @@ app/tests/Riparr.Tests/         tests
 app/tools/Riparr.Eval/          run the naming pipeline on a disc without the UI
 app/tools/Riparr.Migrate/       move a data folder to a new host (riparr-migrate)
 custom_components/riparr/       Home Assistant integration
+ha_tests/                       Home Assistant integration tests
+blueprints/                     Home Assistant blueprints
 extension/                      TheDiscDB cookie-sync browser extension
+docs/images/                    README screenshots
 ```
 
 ```bash
@@ -181,12 +236,15 @@ dotnet build app/Riparr.slnx
 dotnet test  app/Riparr.slnx
 ```
 
+To build the Docker image yourself: `docker build -t riparr -f app/Dockerfile app`.
+
 To build the Riparr Agent as one `RiparrAgent.exe` (no .NET install needed on the PC):
 
 ```bash
 dotnet publish app/src/Riparr.Agent -c Release -r win-x64
 ```
 
+It ends up in `app/src/Riparr.Agent/bin/Release/net10.0-windows/win-x64/publish/`.
 `RiparrAgent.exe --mock` runs it on pretend drives, to try it without a disc.
 
 ## License
