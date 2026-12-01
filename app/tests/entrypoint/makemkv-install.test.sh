@@ -78,12 +78,15 @@ run_install() {
     (
         for kv in "$@"; do export "${kv?}"; done
         set -e   # as in the entrypoint
+        # shellcheck disable=SC2034 # read by the sourced install section
         PUID=0 PGID=0
         MAKEMKV_CACHE="$root/cache"
         Riparr__DataPath="$root/data"
         MAKEMKV_PINNED_VERSION="${MAKEMKV_PINNED_VERSION:-2.0.0}"
         export MAKEMKV_CACHE Riparr__DataPath MAKEMKV_PINNED_VERSION
+        # shellcheck source=/dev/null # the entrypoint's install section, extracted above
         . "$section"
+        # shellcheck disable=SC2034 # read by the sourced install section
         MAKEMKV_CHECKSUMS="$pinned_sums"
         curl() {
             out="" url=""
