@@ -53,8 +53,8 @@ It works on a phone too:
 
 The image doesn't include MakeMKV, because MakeMKV's licence doesn't allow it to be
 redistributed. Instead, the container downloads MakeMKV from makemkv.com and builds it the
-first time it starts. This takes a few minutes and only happens again when a Riparr update
-moves to a newer MakeMKV. You have to accept the [MakeMKV EULA](https://www.makemkv.com/eula/)
+first time it starts. This takes a few minutes and only happens again when the MakeMKV
+version changes (a Riparr update, or `MAKEMKV_VERSION` below). You have to accept the [MakeMKV EULA](https://www.makemkv.com/eula/)
 by setting `MAKEMKV_ACCEPT_EULA=yes`; the container won't start without it.
 
 **On Unraid**, go to the **Docker** tab, add Riparr's template repository
@@ -90,6 +90,13 @@ Then open `http://<your-server>:8080`.
 
 **MakeMKV key:** without one, MakeMKV runs in trial mode. Set `MAKEMKV_KEY` to your own key,
 or to `BETA` to use the free beta key MakeMKV publishes on its forum.
+
+**MakeMKV version:** each image comes with a tested MakeMKV version. To use a different one,
+set `MAKEMKV_VERSION` (for example `1.18.1`) and restart the container; leave it blank to go
+back to the default. On the next start Riparr downloads that version, checks it against
+makemkv.com's published checksums and builds it. If anything goes wrong, the version you already
+had keeps working. Either way, Riparr tells you what happened when you next open it, and
+*Settings → MakeMKV* shows which version is running.
 
 Everything else is set on the Settings page in the app. The book icon at the top of Riparr
 opens its guide, which covers each setting, phone setup and troubleshooting.

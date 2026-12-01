@@ -43,7 +43,7 @@ of seconds. If the connection drops, it reconnects and polls once a minute in th
 | Movies free space, TV free space | Free space on each library's disk |
 | Staging free space, Staging used | Free space on the identify staging folder (where discs not in TheDiscDB rip to), and how much is sitting in it waiting to be named and promoted |
 | Movies / TV / Staging space low | On when free space drops below the minimum in *Settings → Library* (never, if that's 0) |
-| Can't rip | On when MakeMKV is missing or Riparr sees no drive |
+| Can't rip | On when MakeMKV is missing or Riparr sees no drive. In Docker, the `makemkv_version`, `makemkv_install` (installed, updated, unchanged or failed) and `makemkv_install_message` attributes show what the last restart did about MakeMKV |
 | Busy | On while a restart would cut something short: a rip queued or running, a disc being read, or background work below |
 | Background tasks | How many release jobs are running: AI suggestions, contact sheets, episode splitting, copying to the library. The `tasks` attribute lists each with its progress; `summary` has one line per task |
 | Releases needing names, Releases needing details, Releases ready to submit, Releases ready to promote | Ripped releases waiting on you in Riparr |
@@ -55,6 +55,7 @@ Each drive's device is named after the alias you give it in Riparr (the drive's 
 or its drive letter when it has none, and follows a rename. Drives are tracked by hardware id, so a drive
 keeps its entities when its letter changes or USB drives are replugged. The device shows the drive's make,
 model, firmware and serial.
+A drive Riparr no longer sees can be deleted from its device page (⋮ → Delete).
 
 | Entity | What it shows |
 |---|---|

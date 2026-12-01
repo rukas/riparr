@@ -54,10 +54,28 @@ public sealed record StatusTask(
 /// <summary>How far a byte-measured task has got (see <see cref="StatusTask"/>).</summary>
 public sealed record StatusTaskBytes(int Percent, long BytesDone, long BytesTotal, long? BytesPerSecond, int? EtaSeconds);
 
-/// <summary>Whether the host can scan and rip: MakeMKV installed and at least one drive seen.</summary>
-public sealed record StatusHealth(bool MakeMkv, bool DriveAccess)
+/// <summary>Whether the host can scan and rip: MakeMKV installed and at least one drive seen.
+/// <see cref="MakeMkvInstall"/> is the Docker image's last MakeMKV install (null outside Docker).</summary>
+public sealed record StatusHealth(bool MakeMkv, bool DriveAccess, StatusMakeMkvInstall? MakeMkvInstall = null)
 {
     public bool Healthy => MakeMkv && DriveAccess;
+}
+
+/// <summary>What the Docker image did about MakeMKV on its last start that changed something (see
+/// <see cref="MakeMkvInstallStatus"/>): <see cref="Result"/> is <c>installed</c>, <c>updated</c>, <c>unchanged</c>
+/// or <c>failed</c>; <see cref="Installed"/> is the version running now, which after a failure is the earlier one;
+/// <see cref="Verified"/> is <c>pinned</c>, <c>published</c>, <c>none</c> or null.</summary>
+public sealed record StatusMakeMkvInstall(
+    string Result,
+    string? Requested,
+    string? Installed,
+    string? Previous,
+    string? Verified,
+    string? Message,
+    DateTimeOffset? At)
+{
+    public static StatusMakeMkvInstall? From(MakeMkvInstallStatus? s) =>
+        s is null ? null : new(s.Result, s.Requested, s.Installed, s.Previous, s.Verified, s.Message, s.At);
 }
 
 /// <summary>Free space on one output root's volume: the movie and TV libraries, and the identify staging folder

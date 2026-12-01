@@ -154,6 +154,8 @@ public static class DependencyInjection
         services.AddScoped<ReleaseResolver>();
         services.AddScoped<ScanService>();
         services.AddScoped<HealthService>();
+        // The Docker entrypoint's record of the last MakeMKV install (null outside Docker).
+        services.AddSingleton<Riparr.Infrastructure.MakeMkv.MakeMkvInstallStatusStore>();
 
         // Rip job queue + in-memory store for live jobs, and the single serial worker (which writes each
         // finished job's results back onto its persistent Release).

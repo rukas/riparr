@@ -1,0 +1,104 @@
+@using Riparr.Core.Models
+@using Riparr.Infrastructure.MakeMkv
+@inject MakeMkvInstallStatusStore Store
+
+@* Settings → MakeMKV → Version (its heading is in SettingsModal, where the scoped style applies). The version
+   is chosen with the container's MAKEMKV_VERSION variable, not here: the entrypoint installs it before Riparr
+   starts, and on Unraid editing the variable is what restarts the container. This shows what that did.
+   Outside Docker the user installs MakeMKV, so there's nothing to choose. *@
+
+@if (_status is { } s)
+{
+    <dl class="row small mb-2" style="max-width: 36rem">
+        <dt class="col-sm-4 fw-normal text-secondary">Installed</dt>
+        <dd class="col-sm-8 mb-1">
+            @if (s.Installed is { } installed)
+            {
+                <span class="font-monospace">@installed</span>
+                @if (installed == s.Pinned)
+                {
+                    <span class="text-secondary ms-1">(this image's default)</span>
+                }
+                else if (s.Pinned is { } pinned)
+                {
+                    <span class="text-secondary ms-1">(this image's default is @pinned)</span>
+                }
+            }
+            else
+            {
+                <span class="text-secondary">none</span>
+            }
+        </dd>
+        @if (s.Requested is { } requested && requested != s.Installed)
+        {
+            <dt class="col-sm-4 fw-normal text-secondary">Requested</dt>
+            <dd class="col-sm-8 mb-1"><span class="font-monospace">@requested</span></dd>
+        }
+        @if (s.Result != MakeMkvInstallStatus.ResultUnchanged)
+        {
+            <dt class="col-sm-4 fw-normal text-secondary">Last change</dt>
+            <dd class="col-sm-8 mb-1">
+                <span class="badge @Badge(s) me-1">@Label(s)</span>
+                @s.Message
+                @if (s.At is { } at)
+                {
+                    <span class="text-secondary ms-1">(@Riparr.Web.Components.Pages.Health.Ago(at))</span>
+                }
+            </dd>
+        }
+        @if (s.Changed)
+        {
+            <dt class="col-sm-4 fw-normal text-secondary">Download check</dt>
+            <dd class="col-sm-8 mb-1">@Verification(s.Verified)</dd>
+        }
+    </dl>
+}
+else if (MakeMkvInstallStatusStore.InContainer)
+{
+    <p class="small text-secondary mb-2">No install record yet: it's written when the container next starts.</p>
+}
+
+@if (MakeMkvInstallStatusStore.InContainer)
+{
+    <p class="form-text mt-0">
+        To use another MakeMKV version, set <code>MAKEMKV_VERSION</code> on the container (on Unraid, edit the
+        Riparr container and fill in <em>MakeMKV Version</em>), like <code>1.18.1</code>. Blank uses this image's
+        default. When it differs from the installed version, the next start downloads it from makemkv.com, checks
+        it and compiles it, which takes a few minutes. If that fails, the installed version keeps working and this
+        page says why. Downloads are checked against the checksums in the image, or for other versions the ones
+        makemkv.com publishes; a version with neither is installed with a warning.
+    </p>
+}
+else
+{
+    <p class="form-text mt-0">
+        Riparr uses the MakeMKV installed on this computer. To change its version, install that version from
+        <a href="https://www.makemkv.com/" target="_blank" rel="noopener">makemkv.com</a>. Choosing a version
+        in Riparr is only for the Docker image, which installs MakeMKV itself.
+    </p>
+}
+
+@code {
+    private MakeMkvInstallStatus? _status;
+
+    protected override void OnParametersSet() => _status = Store.Read();
+
+    private static string Label(MakeMkvInstallStatus s) => s.Result switch
+    {
+        MakeMkvInstallStatus.ResultInstalled => "Installed",
+        MakeMkvInstallStatus.ResultUpdated => "Updated",
+        MakeMkvInstallStatus.ResultFailed => "Failed",
+        _ => s.Result,
+    };
+
+    private static string Badge(MakeMkvInstallStatus s) =>
+        s.Failed ? "bg-danger" : s.Unverified ? "bg-warning text-dark" : "bg-success";
+
+    private static string Verification(string? verified) => verified switch
+    {
+        MakeMkvInstallStatus.VerifiedPinned => "Matched the checksums in this image.",
+        MakeMkvInstallStatus.VerifiedPublished => "Matched the checksums makemkv.com publishes for it.",
+        MakeMkvInstallStatus.VerifiedNone => "Not verified: neither this image nor makemkv.com has a checksum for it.",
+        _ => "—",
+    };
+}

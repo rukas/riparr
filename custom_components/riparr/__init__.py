@@ -16,6 +16,7 @@ from .coordinator import (
     drive_display_name,
     drive_identifier,
     drive_key,
+    server_identifier,
 )
 from .services import async_setup_services
 
@@ -64,6 +65,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: RiparrConfigEntry) -> bo
 async def async_unload_entry(hass: HomeAssistant, entry: RiparrConfigEntry) -> bool:
     """Unload the entities; the event stream task is cancelled with the entry."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: RiparrConfigEntry, device_entry: dr.DeviceEntry
+) -> bool:
+    """Let a drive Riparr no longer reports be deleted; the server and current drives stay."""
+    entry_id = entry.entry_id
+    kept = {server_identifier(entry_id)}
+    coordinator: RiparrCoordinator | None = getattr(entry, "runtime_data", None)
+    if coordinator is not None:
+        kept |= {
+            drive_identifier(entry_id, drive_key(drive))
+            for drive in (coordinator.data or {}).get("drives", [])
+        }
+    return not (device_entry.identifiers & kept)
 
 
 @callback
