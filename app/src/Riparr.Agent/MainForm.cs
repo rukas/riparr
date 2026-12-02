@@ -6,58 +6,74 @@ using Riparr.Core.Agents;
 namespace Riparr.Agent;
 
 /// <summary>
-/// The agent's window. <b>Status</b>: the server (with a link to open Riparr), each drive with what's in it and
-/// how its rip and upload are going, and this PC's staging space. It's read-only: discs are reviewed and
-/// ripped in Riparr itself. <b>Settings</b>: pairing (server address and token), the agent's name and staging
-/// folder, its minimum free space, and this PC's own MakeMKV path and licence key.
+/// The agent's window. A header with the Riparr logo, what the agent is doing, the server and an Open Riparr
+/// button sits over two tabs. <b>Status</b>: each drive with what's in it and a bar for its rip or upload, and
+/// this PC's staging space as a bar. It's read-only: discs are reviewed and ripped in Riparr itself.
+/// <b>Settings</b>: Connection (server address and token), This PC (name, staging folder, minimum free space),
+/// MakeMKV (this PC's path and licence key) and Startup, with Save pinned at the bottom. Sizes are laid out at
+/// 96 DPI and scaled to the screen; colours follow Windows' light or dark mode.
 /// </summary>
 public sealed class MainForm : Form
 {
     private readonly AgentController _controller;
     private readonly System.Windows.Forms.Timer _refresh = new() { Interval = 1000 };
 
+    // Header
+    private readonly Label _dot = new() { AutoSize = true, Text = "●", Margin = new Padding(0, 1, 4, 0) };
+    private readonly Label _server = new() { AutoSize = true, Margin = new Padding(0) };
+    private readonly Label _serverDetail = new() { AutoSize = true, Margin = new Padding(0, 2, 0, 0) };
+    private readonly Button _openRiparr = new() { AutoSize = true, Text = "Open Riparr", Anchor = AnchorStyles.Right };
+
     // Status
-    private readonly Label _server = new() { AutoSize = true, Font = new Font(SystemFonts.MessageBoxFont!, FontStyle.Bold) };
-    private readonly Label _serverDetail = new() { AutoSize = true, ForeColor = SystemColors.GrayText, MaximumSize = new Size(560, 0) };
-    private readonly LinkLabel _openRiparr = new() { AutoSize = true, Text = "Open Riparr" };
-    private readonly ListView _drives = new()
-    {
-        View = View.Details, FullRowSelect = true, HeaderStyle = ColumnHeaderStyle.Nonclickable, Dock = DockStyle.Fill,
-    };
-    private readonly Label _space = new() { AutoSize = true };
+    private readonly DriveList _drives = new() { Dock = DockStyle.Top, Margin = new Padding(0) };
+    private readonly Panel _driveBox = new() { Dock = DockStyle.Fill, Padding = new Padding(1), Margin = new Padding(0) };
+    private readonly Label _spaceTitle = new() { AutoSize = true, Margin = new Padding(0, 0, 0, 4) };
+    private readonly Label _space = new() { AutoSize = true, Anchor = AnchorStyles.Right, Margin = new Padding(0, 0, 0, 4) };
+    private readonly SpaceBar _spaceBar = new() { Dock = DockStyle.Fill, Height = 12, Margin = new Padding(0) };
+    private readonly Dictionary<string, long> _volumeSizes = [];
 
     // Settings
-    private readonly TextBox _serverUrl = new() { Width = 320, PlaceholderText = "http://192.168.1.10:5193" };
-    private readonly TextBox _token = new() { Width = 320, UseSystemPasswordChar = true, PlaceholderText = "rpa_… from Riparr's Settings › Agents" };
-    private readonly Label _testResult = new() { AutoSize = true, MaximumSize = new Size(320, 0) };
-    private readonly TextBox _name = new() { Width = 200 };
-    private readonly TextBox _staging = new() { Width = 320 };
+    private readonly TextBox _serverUrl = new() { Dock = DockStyle.Fill, PlaceholderText = "http://192.168.1.10:5193" };
+    private readonly TextBox _token = new() { Dock = DockStyle.Fill, UseSystemPasswordChar = true, PlaceholderText = "rpa_… from Riparr's Settings › Agents" };
+    private readonly Label _testResult = new() { AutoSize = true, Visible = false };
+    private readonly TextBox _name = new() { Width = 260 };
+    private readonly TextBox _staging = new() { Dock = DockStyle.Fill };
     private readonly NumericUpDown _minFree = new() { Minimum = 0, Maximum = 10000, DecimalPlaces = 0, Width = 80 };
-    private readonly TextBox _makeMkv = new() { Width = 320, PlaceholderText = WindowsMakeMkv.DefaultPath };
+    private readonly TextBox _makeMkv = new() { Dock = DockStyle.Fill, PlaceholderText = WindowsMakeMkv.DefaultPath };
     private readonly Label _makeMkvFound = new() { AutoSize = true };
-    private readonly TextBox _key = new() { Width = 320, UseSystemPasswordChar = true };
+    private readonly TextBox _key = new() { Dock = DockStyle.Fill, UseSystemPasswordChar = true };
     private readonly CheckBox _startWithWindows = new() { AutoSize = true, Text = "Start Riparr Agent when I sign in to Windows" };
     private readonly CheckBox _overlap = new() { AutoSize = true, Text = "Upload each title while the next one rips" };
-    private readonly Label _saved = new() { AutoSize = true, ForeColor = Color.SeaGreen };
-    private readonly TabControl _tabs = new() { Dock = DockStyle.Fill };
+    private readonly Label _saved = new() { AutoSize = true, Anchor = AnchorStyles.Right };
+    private readonly List<Label> _wrapping = [];
+    private readonly TabControl _tabs = new() { Dock = DockStyle.Fill, Margin = new Padding(12, 8, 12, 12) };
 
     public MainForm(AgentController controller)
     {
         _controller = controller;
-        Text = controller.Mock ? "Riparr Agent (mock drives)" : "Riparr Agent";
-        StartPosition = FormStartPosition.CenterScreen;
-        MinimumSize = new Size(620, 460);
-        Size = new Size(680, 520);
-        Font = SystemFonts.MessageBoxFont ?? Font;
+        // Everything below is in 96-DPI pixels; WinForms scales it to the screen when the window loads.
+        AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
+        Font = SystemFonts.MessageBoxFont ?? Font;
+        Text = controller.Mock ? "Riparr Agent (mock drives)" : "Riparr Agent";
+        Icon = RiparrMark.AppIcon();
+        StartPosition = FormStartPosition.CenterScreen;
+        MinimumSize = new Size(760, 520);
+        Size = new Size(900, 600);
 
-        var status = new TabPage("Status") { Padding = new Padding(12) };
+        var status = new TabPage("Status") { Padding = new Padding(16), BackColor = Theme.Surface };
         status.Controls.Add(BuildStatus());
-        var settings = new TabPage("Settings") { Padding = new Padding(12), AutoScroll = true };
+        var settings = new TabPage("Settings") { Padding = new Padding(0), BackColor = Theme.Surface };
         settings.Controls.Add(BuildSettings());
         _tabs.TabPages.Add(status);
         _tabs.TabPages.Add(settings);
-        Controls.Add(_tabs);
+
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(0) };
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        root.Controls.Add(BuildHeader());
+        root.Controls.Add(_tabs);
+        Controls.Add(root);
 
         LoadSettings();
         // Nothing to show until it's paired: open on Settings.
@@ -68,32 +84,85 @@ public sealed class MainForm : Form
         RefreshStatus();
     }
 
+    // ---- Header -----------------------------------------------------------------------------------------
+
+    private Control BuildHeader()
+    {
+        var header = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, RowCount = 1, BackColor = Theme.Surface,
+            Padding = new Padding(20, 14, 20, 14), Margin = new Padding(0),
+        };
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        header.Paint += (_, e) =>
+        {
+            using var line = new Pen(Theme.Border);
+            e.Graphics.DrawLine(line, 0, header.Height - 1, header.Width, header.Height - 1);
+        };
+
+        header.Controls.Add(new LogoMark { Size = new Size(40, 40), Margin = new Padding(0, 0, 14, 0), Anchor = AnchorStyles.Left });
+
+        _server.Font = new Font(Font.FontFamily, Font.SizeInPoints * 1.25f, FontStyle.Bold, GraphicsUnit.Point);
+        _server.ForeColor = Theme.Text;
+        _dot.Font = _server.Font;
+        _serverDetail.ForeColor = Theme.Muted;
+        _wrapping.Add(_serverDetail);
+        var title = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+        title.Controls.Add(_dot);
+        title.Controls.Add(_server);
+        var text = new FlowLayoutPanel
+        {
+            AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Anchor = AnchorStyles.Left,
+            Margin = new Padding(0),
+        };
+        text.Controls.Add(title);
+        text.Controls.Add(_serverDetail);
+        header.Controls.Add(text);
+
+        _openRiparr.Padding = new Padding(8, 2, 8, 2);
+        _openRiparr.Click += (_, _) => TrayContext.OpenRiparr(_controller.Settings.ServerUrl);
+        header.Controls.Add(_openRiparr);
+
+        // Long details (errors, the pairing hint) wrap rather than run under the button.
+        header.SizeChanged += (_, _) =>
+            _serverDetail.MaximumSize = new Size(Math.Max(100, header.ClientSize.Width - LogicalToDeviceUnits(260)), 0);
+        return header;
+    }
+
     // ---- Status -----------------------------------------------------------------------------------------
 
     private Control BuildStatus()
     {
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3, Margin = new Padding(0) };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 12));
 
-        var head = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 2) };
-        head.Controls.Add(_server);
-        head.Controls.Add(_openRiparr);
-        _openRiparr.LinkClicked += (_, _) => TrayContext.OpenRiparr(_controller.Settings.ServerUrl);
-        layout.Controls.Add(head);
-        _serverDetail.Margin = new Padding(3, 0, 3, 10);
-        layout.Controls.Add(_serverDetail);
+        // The list sits in a bordered box and is only as tall as its rows (see DriveList.ContentHeight).
+        _drives.BackColor = Theme.Surface;
+        _drives.ForeColor = Theme.Text;
+        _driveBox.BackColor = Theme.Surface;
+        _driveBox.Controls.Add(_drives);
+        _driveBox.Paint += (_, e) =>
+        {
+            using var line = new Pen(Theme.Border);
+            e.Graphics.DrawRectangle(line, 0, 0, _driveBox.Width - 1, _driveBox.Height - 1);
+        };
+        _driveBox.Resize += (_, _) => FitDriveList();
+        layout.Controls.Add(_driveBox, 0, 0);
+        layout.SetColumnSpan(_driveBox, 2);
 
-        _drives.Columns.Add("Drive", 150);
-        _drives.Columns.Add("Disc", 190);
-        _drives.Columns.Add("State", 150);
-        _drives.Columns.Add("Progress", 130);
-        layout.Controls.Add(_drives);
-
-        _space.Margin = new Padding(3, 10, 3, 0);
-        layout.Controls.Add(_space);
+        _spaceTitle.Font = new Font(Font, FontStyle.Bold);
+        _spaceTitle.Margin = new Padding(0, 14, 0, 4);
+        _space.Margin = new Padding(0, 14, 0, 4);
+        layout.Controls.Add(_spaceTitle, 0, 1);
+        layout.Controls.Add(_space, 1, 1);
+        layout.Controls.Add(_spaceBar, 0, 2);
+        layout.SetColumnSpan(_spaceBar, 2);
         return layout;
     }
 
@@ -101,50 +170,91 @@ public sealed class MainForm : Form
     {
         if (!Visible || _controller.Runtime?.Status is not { } s) return;
 
+        var ripping = s.Ops.Count(o => o.Ripping);
+        var uploading = s.Ops.Count(o => !o.Ripping && o.UploadingFile is not null);
+        var serverName = s.ServerName ?? "Riparr";
         _server.Text = s.State switch
         {
-            AgentConnectionState.Connected => $"Connected to {s.ServerName ?? "Riparr"}",
+            _ when ripping + uploading > 0 => Busy(ripping, uploading),
+            AgentConnectionState.Connected => $"Connected to {serverName}",
             AgentConnectionState.NotPaired => "Not set up yet",
             AgentConnectionState.Refused => "Not accepted by the server",
             AgentConnectionState.Connecting => "Connecting…",
             _ => "Can't reach the server",
         };
-        _server.ForeColor = s.State switch
-        {
-            AgentConnectionState.Connected => TrayContext.Palette.Connected,
-            AgentConnectionState.Refused => Color.DarkGoldenrod,
-            _ => SystemColors.ControlText,
-        };
+        _dot.ForeColor = TrayContext.Describe(s).Color;
         _openRiparr.Visible = Uri.TryCreate(s.ServerUrl, UriKind.Absolute, out _);
-        _serverDetail.Text = s.State == AgentConnectionState.NotPaired
-            ? "Add this PC in Riparr (Settings › Agents), then paste the server address and token on the Settings tab."
-            : s.Error ?? s.ServerUrl;
+        _serverDetail.Text = s.State switch
+        {
+            AgentConnectionState.NotPaired =>
+                "Add this PC in Riparr (Settings › Agents), then paste the server address and token on the Settings tab.",
+            _ when s.Error is { Length: > 0 } error => error,
+            AgentConnectionState.Connected when ripping + uploading > 0 => $"Connected to {serverName} · {s.ServerUrl}",
+            _ => $"{s.ServerUrl} · this PC is called {_controller.Settings.Name}",
+        };
 
-        _drives.BeginUpdate();
-        _drives.Items.Clear();
+        var rows = new List<DriveRow>();
         foreach (var d in s.Drives)
         {
             var op = s.Ops.FirstOrDefault(o => o.DriveIndex == d.Index);
-            var state = op is not null
-                ? op.Ripping ? "Ripping" : op.UploadingFile is not null ? "Uploading" : "Finishing"
-                : d.Summary?.State ?? (d.HasMedia ? "Disc in" : "Empty");
-            var progress = op switch
-            {
-                { Ripping: true } => $"{op.RipPercent}%",
-                { UploadingFile: not null } => $"{op.UploadPercent}% · {op.UploadBytesPerSecond / 1e6:0} MB/s"
-                    + (op.FilesWaiting > 1 ? $" · {op.FilesWaiting - 1} more" : ""),
-                _ => d.Summary?.Percent is { } p ? $"{p}%" : "",
-            };
             var name = string.IsNullOrEmpty(d.Description) ? d.Name : $"{d.Name}  {d.Description}";
-            _drives.Items.Add(new ListViewItem([name, d.Summary?.Label ?? "", state, progress]));
+            var disc = d.Summary?.Label ?? "";
+            rows.Add(op switch
+            {
+                { Ripping: true } => new DriveRow(name, disc, "Ripping", Theme.Text, op.RipPercent, Theme.Accent, $"{op.RipPercent}%"),
+                { UploadingFile: not null } => new DriveRow(name, disc, "Uploading", Theme.Text, op.UploadPercent, Theme.Upload,
+                    $"{op.UploadPercent}% · {op.UploadBytesPerSecond / 1e6:0} MB/s" + (op.FilesWaiting > 1 ? $" · {op.FilesWaiting - 1} more" : "")),
+                not null => new DriveRow(name, disc, "Finishing", Theme.Text, null, Theme.Accent, ""),
+                _ when d.Summary?.State is { } state => new DriveRow(name, disc, state, Theme.AccentText, d.Summary.Percent, Theme.Accent,
+                    d.Summary.Percent is { } p ? $"{p}%" : ""),
+                _ => new DriveRow(name, disc, d.HasMedia ? "Disc in" : "Empty", d.HasMedia ? Theme.Text : Theme.Muted, null, Theme.Accent, ""),
+            });
         }
-        if (s.Drives.Count == 0) _drives.Items.Add(new ListViewItem(["No drives found", "", "", ""]));
-        _drives.EndUpdate();
+        if (s.Drives.Count == 0) rows.Add(new DriveRow("No drives found", "", "", Theme.Muted, null, Theme.Accent, ""));
+        _drives.SetRows(rows);
+        FitDriveList();
 
-        _space.Text = s.Space is { FreeBytes: { } free } space
-            ? $"Staging: {Gb(free)} GB free on {space.Volume} (keeps {Gb(space.MinFreeBytes)} GB free)"
-            : "";
-        _space.ForeColor = s.Space is { FreeBytes: { } f } sp && f < sp.MinFreeBytes * 2 ? Color.DarkGoldenrod : SystemColors.ControlText;
+        if (s.Space is { FreeBytes: { } free } space)
+        {
+            var total = VolumeSize(space.Volume);
+            _spaceTitle.Text = $"Staging on {space.Volume}";
+            _space.Text = (total > 0 ? $"{Gb(free)} GB free of {Gb(total)} GB" : $"{Gb(free)} GB free")
+                + $" · keeps {Gb(space.MinFreeBytes)} GB free";
+            _spaceBar.Set(total, free, space.MinFreeBytes);
+            _space.ForeColor = _spaceBar.Low || free < space.MinFreeBytes * 2 ? Theme.Warn : Theme.Muted;
+        }
+        else
+        {
+            _spaceTitle.Text = "";
+            _space.Text = "";
+            _spaceBar.Set(0, 0, 0);
+        }
+    }
+
+    private void FitDriveList()
+    {
+        var height = Math.Min(_drives.ContentHeight, _driveBox.ClientSize.Height - _driveBox.Padding.Vertical);
+        if (height > 0 && _drives.Height != height) _drives.Height = height;
+    }
+
+    private static string Busy(int ripping, int uploading)
+    {
+        static string Drives(int n) => n == 1 ? "1 drive" : $"{n} drives";
+        return (ripping, uploading) switch
+        {
+            (> 0, > 0) => $"Ripping on {Drives(ripping)}, uploading on {uploading}",
+            (> 0, _) => $"Ripping on {Drives(ripping)}",
+            _ => $"Uploading from {Drives(uploading)}",
+        };
+    }
+
+    // The staging volume's size, for the space bar. The server only needs free space, so the agent works it out here.
+    private long VolumeSize(string volume)
+    {
+        if (_volumeSizes.TryGetValue(volume, out var size)) return size;
+        try { size = new DriveInfo(volume).TotalSize; }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException) { size = 0; }
+        return _volumeSizes[volume] = size;
     }
 
     private static string Gb(long bytes) => (bytes / (1024d * 1024 * 1024)).ToString("0.0");
@@ -153,82 +263,145 @@ public sealed class MainForm : Form
 
     private Control BuildSettings()
     {
-        var grid = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Dock = DockStyle.Top };
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var grid = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Dock = DockStyle.Top, Margin = new Padding(0) };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 140));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-        void Row(string label, Control field, string? hint = null)
+        void Section(string title)
         {
-            grid.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 8, 12, 3) });
-            if (hint is null)
+            var heading = new Label
             {
-                field.Margin = new Padding(3, 5, 3, 3);
-                grid.Controls.Add(field);
-                return;
-            }
-            var stack = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0, 2, 0, 2) };
-            stack.Controls.Add(field);
-            stack.Controls.Add(new Label { Text = hint, AutoSize = true, ForeColor = SystemColors.GrayText, MaximumSize = new Size(380, 0) });
-            grid.Controls.Add(stack);
+                Text = title, AutoSize = true, Dock = DockStyle.Fill, ForeColor = Theme.AccentText,
+                Font = new Font(Font, FontStyle.Bold), Padding = new Padding(0, 0, 0, 6),
+                Margin = new Padding(0, grid.Controls.Count == 0 ? 0 : 20, 0, 6),
+            };
+            heading.Paint += (_, e) =>
+            {
+                using var line = new Pen(Theme.Border);
+                e.Graphics.DrawLine(line, 0, heading.Height - 1, heading.Width, heading.Height - 1);
+            };
+            grid.Controls.Add(heading);
+            grid.SetColumnSpan(heading, 2);
         }
 
+        Label Hint(string text, Color? color = null)
+        {
+            var hint = new Label { Text = text, AutoSize = true, ForeColor = color ?? Theme.Muted, Margin = new Padding(0, 3, 0, 0) };
+            _wrapping.Add(hint);
+            return hint;
+        }
+
+        // A label on the left, then the field with anything under it (hints, results) stacked in the right column.
+        void Row(string? label, params Control[] stack)
+        {
+            grid.Controls.Add(label is null
+                ? new Label { AutoSize = true, Margin = new Padding(0) }
+                : new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Top, Margin = new Padding(0, 9, 12, 0) });
+            var column = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Dock = DockStyle.Fill, Margin = new Padding(0, 5, 0, 5) };
+            column.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            foreach (var c in stack) column.Controls.Add(c);
+            grid.Controls.Add(column);
+        }
+
+        // A stretching field with a button after it.
         Control WithButton(Control field, string text, EventHandler click)
         {
-            var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+            var row = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Dock = DockStyle.Fill, Margin = new Padding(0) };
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            field.Margin = new Padding(0, 1, 8, 0);
             row.Controls.Add(field);
-            var button = new Button { Text = text, AutoSize = true };
+            var button = new Button { Text = text, AutoSize = true, Margin = new Padding(0) };
             button.Click += click;
             row.Controls.Add(button);
             return row;
         }
 
-        Row("Server address", _serverUrl, "The address you open Riparr at.");
+        Section("Connection");
+        _serverUrl.Margin = new Padding(0);
+        Row("Server address", _serverUrl, Hint("The address you open Riparr at."));
         Row("Pairing token", WithButton(_token, "Test connection", async (_, _) => await TestConnectionAsync()),
-            "From Riparr › Settings › Agents › Add an agent.");
-        grid.Controls.Add(new Label());
-        grid.Controls.Add(_testResult);
-        Row("Name", _name, "What Riparr calls this PC.");
-        Row("Staging folder", WithButton(_staging, "Browse…", (_, _) => BrowseFolder(_staging)),
-            "Rips are written here, then uploaded to Riparr and removed.");
-        var floor = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
-        floor.Controls.Add(_minFree);
-        floor.Controls.Add(new Label { Text = "GB", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
-        Row("Keep free", floor, "Rips won't start, and running ones stop, if the staging drive would drop below this much free.");
-        Row("MakeMKV", WithButton(_makeMkv, "Browse…", (_, _) => BrowseExe(_makeMkv)), "makemkvcon64.exe on this PC. Blank uses MakeMKV's usual install folder.");
-        grid.Controls.Add(new Label());
-        grid.Controls.Add(_makeMkvFound);
-        var keyLink = new LinkLabel { Text = "Get the current beta key", AutoSize = true };
-        keyLink.LinkClicked += (_, _) => TrayContext.OpenRiparr("https://forum.makemkv.com/forum/viewtopic.php?t=1053");
-        var keyStack = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0, 2, 0, 2) };
-        keyStack.Controls.Add(WithButton(_key, "Show", (s, _) =>
-        {
-            _key.UseSystemPasswordChar = !_key.UseSystemPasswordChar;
-            ((Button)s!).Text = _key.UseSystemPasswordChar ? "Show" : "Hide";
-        }));
-        keyStack.Controls.Add(new Label
-        {
-            Text = "This PC's MakeMKV registration key, shared with the MakeMKV app here. The server's MakeMKV has its own.",
-            AutoSize = true, ForeColor = SystemColors.GrayText, MaximumSize = new Size(380, 0),
-        });
-        keyStack.Controls.Add(keyLink);
-        grid.Controls.Add(new Label { Text = "Licence key", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 8, 12, 3) });
-        grid.Controls.Add(keyStack);
-        grid.Controls.Add(new Label());
-        grid.Controls.Add(_overlap);
-        grid.Controls.Add(new Label());
-        grid.Controls.Add(_startWithWindows);
+            Hint("From Riparr › Settings › Agents › Add an agent."), _testResult);
+        _testResult.Margin = new Padding(0, 4, 0, 0);
+        _wrapping.Add(_testResult);
 
-        var save = new Button { Text = "Save", AutoSize = true };
+        Section("This PC");
+        _name.Margin = new Padding(0);
+        Row("Name", _name, Hint("What Riparr calls this PC."));
+        Row("Staging folder", WithButton(_staging, "Browse…", (_, _) => BrowseFolder(_staging)),
+            Hint("Rips are written here, then uploaded to Riparr and removed."));
+        var floor = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+        _minFree.Margin = new Padding(0);
+        floor.Controls.Add(_minFree);
+        floor.Controls.Add(new Label { Text = "GB", AutoSize = true, Margin = new Padding(6, 4, 0, 0) });
+        Row("Keep free", floor, Hint("Rips won't start, and running ones stop, if the staging drive would drop below this much free."));
+
+        Section("MakeMKV");
+        _makeMkvFound.Margin = new Padding(0, 4, 0, 0);
+        Row("Program", WithButton(_makeMkv, "Browse…", (_, _) => BrowseExe(_makeMkv)), _makeMkvFound,
+            Hint("makemkvcon64.exe on this PC. Blank uses MakeMKV's usual install folder."));
+        var keyLink = new LinkLabel
+        {
+            Text = "Get the current beta key", AutoSize = true, Margin = new Padding(0, 3, 0, 0),
+            LinkColor = Theme.AccentText, ActiveLinkColor = Theme.AccentText, VisitedLinkColor = Theme.AccentText,
+        };
+        keyLink.LinkClicked += (_, _) => TrayContext.OpenRiparr("https://forum.makemkv.com/forum/viewtopic.php?t=1053");
+        Row("Licence key", WithButton(_key, "Show", (s, _) =>
+            {
+                _key.UseSystemPasswordChar = !_key.UseSystemPasswordChar;
+                ((Button)s!).Text = _key.UseSystemPasswordChar ? "Show" : "Hide";
+            }),
+            Hint("This PC's MakeMKV registration key, shared with the MakeMKV app here. The server's MakeMKV has its own."),
+            keyLink);
+
+        Section("Startup and uploads");
+        _overlap.Margin = new Padding(0, 2, 0, 2);
+        _startWithWindows.Margin = new Padding(0, 2, 0, 2);
+        Row(null, _overlap, _startWithWindows);
+
+        // Hints wrap to the field column's width.
+        grid.Layout += (_, _) =>
+        {
+            var widths = grid.GetColumnWidths();
+            if (widths.Length < 2 || widths[1] <= 0) return;
+            var max = new Size(Math.Max(LogicalToDeviceUnits(200), widths[1] - LogicalToDeviceUnits(4)), 0);
+            foreach (var hint in _wrapping)
+                if (hint != _serverDetail && hint.MaximumSize != max) hint.MaximumSize = max;
+        };
+
+        var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
+        scroll.Controls.Add(grid);
+
+        var save = new Button
+        {
+            Text = "Save", AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = Theme.Accent, ForeColor = Color.White,
+            Padding = new Padding(14, 2, 14, 2), Margin = new Padding(12, 0, 0, 0), Anchor = AnchorStyles.Right,
+        };
+        save.FlatAppearance.BorderColor = Theme.Accent;
         save.Click += async (_, _) => await SaveAsync();
-        var saveRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 12, 0, 0) };
-        saveRow.Controls.Add(save);
-        saveRow.Controls.Add(_saved);
-        _saved.Margin = new Padding(8, 8, 3, 3);
-        grid.Controls.Add(new Label());
-        grid.Controls.Add(saveRow);
+        _saved.ForeColor = Theme.Good;
+        var footer = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Padding = new Padding(16, 10, 16, 10), Margin = new Padding(0),
+        };
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        footer.Controls.Add(_saved);
+        footer.Controls.Add(save);
+        footer.Paint += (_, e) =>
+        {
+            using var line = new Pen(Theme.Border);
+            e.Graphics.DrawLine(line, 0, 0, footer.Width, 0);
+        };
+
+        var page = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(0) };
+        page.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        page.Controls.Add(scroll);
+        page.Controls.Add(footer);
 
         _makeMkv.TextChanged += (_, _) => ShowMakeMkvFound();
-        return grid;
+        return page;
     }
 
     private void LoadSettings()
@@ -251,7 +424,7 @@ public sealed class MainForm : Form
         var path = WindowsMakeMkv.Resolve(_makeMkv.Text);
         var install = WindowsMakeMkv.Install(_makeMkv.Text);
         _makeMkvFound.Text = install.Present ? $"✓ Found{(install.Version is { } v ? $" (MakeMKV {v})" : "")}" : $"✗ Not found at {path}";
-        _makeMkvFound.ForeColor = install.Present ? Color.SeaGreen : Color.Firebrick;
+        _makeMkvFound.ForeColor = install.Present ? Theme.Good : Theme.Bad;
     }
 
     private async Task SaveAsync()
@@ -292,7 +465,8 @@ public sealed class MainForm : Form
     // Ask the hub's negotiate endpoint with the token: 200 means the server knows this agent.
     private async Task TestConnectionAsync()
     {
-        _testResult.ForeColor = SystemColors.ControlText;
+        _testResult.ForeColor = Theme.Muted;
+        _testResult.Visible = true;
         _testResult.Text = "Checking…";
         if (!Uri.TryCreate(_serverUrl.Text.Trim(), UriKind.Absolute, out var server))
         {
@@ -308,7 +482,7 @@ public sealed class MainForm : Form
             switch (response.StatusCode)
             {
                 case HttpStatusCode.OK:
-                    _testResult.ForeColor = Color.SeaGreen;
+                    _testResult.ForeColor = Theme.Good;
                     _testResult.Text = "✓ Riparr accepts this agent. Save to connect.";
                     break;
                 case HttpStatusCode.Unauthorized:
@@ -329,7 +503,7 @@ public sealed class MainForm : Form
 
         void Fail(string message)
         {
-            _testResult.ForeColor = Color.Firebrick;
+            _testResult.ForeColor = Theme.Bad;
             _testResult.Text = "✗ " + message;
         }
     }

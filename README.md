@@ -260,8 +260,9 @@ Once it connects, it shows up under Settings → Agents:
 
 ![Settings → Agents in Riparr, with one connected agent and its two drives](docs/images/agents.png)
 
-The agent sits in the tray. Its window shows each drive's disc and how the rip and upload are
-going, with a link to open Riparr:
+The agent sits in the tray. Its window shows each drive's disc with a bar for the rip and upload,
+how much room is left on the PC for rips, and a button to open Riparr. It follows Windows' light or
+dark mode:
 
 ![The Riparr Agent window on the PC with the drives: connected to the server, one drive ripping](docs/images/agent-window.png)
 
