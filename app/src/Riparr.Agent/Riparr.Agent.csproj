@@ -12,12 +12,18 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <AssemblyName>RiparrAgent</AssemblyName>
     <RootNamespace>Riparr.Agent</RootNamespace>
+    <!-- The Riparr tile (Riparr.Web's favicon.svg) for the exe, the taskbar and the window. -->
+    <ApplicationIcon>riparr.ico</ApplicationIcon>
     <Version>0.1.0</Version>
     <!-- dotnet publish -c Release -r win-x64 gives one self-contained RiparrAgent.exe. -->
     <SelfContained Condition="'$(RuntimeIdentifier)' != ''">true</SelfContained>
     <PublishSingleFile Condition="'$(RuntimeIdentifier)' != ''">true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
   </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="riparr.ico" LogicalName="Riparr.Agent.riparr.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Riparr.Agent.Core\Riparr.Agent.Core.csproj" />

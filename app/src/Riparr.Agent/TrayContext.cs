@@ -1,13 +1,11 @@
 using System.Diagnostics;
-using System.Drawing.Drawing2D;
-using System.Runtime.InteropServices;
 using Riparr.Agent.Core;
 
 namespace Riparr.Agent;
 
 /// <summary>
-/// The agent's tray icon: a disc coloured by state (grey offline or not set up, violet connected, green busy,
-/// amber refused), a tooltip with what's happening, and a menu: Open, Open Riparr, Start with Windows, Quit.
+/// The agent's tray icon: the Riparr logo tile coloured by state (grey offline or not set up, violet connected,
+/// green busy, amber refused), a tooltip with what's happening, and a menu: Open, Open Riparr, Start with Windows, Quit.
 /// Closing the window leaves the agent running here.
 /// </summary>
 public sealed class TrayContext : ApplicationContext
@@ -127,32 +125,14 @@ public sealed class TrayContext : ApplicationContext
         public static readonly Color Problem = Color.FromArgb(230, 160, 20);
     }
 
-    // A disc: a filled circle with a hole, in the state's colour.
+    // The Riparr tile in the state's colour, drawn at the tray's size for this screen.
     private Icon IconFor(Color color)
     {
         if (_icons.TryGetValue(color, out var cached)) return cached;
-        using var bitmap = new Bitmap(32, 32);
-        using (var g = Graphics.FromImage(bitmap))
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Color.Transparent);
-            using var fill = new SolidBrush(color);
-            g.FillEllipse(fill, 1, 1, 30, 30);
-            using var shine = new Pen(Color.FromArgb(110, Color.White), 2);
-            g.DrawArc(shine, 6, 6, 20, 20, 200, 70);
-            g.CompositingMode = CompositingMode.SourceCopy;
-            using var hole = new SolidBrush(Color.Transparent);
-            g.FillEllipse(hole, 12, 12, 8, 8);
-        }
-        var handle = bitmap.GetHicon();
-        var icon = (Icon)Icon.FromHandle(handle).Clone();
-        DestroyIcon(handle);
+        var icon = RiparrMark.TileIcon(Math.Max(16, SystemInformation.SmallIconSize.Width), color);
         _icons[color] = icon;
         return icon;
     }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool DestroyIcon(IntPtr handle);
 
     protected override void Dispose(bool disposing)
     {
