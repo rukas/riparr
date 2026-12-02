@@ -37,7 +37,7 @@ RUN dotnet publish src/Riparr.Web/Riparr.Web.csproj -c Release -o /app/publish -
 # /config/makemkv, once the user has accepted the EULA with MAKEMKV_ACCEPT_EULA=yes (the same approach as
 # BluForge and Engram). The image therefore carries the toolchain and -dev headers MakeMKV builds against.
 # ---------------------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/aspnet:10.0
+FROM mcr.microsoft.com/dotnet/aspnet:11.0
 LABEL org.opencontainers.image.title="Riparr" \
       org.opencontainers.image.description="Blazor Server optical-disc ripper with DiscDB naming + MakeMKV"
 
