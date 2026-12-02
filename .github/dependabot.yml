@@ -1,0 +1,69 @@
+# Dependabot checks once a week and groups related updates so each run opens a handful of PRs,
+# not one per package.
+#
+# Not covered on purpose:
+# - ha_tests/requirements.txt: pytest-homeassistant-custom-component is pinned to the release that
+#   ships the minimum Home Assistant version in hacs.json. Raise it by hand alongside that minimum.
+# - MAKEMKV_VERSION in app/Dockerfile: makemkv-update.yml bumps it, together with makemkv.sha256.
+# - hacs/action@main and home-assistant/actions/hassfest@master track branches, so there is
+#   nothing to bump.
+version: 2
+
+updates:
+  - package-ecosystem: nuget
+    directory: /app
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      # Ships with .NET itself; patch and minor releases land together.
+      dotnet:
+        patterns:
+          - "Microsoft.AspNetCore.*"
+          - "Microsoft.Data.Sqlite"
+          - "Microsoft.Extensions.*"
+          - "System.*"
+      skiasharp:
+        patterns:
+          - "SkiaSharp*"
+      whisper:
+        patterns:
+          - "Whisper.net*"
+      test:
+        patterns:
+          - "coverlet.*"
+          - "Microsoft.NET.Test.Sdk"
+          - "xunit*"
+    ignore:
+      # A new major of these means a new .NET release, which also needs the target framework
+      # and the Docker base images moved. Do that as its own change.
+      - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Data.Sqlite"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "System.*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: docker
+    directory: /app
+    schedule:
+      interval: weekly
+      day: monday
+    ignore:
+      # sdk:10.0 / aspnet:10.0 move to 11.0 with the next .NET release, together with the
+      # target framework. The floating 10.0 tags already pick up patch releases.
+      - dependency-name: "mcr.microsoft.com/dotnet/*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns:
+          - "*"
