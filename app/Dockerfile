@@ -12,7 +12,7 @@
 # ---------------------------------------------------------------------------
 # Stage 1 - publish the .NET app.
 # ---------------------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 
 # Restore first (cached unless project files change). Only the Web graph (→ Core, Infrastructure)
