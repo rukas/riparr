@@ -18,9 +18,9 @@ namespace Riparr.Web.Services;
 /// component) so an in-progress scan or rip survives navigating between pages. The flow forks on whether
 /// the disc matched TheDiscDB:
 /// <list type="bullet">
-/// <item><b>Track A (identified):</b> we know the disc list + names — a confident, rip-only flow with an
+/// <item><b>Track A (identified):</b> we know the disc list + names - a confident, rip-only flow with an
 /// authoritative disc count and a multi-disc checklist.</item>
-/// <item><b>Track B (unidentified):</b> exploratory — the largest title is default-kept, names are editable,
+/// <item><b>Track B (unidentified):</b> exploratory - the largest title is default-kept, names are editable,
 /// contributing is offered after ripping, and multi-disc grouping is an explicit "part of a set" opt-in
 /// that shares one folder.</item>
 /// </list>
@@ -82,7 +82,7 @@ public sealed class SessionState
 
     /// <summary>Per-title chosen audio + subtitle languages (the Review grid's language checkboxes),
     /// seeded from the <see cref="TrackSelectionOptions"/> defaults. Selection is by language because
-    /// that's what makemkvcon can execute. Titles without parsed track info have no entry — their rips
+    /// that's what makemkvcon can execute. Titles without parsed track info have no entry - their rips
     /// use MakeMKV's own defaults, exactly as before track selection existed. "und" = untagged tracks.</summary>
     public Dictionary<int, HashSet<string>> AudioLangKeep { get; } = [];
     public Dictionary<int, HashSet<string>> SubLangKeep { get; } = [];
@@ -92,7 +92,7 @@ public sealed class SessionState
     public string SetFolderName { get; set; } = "";
 
     /// <summary>Track B: user-confirmable disc format ("Blu-ray" / "4K UHD" / "DVD"), seeded from the
-    /// structure-detected value — the physical probe can't tell BD from UHD, so let the user correct it.</summary>
+    /// structure-detected value - the physical probe can't tell BD from UHD, so let the user correct it.</summary>
     public string DiscFormat { get; set; } = "";
 
     /// <summary>Track A box set: whether to give each movie its own library folder. Seeded checked
@@ -144,7 +144,7 @@ public sealed class SessionState
     // ---- Scan ---------------------------------------------------------------------------------------
 
     /// <summary>
-    /// Adopt a monitor-produced scan for review — the drive board's "Review &amp; rip". Scanning itself
+    /// Adopt a monitor-produced scan for review - the drive board's "Review &amp; rip". Scanning itself
     /// is owned by <see cref="DriveMonitor"/> (discs are scanned on insertion, server-wide); this pulls
     /// a finished scan into the session: resolve/merge the release exactly as an interactive scan did,
     /// seed the Review state, and enter Review.
@@ -240,7 +240,7 @@ public sealed class SessionState
 
         if (a.CreatedRelease)
         {
-            // Only ever this one disc, and nothing ripped from it — the release holds nothing worth keeping.
+            // Only ever this one disc, and nothing ripped from it - the release holds nothing worth keeping.
             var release = await _releases.GetAsync(a.ReleaseId);
             if (release is not null && release.Discs.All(d => d.RipState == RipDiscState.NotRipped)
                 && !_store.GetAll().Any(j => j.ReleaseId == a.ReleaseId))
@@ -269,7 +269,7 @@ public sealed class SessionState
     {
         var hash = scan.DiscInfo.ContentHash;
 
-        // The carried release is only a hint — accept it only when the scan is consistent (re-scan of a
+        // The carried release is only a hint - accept it only when the scan is consistent (re-scan of a
         // known disc, both unidentified, or matching identity); otherwise fork to a lookup. Then a
         // persisted release by UPC/ASIN (matched sets, reconnect); then by this disc's content hash.
         var release = CurrentRelease is { } carried && ReleaseScanMerger.CanAccept(carried, scan) ? carried : null;
@@ -309,7 +309,7 @@ public sealed class SessionState
         });
         if (updated is null)
         {
-            // Not persisted yet (shouldn't normally happen) — create it.
+            // Not persisted yet (shouldn't normally happen) - create it.
             affected = ReleaseScanMerger.Merge(release, scan);
             release.RecomputeStatus();
             await _releases.UpsertAsync(release);
@@ -333,7 +333,7 @@ public sealed class SessionState
 
     /// <summary>
     /// The Review screen's "part of a multi-disc set" checkbox. When this disc was appended to the carried
-    /// set, un-ticking it really detaches the disc into a release of its own (and re-ticking joins it back) —
+    /// set, un-ticking it really detaches the disc into a release of its own (and re-ticking joins it back) -
     /// the merge happens when Review opens, so a bare flag flip would still rip it into the carried set.
     /// </summary>
     public async Task SetPartOfSetAsync(bool partOfSet)
@@ -395,7 +395,7 @@ public sealed class SessionState
         foreach (var t in result.Titles)
         {
             // Track A keeps the DiscDB-mapped titles; Track B keeps every title whose content isn't already
-            // in another title (the identify rip only needs each piece once — the user can still tick more).
+            // in another title (the identify rip only needs each piece once - the user can still tick more).
             Keep[t.LocalIndex] = result.Identified
                 ? t.SuggestedKeep
                 : !_options.CurrentValue.Features.PlaylistGraph || t.Role is not { Redundant: true };
@@ -412,7 +412,7 @@ public sealed class SessionState
             ? Task.CompletedTask
             : EnqueueAsync(KeptIndices());
 
-    /// <summary>Drives with an active (queued/running) rip — can't be scanned or re-ripped from.</summary>
+    /// <summary>Drives with an active (queued/running) rip - can't be scanned or re-ripped from.</summary>
     public HashSet<int> BusyDrives() =>
         [.. _store.GetAll()
             .Where(j => j.HoldsDrive)
@@ -420,7 +420,7 @@ public sealed class SessionState
 
     public bool IsDriveBusy(int driveIndex) => BusyDrives().Contains(driveIndex);
 
-    /// <summary>True when the carried release already has a queued/running rip — i.e. we're scanning the
+    /// <summary>True when the carried release already has a queued/running rip - i.e. we're scanning the
     /// next disc of a set while one of its discs is still ripping. The shared set folder is then locked:
     /// a folder change would repoint <see cref="Release.MediaFolder"/> out from under the in-flight rip.</summary>
     public bool CurrentReleaseHasActiveRip =>
@@ -461,7 +461,7 @@ public sealed class SessionState
     /// <c>null</c>. Sums the selected titles' sizes with the sizes of every queued/running rip writing to
     /// the <em>same volume</em> (those will keep consuming space) plus the configured minimum-free floor,
     /// and compares against the volume's current free bytes. Returns <c>null</c> (doesn't block) when the
-    /// free space can't be determined. Deliberately conservative — it counts each in-flight rip's full
+    /// free space can't be determined. Deliberately conservative - it counts each in-flight rip's full
     /// size rather than only its unwritten remainder, since exact progress bytes aren't tracked.
     /// </summary>
     private async Task<string?> DiskSpaceErrorAsync(string outputRoot, IReadOnlyCollection<int> selectedIndices)
@@ -490,7 +490,7 @@ public sealed class SessionState
         return null;
     }
 
-    /// <summary>True while a rip is being enqueued — the Rip button is disabled so a double-click can't
+    /// <summary>True while a rip is being enqueued - the Rip button is disabled so a double-click can't
     /// interleave a second enqueue at the store await (duplicate job, or a null <see cref="Result"/>).</summary>
     public bool Enqueueing { get; private set; }
 
@@ -520,13 +520,13 @@ public sealed class SessionState
         // the same mode, so an identify rip can never retry into the real library.
         var identifyMode = !CurrentRelease.Identified;
 
-        // Library roots must already exist — never auto-create them (a typo'd Settings path would
+        // Library roots must already exist - never auto-create them (a typo'd Settings path would
         // silently build a library Plex never sees). The identify staging root is temp and auto-creates.
         var outputRoot = ResolveOutputRoot(identifyMode);
         if (!identifyMode && !Directory.Exists(outputRoot))
         {
-            Error = $"{(CurrentRelease.IsSeries ? "TV" : "Movie")} library folder not found: {outputRoot} — " +
-                    "create it or fix the path in Settings.";
+            Error = $"{(CurrentRelease.IsSeries ? "TV" : "Movie")} library folder not found: {outputRoot}. " +
+                    "Create it or fix the path in Settings.";
             Notify();
             return;
         }
@@ -543,7 +543,7 @@ public sealed class SessionState
 
         // Track B "part of a set": share one sanitized, user-named folder across every disc of the set.
         // Sanitize as a single path segment (no separators, no '..') before it reaches Directory.CreateDirectory.
-        // Never repoint the folder while a disc of this release is already ripping — the in-flight rip's
+        // Never repoint the folder while a disc of this release is already ripping - the in-flight rip's
         // output paths were built from the current MediaFolder, so moving it would split the set.
         string? mediaFolderOverride = null;
         if (!CurrentRelease.Identified && PartOfSet && !CurrentReleaseHasActiveRip
@@ -561,7 +561,7 @@ public sealed class SessionState
             {
                 SyncReviewStateToDisc(disc);
                 // Track B: the Review screen's format select is authoritative (detection can't tell BD
-                // from UHD). The slug is left alone — it's user-owned, and blank derives a default.
+                // from UHD). The slug is left alone - it's user-owned, and blank derives a default.
                 if (!r.Identified && !string.IsNullOrWhiteSpace(DiscFormat))
                 {
                     disc.Format = DiscFormat;
@@ -604,8 +604,8 @@ public sealed class SessionState
         await _queue.EnqueueAsync(job);
 
         // Straight back to the scan form: the rip runs in the background and is tracked on /jobs.
-        // The release context is kept only for a set — a catalogued multi-disc release, or a disc the user
-        // marked "part of a multi-disc set" — so its next disc can be scanned right away (possibly in another
+        // The release context is kept only for a set - a catalogued multi-disc release, or a disc the user
+        // marked "part of a multi-disc set" - so its next disc can be scanned right away (possibly in another
         // drive, in parallel with this rip). Carrying a one-off would make the next, unrelated disc default to
         // joining it.
         _adoption = null;
@@ -624,7 +624,7 @@ public sealed class SessionState
     }
 
     // Push the user's keep/name edits onto the given disc (the contribution scope + rip destinations).
-    // Note: the edited name feeds OutputFileName only — DiscDbName stays null until the user names titles
+    // Note: the edited name feeds OutputFileName only - DiscDbName stays null until the user names titles
     // on the Contributions tab (so a freshly ripped release reads "Needs naming", not "Ready to submit").
     private void SyncReviewStateToDisc(ReleaseDisc disc)
     {
@@ -841,7 +841,7 @@ public sealed class SessionState
 
     /// <summary>
     /// Fully submit this disc to TheDiscDB via the authenticated GraphQL API (create contribution + disc
-    /// + titles) and upload its log — no browser steps. Resumes against any ids already created for this
+    /// + titles) and upload its log - no browser steps. Resumes against any ids already created for this
     /// disc so a retry after a failure doesn't duplicate the contribution.
     /// </summary>
     public async Task SubmitContributionAutomaticallyAsync()
@@ -910,7 +910,7 @@ public sealed class SessionState
 
     /// <summary>
     /// Submit the entire release in one go: create a <em>single</em> contribution and add every disc (each
-    /// with its titles + log) to it — TheDiscDB models a release as one contribution with many discs.
+    /// with its titles + log) to it - TheDiscDB models a release as one contribution with many discs.
     /// The contribution id is threaded across discs (reusing an existing one, or the one the first disc
     /// creates); each disc's ids + submitted flag are persisted as it completes, so a failure part-way
     /// leaves the finished discs done and the rest resumable.
@@ -979,7 +979,7 @@ public sealed class SessionState
 
     /// <summary>
     /// Submit a box-set release: TheDiscDB models it as one boxset draft (<c>createBoxset</c>, no
-    /// TMDB id of its own) plus <em>one contribution per movie</em> — each with that movie's own TMDB
+    /// TMDB id of its own) plus <em>one contribution per movie</em> - each with that movie's own TMDB
     /// externalId, linked via <c>boxsetId</c>. Every disc is submitted under the contribution of the
     /// movie it belongs to (<see cref="BoxsetMovies.OwnerOf"/>; a shared/unowned disc goes under the
     /// first movie). All ids are persisted as they're created, so a failed run resumes.
@@ -993,16 +993,16 @@ public sealed class SessionState
         var movies = BoxsetMovies.Movies(CurrentRelease);
         if (movies.Count == 0)
         {
-            ContributionError = "No movies in this set — add the set's movies in the Movies panel on /contributions first.";
+            ContributionError = "No movies in this set. Add the set's movies in the Movies panel under Contributions first.";
             Notify();
             return;
         }
-        // Each movie's contribution needs its own TMDB id — fail up front with the full list.
+        // Each movie's contribution needs its own TMDB id - fail up front with the full list.
         var missing = movies.Where(m => string.IsNullOrWhiteSpace(m.TmdbId)).Select(m => m.Name).ToList();
         if (missing.Count > 0)
         {
-            ContributionError = $"Box set: missing TMDB id for {string.Join(", ", missing)} — " +
-                "set each movie's TMDB id in the Movies panel on /contributions.";
+            ContributionError = $"Box set: missing TMDB id for {string.Join(", ", missing)}. " +
+                "Set each movie's TMDB id in the Movies panel under Contributions.";
             Notify();
             return;
         }
@@ -1057,7 +1057,7 @@ public sealed class SessionState
                 {
                     if (r.FindDisc(hash) is { } d)
                     {
-                        // disc.ContributionId is the owning movie's contribution — kept in sync so the
+                        // disc.ContributionId is the owning movie's contribution - kept in sync so the
                         // import-status poller (which keys off it) tracks this disc's movie.
                         d.ContributionId = rc ?? d.ContributionId;
                         d.ContributionDiscId = rd ?? d.ContributionDiscId;
@@ -1087,8 +1087,8 @@ public sealed class SessionState
         _submittingDisc is { } d && (d.ContributeSubmitted || !string.IsNullOrEmpty(d.ContributionId) || !string.IsNullOrEmpty(d.ContributionDiscId));
 
     /// <summary>
-    /// Clear this disc's submission state — the submitted flag and the stored TheDiscDB contribution/disc
-    /// ids — so the next submit starts a fresh contribution (rather than resuming). Handy for re-testing.
+    /// Clear this disc's submission state - the submitted flag and the stored TheDiscDB contribution/disc
+    /// ids - so the next submit starts a fresh contribution (rather than resuming). Handy for re-testing.
     /// </summary>
     public async Task ResetContributionStatusAsync()
     {
@@ -1155,7 +1155,7 @@ public sealed class SessionState
     {
         Contribution = null;
         Result = null;
-        // CurrentRelease intentionally preserved — the next scan appends the next disc.
+        // CurrentRelease intentionally preserved - the next scan appends the next disc.
         Current = Phase.Idle;
         Notify();
     }
@@ -1183,8 +1183,8 @@ public sealed class SessionState
     /// <summary>
     /// Add the disc under review to an existing release as its next disc. A release not in TheDiscDB just
     /// takes it (like ticking "part of a set" for the previous disc). A matched one has its TheDiscDB entry
-    /// fetched and the disc re-identified against it — the disc it fits by title layout, else the first one
-    /// still missing — so it rips named, like any disc of that release.
+    /// fetched and the disc re-identified against it - the disc it fits by title layout, else the first one
+    /// still missing - so it rips named, like any disc of that release.
     /// </summary>
     public async Task<string?> JoinReleaseAsync(Guid releaseId)
     {
@@ -1255,7 +1255,7 @@ public sealed class SessionState
     }
 
     /// <summary>Finish scanning/ripping this release. The release is already persisted, so this just clears
-    /// the session — naming + contributing happen later from the Contributions tab.</summary>
+    /// the session - naming + contributing happen later from the Contributions tab.</summary>
     public void FinishScanning() => Reset();
 
     public void Reset()

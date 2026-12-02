@@ -193,7 +193,7 @@ public sealed class MainForm : Form
         var floor = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
         floor.Controls.Add(_minFree);
         floor.Controls.Add(new Label { Text = "GB", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
-        Row("Keep free", floor, "A rip won't start, and stops, rather than leave less than this free on the staging drive.");
+        Row("Keep free", floor, "Rips won't start, and running ones stop, if the staging drive would drop below this much free.");
         Row("MakeMKV", WithButton(_makeMkv, "Browse…", (_, _) => BrowseExe(_makeMkv)), "makemkvcon64.exe on this PC. Blank uses MakeMKV's usual install folder.");
         grid.Controls.Add(new Label());
         grid.Controls.Add(_makeMkvFound);

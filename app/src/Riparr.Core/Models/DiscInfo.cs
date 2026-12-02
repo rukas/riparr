@@ -11,7 +11,7 @@ public sealed class DiscInfo
     public string ContentHash { get; set; } = "";
     public List<LocalTitle> Titles { get; set; } = [];
 
-    /// <summary>How long MakeMKV's scan of this disc took — the cost every per-title rip pays again
+    /// <summary>How long MakeMKV's scan of this disc took - the cost every per-title rip pays again
     /// (see <see cref="RipBatchPlanner"/>). Null for scans that weren't timed.</summary>
     public double? ScanSeconds { get; set; }
 

@@ -24,7 +24,7 @@ public sealed record TitleMatch(LocalTitle Title, MatchTier Tier, int? DeltaSeco
 
 /// <summary>
 /// Matches a DiscDB-catalogued title to one of the disc's local (MakeMKV) titles via a four-tier
-/// waterfall —
+/// waterfall -
 /// SourceFile → SegmentMap → Duration (closest within tolerance) → Index (with a source-file sanity
 /// check). <paramref name="claimed"/> holds local indices already assigned so a title isn't matched
 /// twice. Returns <c>null</c> when nothing matches.
@@ -54,7 +54,7 @@ public static class TitleMatcher
             if (hit is not null) return new TitleMatch(hit, MatchTier.SourceFile);
 
             // DVD: TheDiscDB's sourceFile is the DVD title number ("02"), which MakeMKV reports as the
-            // original title id (TINFO 24) — DVD titles have no playlist file of their own.
+            // original title id (TINFO 24) - DVD titles have no playlist file of their own.
             if (int.TryParse(dbSrc, out var dbTitleNo))
             {
                 hit = available.FirstOrDefault(t =>

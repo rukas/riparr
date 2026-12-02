@@ -7,7 +7,7 @@ using Riparr.Infrastructure.Services;
 namespace Riparr.Tests;
 
 // End-to-end through the real ScanService + ReleaseResolver + TitleMapper, but with the mock
-// drive/MakeMKV/DiscDB services — i.e. exactly what mock mode runs in the Web app.
+// drive/MakeMKV/DiscDB services - i.e. exactly what mock mode runs in the Web app.
 public class MockScanPipelineTests
 {
     private static ScanService BuildScanService(MockFixtureProvider provider, RiparrOptions options)

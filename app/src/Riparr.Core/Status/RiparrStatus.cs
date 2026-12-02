@@ -6,7 +6,7 @@ namespace Riparr.Core.Status;
 /// Everything an outside observer (the Home Assistant integration) needs to show Riparr's state, as one
 /// document: <c>GET /api/v1/status</c> returns it and the <c>/api/v1/events</c> stream pushes it as each
 /// <c>status</c> event. Built by <see cref="StatusComposer"/>. Field names and enum values are an API
-/// contract — the integration's enum sensors list them — so a change here is an API version bump.
+/// contract - the integration's enum sensors list them - so a change here is an API version bump.
 /// </summary>
 public sealed record RiparrStatus(
     string Version,

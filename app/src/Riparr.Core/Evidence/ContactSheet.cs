@@ -5,8 +5,8 @@ using System.Text.RegularExpressions;
 namespace Riparr.Core.Evidence;
 
 /// <summary>
-/// How a title's contact sheet is built: nine frames spread across the title — the last one ~5s
-/// before the end, where trailers show their title card — each cropped of letterbox bars, scaled to
+/// How a title's contact sheet is built: nine frames spread across the title - the last one ~5s
+/// before the end, where trailers show their title card - each cropped of letterbox bars, scaled to
 /// <see cref="TileWidth"/> (display-aspect corrected, so anamorphic DVD comes out right) and tiled
 /// 3×3. The command line was proven in the phase-0 spike: ~0.3s per DVD title, ~1.5s per 1080p
 /// Blu-ray title, independent of length (each frame is a fast seek: <c>-ss</c> before <c>-i</c>).

@@ -25,7 +25,7 @@ public sealed class TitleMappingResult
     public int? MatchedDiscIndex { get; init; }
 
     /// <summary>The library folder for the release (e.g. <c>Movie (Year)</c>), under which the title paths sit.
-    /// For a box set this is only a display/grouping key — each title path already starts with its own
+    /// For a box set this is only a display/grouping key - each title path already starts with its own
     /// per-movie folder, and the rip lands directly under the library root.</summary>
     public required string MediaFolder { get; init; }
 
@@ -116,8 +116,8 @@ public static class TitleMapper
                 if (t.ItemType == "MainMovie")
                 {
                     warnings.Add(
-                        $"Box set: couldn't tell which movie \"{t.Item?.Title ?? t.Description}\" belongs to — " +
-                        "it will be placed in the box set folder instead of a movie folder.");
+                        $"Box set: couldn't tell which movie \"{t.Item?.Title ?? t.Description}\" belongs to, " +
+                        "so it will go in the box set folder instead of a movie folder.");
                 }
                 else if (discMovies.Count == 1)
                 {
@@ -259,7 +259,7 @@ public static class TitleMapper
         if ((hasMultipleEditions || aspectEdition is not null) && dbTitle.ItemType == "MainMovie")
         {
             // Multi-cut disc: the community convention names each cut "Movie Title (Cut)", so lift
-            // the parenthetical into the Plex edition tag — the filename's movie title stays clean
+            // the parenthetical into the Plex edition tag - the filename's movie title stays clean
             // ("This Is 40 (2012) {edition-Unrated}.mkv"). A bare-titled cut stays untagged (Plex
             // treats it as the default edition) rather than guessing "Theatrical".
             var cut = EditionExtractor.FromTitleName(
@@ -277,7 +277,7 @@ public static class TitleMapper
 
         var fileName = MediaNamer.GetTitleRelativePath(
             releaseData, dbTitle, localTitle.Index, edition, naming, attributedMedia);
-        // Box set: carry each title's per-movie folder (or the boxset-level fallback) separately —
+        // Box set: carry each title's per-movie folder (or the boxset-level fallback) separately -
         // the caller decides whether to split (user checkbox), composing "{MovieFolder}/{FileName}".
         var movieFolder = !isBoxset ? null
             : attributedMedia is not null ? MediaNamer.GetMovieFolderName(attributedMedia, naming)

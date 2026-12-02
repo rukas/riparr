@@ -64,7 +64,7 @@ else
     private string? _error;
     private CancellationTokenSource? _frames;
 
-    // Photos are scaled down in the browser before upload (quicker over a VPN on mobile data) — 2000 px still
+    // Photos are scaled down in the browser before upload (quicker over a VPN on mobile data) - 2000 px still
     // leaves a barcode plenty of pixels.
     private const int PhotoEdge = 2000;
     private const long MaxPhotoBytes = 20 * 1024 * 1024;
@@ -90,8 +90,8 @@ else
                 _open = false;
                 _canUseCamera = false;
                 _error = started.Error == "denied"
-                    ? "Camera access was refused — allow it in the browser, or take a photo instead."
-                    : "The camera couldn't be opened — take a photo instead.";
+                    ? "Camera access was blocked. Allow it in the browser, or take a photo instead."
+                    : "The camera couldn't be opened. Take a photo instead.";
                 StateHasChanged();
                 return;
             }
@@ -181,7 +181,7 @@ else
             var code = await Task.Run(() => Decoder.Decode(bytes));
             if (code is null)
             {
-                _error = "Couldn't read a barcode in that photo — fill the frame with it, hold steady and avoid glare.";
+                _error = "Couldn't read a barcode in that photo. Get closer so it fills the frame, hold steady and avoid glare.";
                 return;
             }
             await FoundAsync(code);

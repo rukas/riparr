@@ -44,7 +44,7 @@ public class DataUriTests
     [Fact]
     public void ReturnsFalseForMalformedBase64()
     {
-        // Declares base64 but the payload isn't valid base64 — treat as a miss rather than throwing.
+        // Declares base64 but the payload isn't valid base64 - treat as a miss rather than throwing.
         Assert.False(DataUri.TryDecodeBase64("data:image/jpeg;base64,@@not-base64@@", out var bytes));
         Assert.Empty(bytes);
     }

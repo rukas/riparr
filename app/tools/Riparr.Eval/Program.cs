@@ -1,6 +1,6 @@
 using Riparr.Eval;
 
-// riparr-eval — run Riparr's disc analysis and AI identification against any disc or folder of rips,
+// riparr-eval - run Riparr's disc analysis and AI identification against any disc or folder of rips,
 // without the web UI, and write a report a person (report.md) or an AI (report.json) can read.
 //
 //   riparr-eval capture --drive 1 --root E:\ --out fixtures\dennis

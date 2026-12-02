@@ -7,7 +7,7 @@ namespace Riparr.Infrastructure.Mock;
 /// Mock-mode DiscDB client. When the fixture's <see cref="MockFixture.MatchEnabled"/> is set and it
 /// carries a <see cref="MockFixture.DiscDbMatch"/>, a lookup (content-hash / UPC / ASIN) returns the
 /// known release whose disc hash or UPC matches (<see cref="MockFixture.MoreMatches"/> included), and
-/// otherwise that canned release — so the "matched release" UI appears whether or not the user types a
+/// otherwise that canned release - so the "matched release" UI appears whether or not the user types a
 /// UPC, and the Home page's live UPC check resolves. With matching off every lookup misses, so the
 /// resolver waterfall falls through to the disc-label release: the realistic "no DiscDB match" path. A
 /// title search always offers a known release.

@@ -3,7 +3,7 @@ using Microsoft.Win32;
 namespace Riparr.Infrastructure.MakeMkv;
 
 /// <summary>
-/// Reads/writes MakeMKV's <c>app_DefaultSelectionString</c> — the only reliable way to control
+/// Reads/writes MakeMKV's <c>app_DefaultSelectionString</c> - the only reliable way to control
 /// track selection for <c>makemkvcon</c> (per-track CLI selection doesn't exist and
 /// <c>--profile</c> is deprecated). makemkvcon reads the value at process start, and Riparr rips
 /// serially (one title per process), so the rip path sets an exact per-title rule just before
@@ -43,7 +43,7 @@ public static class MakeMkvSelectionSettings
     /// <summary>
     /// If <paramref name="backupPath"/> exists, restore the snapshotted rule (or clear it, if none was
     /// set) and delete the sidecar. No-op when there's no sidecar. Safe to call at startup and in a rip's
-    /// <c>finally</c> alike — it's how a stranded rule from an interrupted rip is undone.
+    /// <c>finally</c> alike - it's how a stranded rule from an interrupted rip is undone.
     /// </summary>
     public static void RestoreAndClearBackup(string backupPath)
     {
@@ -59,7 +59,7 @@ public static class MakeMkvSelectionSettings
 
     /// <summary>
     /// The rule to restore from sidecar <paramref name="content"/>: the saved value for a <c>SET</c>
-    /// snapshot, or <c>null</c> (clear) for <c>UNSET</c> — and for anything unrecognized, where clearing
+    /// snapshot, or <c>null</c> (clear) for <c>UNSET</c> - and for anything unrecognized, where clearing
     /// is the safe default (pure).
     /// </summary>
     public static string? DecodeBackup(string content) =>

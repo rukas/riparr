@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace Riparr.Core.Releases;
 
-/// <summary>One movie of a box set — the single source of truth for its name, year, TMDB id, and (once
+/// <summary>One movie of a box set - the single source of truth for its name, year, TMDB id, and (once
 /// submitted) its TheDiscDB contribution id. Stored on <see cref="Release.Movies"/> and edited in the
 /// "Movies in this set" panel; titles reference it by <see cref="Id"/> via <see cref="ReleaseTitle.MovieId"/>.
 /// Mutable (the UI binds to it) and given a stable id so a rename never breaks title assignments.</summary>
@@ -12,12 +12,12 @@ public sealed class BoxsetMovie
     public string Name { get; set; } = "";
     public int? Year { get; set; }
 
-    /// <summary>The movie's TMDB id — each movie of a set is its own TheDiscDB contribution, which needs
+    /// <summary>The movie's TMDB id - each movie of a set is its own TheDiscDB contribution, which needs
     /// its own external id.</summary>
     public string? TmdbId { get; set; }
 
     /// <summary>The TheDiscDB contribution (encoded) id created for this movie by the automated boxset
-    /// submit — resume state so a retry attaches to the same contribution.</summary>
+    /// submit - resume state so a retry attaches to the same contribution.</summary>
     public string? ContributionId { get; set; }
 }
 
@@ -38,7 +38,7 @@ public static partial class BoxsetMovies
     /// title name with any trailing cut parenthetical stripped (per the convention "Movie Title (Cut)"),
     /// so several cuts of the same movie collapse into one; year/TMDB id/contribution id come from whichever
     /// of the movie's rows carry them. Used as the fallback for <see cref="Movies"/> and as the seed for
-    /// <see cref="MigrateLegacy"/> and the panel's initial population — each entry gets a fresh id.
+    /// <see cref="MigrateLegacy"/> and the panel's initial population - each entry gets a fresh id.
     /// </summary>
     public static List<BoxsetMovie> Derive(Release release) =>
         [.. release.Discs

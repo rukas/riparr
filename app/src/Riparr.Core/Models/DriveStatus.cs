@@ -11,7 +11,7 @@ public enum DriveDiscState
     /// <summary>A disc was just detected; reading its structure and looking it up in TheDiscDB.</summary>
     Reading,
 
-    /// <summary>Disc detected (and identified when possible) but not scanned — auto-scan is off.</summary>
+    /// <summary>Disc detected (and identified when possible) but not scanned - auto-scan is off.</summary>
     Detected,
 
     /// <summary>The full MakeMKV title scan is running.</summary>
@@ -20,7 +20,7 @@ public enum DriveDiscState
     /// <summary>The scan finished; a <see cref="ScanResult"/> is ready to review and rip.</summary>
     Scanned,
 
-    /// <summary>The scan failed (unreadable disc, MakeMKV error) — retryable.</summary>
+    /// <summary>The scan failed (unreadable disc, MakeMKV error) - retryable.</summary>
     ScanFailed,
 
     /// <summary>The drive has a queued or running rip job.</summary>

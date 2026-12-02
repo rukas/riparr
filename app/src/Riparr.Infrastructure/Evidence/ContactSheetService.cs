@@ -11,7 +11,7 @@ namespace Riparr.Infrastructure.Evidence;
 
 /// <summary>
 /// Makes and stores contact sheets for a release's ripped titles, under
-/// <c>{DataPath}/evidence/{releaseId}/disc{NN}/title{NN}.jpg</c> (served by release id + disc + title —
+/// <c>{DataPath}/evidence/{releaseId}/disc{NN}/title{NN}.jpg</c> (served by release id + disc + title -
 /// never by client path). Best-effort throughout: a missing ffmpeg or an unreadable file just means
 /// no sheet. One release at a time, so a burst of finished rips doesn't start a dozen ffmpegs.
 /// </summary>

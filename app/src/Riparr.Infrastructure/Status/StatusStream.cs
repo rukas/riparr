@@ -13,7 +13,7 @@ public sealed record StreamItem(string Event, string Json)
 
 /// <summary>
 /// The loop behind one <c>/api/v1/events</c> connection. Sends the status on connect, every event as it
-/// happens, and the status again whenever it changed — at most once per <see cref="Throttle"/>, so rip
+/// happens, and the status again whenever it changed - at most once per <see cref="Throttle"/>, so rip
 /// progress doesn't flood the client. While a rip runs it recomposes every <see cref="Throttle"/> (progress
 /// has no event of its own); otherwise every <see cref="KeepAlive"/>, sending a <c>ping</c> when nothing
 /// changed so the client can tell a quiet server from a dead connection.

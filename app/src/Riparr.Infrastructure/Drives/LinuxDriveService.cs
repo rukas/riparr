@@ -194,7 +194,7 @@ public sealed partial class LinuxDriveService : IDriveService
             }
         }
 
-        // ioctl unavailable (e.g. permissions) — fall back to the eject(1) command if present.
+        // ioctl unavailable (e.g. permissions) - fall back to the eject(1) command if present.
         EjectViaCommand(device);
     }
 
@@ -215,7 +215,7 @@ public sealed partial class LinuxDriveService : IDriveService
         }
         catch
         {
-            // best effort — eject is non-critical, matching the Windows service's silent failure.
+            // best effort - eject is non-critical, matching the Windows service's silent failure.
         }
     }
 

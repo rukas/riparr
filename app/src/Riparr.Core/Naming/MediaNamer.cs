@@ -23,13 +23,13 @@ public static class MediaNamer
         ["Interview"] = "interview",
         ["Short"] = "short",
         ["Scene"] = "scene",
-        // No Plex/Jellyfin extras suffix for music videos — falls through to "other".
+        // No Plex/Jellyfin extras suffix for music videos - falls through to "other".
     };
 
     /// <summary>The library folder for the release (e.g. <c>Blade Runner (1982)</c>), already sanitized.</summary>
     public static string GetMediaFolderName(ReleaseResult? release, string fallbackName, NamingOptions options)
     {
-        // A box set has no single movie folder — its name is only a display/grouping key; each
+        // A box set has no single movie folder - its name is only a display/grouping key; each
         // title's per-movie folder rides in the title's relative path instead.
         if (release?.IsBoxset == true)
         {

@@ -9,7 +9,7 @@ namespace Riparr.Infrastructure.Covers;
 /// <summary>
 /// <see cref="ICoverStore"/> on disk: <c>{DataPath}/covers/{releaseId}/front.jpg</c> and <c>back.jpg</c>. Every
 /// image is turned upright (phone photos carry their rotation as EXIF), scaled so its long edge is at most
-/// <see cref="MaxEdge"/> pixels, and re-encoded as JPEG with SkiaSharp — which also drops the photo's location
+/// <see cref="MaxEdge"/> pixels, and re-encoded as JPEG with SkiaSharp - which also drops the photo's location
 /// metadata.
 /// </summary>
 public sealed class FileCoverStore(IOptionsMonitor<RiparrOptions> options) : ICoverStore
@@ -31,7 +31,7 @@ public sealed class FileCoverStore(IOptionsMonitor<RiparrOptions> options) : ICo
         await image.CopyToAsync(buffer, ct);
 
         using var upright = SkiaImages.LoadUpright(buffer.ToArray())
-            ?? throw new InvalidDataException("That file isn't an image Riparr can read — use a JPG or PNG.");
+            ?? throw new InvalidDataException("That file isn't an image Riparr can read. Use a JPG or PNG.");
         using var fitted = SkiaImages.FitWithin(upright, MaxEdge);
         var jpeg = SkiaImages.EncodeJpeg(fitted, 85);
 

@@ -91,7 +91,7 @@ public class MediaNamerTests
     [InlineData("Interview", "interview")]
     [InlineData("Short", "short")]
     [InlineData("Scene", "scene")]
-    [InlineData("Music", "other")] // no Plex music-video suffix — falls back to "other"
+    [InlineData("Music", "other")] // no Plex music-video suffix - falls back to "other"
     [InlineData("SomethingUnknown", "other")] // unmapped types fall back to "other"
     public void ExtraTypeMapsToPlexSuffix(string itemType, string expectedSuffix)
     {

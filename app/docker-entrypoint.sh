@@ -309,7 +309,7 @@ configure_makemkv_key() {
     fi
 
     # Rewrite app_Key while preserving every other line byte-for-byte (grep -v drops the old key line;
-    # the value is quoted verbatim so keys with special chars are safe — no shell/sed interpolation).
+    # the value is quoted verbatim so keys with special chars are safe - no shell/sed interpolation).
     tmp="$(mktemp)"
     [ -f "$SETTINGS_CONF" ] && grep -v '^app_Key' "$SETTINGS_CONF" > "$tmp" || true
     printf 'app_Key = "%s"\n' "$key" >> "$tmp"

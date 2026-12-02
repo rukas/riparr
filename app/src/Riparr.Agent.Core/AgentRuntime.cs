@@ -143,7 +143,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         Register(connection);
         connection.Reconnecting += _ =>
         {
-            SetState(AgentConnectionState.Reconnecting, "Lost the connection to the server; retrying.");
+            SetState(AgentConnectionState.Reconnecting, "Lost the connection to the server, retrying.");
             CancelAll("Lost the connection to the server.");
             return Task.CompletedTask;
         };

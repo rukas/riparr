@@ -5,7 +5,7 @@ namespace Riparr.Core.Models;
 /// platform-sorted drive list (the value MakeMKV addresses as <c>disc:N</c>); <see cref="Name"/> is
 /// a human-facing identifier (a Windows drive letter like <c>D:</c> or a Linux node like
 /// <c>/dev/sr0</c>). <see cref="HasMedia"/> is the platform's cheap "is a disc loaded" probe
-/// (CIM <c>MediaLoaded</c> on Windows, the <c>CDROM_DRIVE_STATUS</c> ioctl on Linux) — it drives
+/// (CIM <c>MediaLoaded</c> on Windows, the <c>CDROM_DRIVE_STATUS</c> ioctl on Linux) - it drives
 /// insertion detection without spinning the disc up for a read. <see cref="Responding"/> is false when
 /// the drive didn't answer in time (stuck on a disc it can't read); <see cref="HasMedia"/> is then the
 /// last known value. <see cref="HardwareId"/> identifies the physical drive across reboots, replugs and

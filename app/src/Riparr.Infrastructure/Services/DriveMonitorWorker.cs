@@ -25,7 +25,7 @@ public sealed class DriveMonitorWorker(
             {
                 try
                 {
-                    // Enabled=false only stops this background polling — the scan page still polls
+                    // Enabled=false only stops this background polling - the scan page still polls
                     // the monitor while someone is looking at it.
                     if (options.CurrentValue.Monitor.Enabled)
                         await monitor.PollOnceAsync(stoppingToken);

@@ -3,7 +3,7 @@ using Riparr.Core.Releases;
 namespace Riparr.Core.Abstractions;
 
 /// <summary>
-/// Persists <see cref="Release"/> aggregates — the single system of record for scanned/ripped/contributed
+/// Persists <see cref="Release"/> aggregates - the single system of record for scanned/ripped/contributed
 /// discs. Backed by SQLite (one row per release; identity as columns for cheap UPC/ASIN lookups, discs +
 /// titles as a JSON column). A release is keyed by its id and can be looked up by release identifiers or a
 /// disc content hash so a re-inserted disc of a set resolves back to the release it belongs to.

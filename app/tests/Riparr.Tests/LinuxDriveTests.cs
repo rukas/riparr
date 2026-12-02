@@ -78,7 +78,7 @@ public class LinuxDriveTests
         {
             var videoTs = Path.Combine(root, "VIDEO_TS");
             Directory.CreateDirectory(videoTs);
-            // Lowercase extension — a literal "*.VOB" glob would miss this on a case-sensitive FS.
+            // Lowercase extension - a literal "*.VOB" glob would miss this on a case-sensitive FS.
             File.WriteAllText(Path.Combine(videoTs, "VTS_01_1.vob"), "x");
 
             var structure = DiscStructureReader.ReadFromRoot(root);

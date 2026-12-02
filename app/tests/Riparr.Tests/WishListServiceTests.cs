@@ -73,7 +73,7 @@ public class PlexWatchlistClientTests
         handler.Map["/library/sections/watchlist/all"] = """{ "items": [] }""";
         var changed = await client.GetWatchlistAsync();
         Assert.False(changed.Ok);
-        Assert.Contains("changed shape", changed.Error);
+        Assert.Contains("changed the format", changed.Error);
 
         handler.Throw = true;
         Assert.False((await client.GetWatchlistAsync()).Ok);
@@ -357,7 +357,7 @@ public class WishListServiceTests : IDisposable
     [Fact]
     public async Task An_unavailable_upc_lookup_is_noted_and_doesnt_block_the_search()
     {
-        _upc.Results["012345678905"] = UpcLookupResult.Unavailable("UPCitemdb's daily lookup limit was reached — try again tomorrow.");
+        _upc.Results["012345678905"] = UpcLookupResult.Unavailable("Hit UPCitemdb's daily lookup limit. Try again tomorrow.");
 
         var result = await _search.SearchAsync("012345678905");
 

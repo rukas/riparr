@@ -27,7 +27,7 @@ public static partial class FileNameSanitizer
     {
         var cleaned = IllegalChars().Replace(segment ?? "", "_");
         // An all-dots segment ("." / "..") would resolve to the current or parent directory once combined
-        // into a path, letting a user-typed name escape the output root — never a real file or folder name.
+        // into a path, letting a user-typed name escape the output root - never a real file or folder name.
         var trimmed = cleaned.Trim();
         return trimmed.Length > 0 && trimmed.Trim('.').Length == 0 ? cleaned.Replace('.', '_') : cleaned;
     }

@@ -9,7 +9,7 @@ namespace Riparr.Infrastructure.Services;
 /// writes the latest review status onto each disc's <see cref="ReleaseDisc.ContributionStatus"/>.
 /// IMPORTED is terminal, so discs already imported are never re-checked; everything else (PENDING,
 /// APPROVED, REJECTED, …) is re-polled since a maintainer can still move it. Throttled so page loads
-/// don't hammer the server; best-effort — a failed poll just leaves the last-known statuses in place.
+/// don't hammer the server; best-effort - a failed poll just leaves the last-known statuses in place.
 /// </summary>
 public sealed class ContributionImportChecker(IReleaseStore store, IDiscDbContributionClient client)
 {

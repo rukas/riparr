@@ -109,7 +109,7 @@ export function detectBox(canvas) {
 export async function open(input, imgElement) {
     const file = input && input.files && input.files[0];
     if (!file) return { ok: false, error: 'none' };
-    if (file.type && !file.type.startsWith('image/')) return { ok: false, error: "That isn't an image — pick a JPG or PNG." };
+    if (file.type && !file.type.startsWith('image/')) return { ok: false, error: "That isn't an image - pick a JPG or PNG." };
     try {
         await loadLib();
         const { img, url } = await loadImage(file);

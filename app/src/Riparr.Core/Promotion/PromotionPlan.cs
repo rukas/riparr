@@ -7,7 +7,7 @@ namespace Riparr.Core.Promotion;
 /// executor's job.</param>
 /// <param name="DestinationPath">Absolute destination: <see cref="PromotionPlan.DestinationDirectory"/> +
 /// <paramref name="RelativePath"/>.</param>
-/// <param name="SourceMissing">The source file is gone from disk — the executor skips it and reports;
+/// <param name="SourceMissing">The source file is gone from disk - the executor skips it and reports;
 /// not a blocker.</param>
 /// <param name="PartNumber">For a title split into episodes, which part's file this is; null for a whole title.</param>
 public sealed record PromotionMove(
@@ -21,16 +21,16 @@ public sealed record PromotionMove(
 
 /// <summary>
 /// The full move plan for promoting a release's identify rips into the media library, computed by
-/// <see cref="PromotionPlanner"/>. Pure data — executing it (and re-checking the file system) is
+/// <see cref="PromotionPlanner"/>. Pure data - executing it (and re-checking the file system) is
 /// <c>PromotionService</c>'s job.
 /// </summary>
 public sealed class PromotionPlan
 {
     /// <summary>The library folder name (e.g. <c>Movie (Year)</c>), recomputed from the user-corrected
-    /// title/year/type — not the stale volume-label guess stored at scan time.</summary>
+    /// title/year/type - not the stale volume-label guess stored at scan time.</summary>
     public required string MediaFolderName { get; init; }
 
-    /// <summary>Absolute destination folder: <c>{movie-or-TV library root}/{MediaFolderName}</c> — or
+    /// <summary>Absolute destination folder: <c>{movie-or-TV library root}/{MediaFolderName}</c> - or
     /// the library root itself for a box set, whose per-movie folders ride in the moves' relative paths.</summary>
     public required string DestinationDirectory { get; init; }
 
@@ -44,7 +44,7 @@ public sealed class PromotionPlan
     public required IReadOnlyList<string> CleanupFiles { get; init; }
 
     /// <summary>Staging directories to delete when empty after the moves, deepest-first. Every entry is
-    /// guaranteed to be inside the identify staging area — never library content.</summary>
+    /// guaranteed to be inside the identify staging area - never library content.</summary>
     public required IReadOnlyList<string> StagingDirectories { get; init; }
 
     /// <summary>Human-readable blockers (unnamed titles, missing season/episode, …); empty when promotable.</summary>

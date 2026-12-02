@@ -4,7 +4,7 @@ namespace Riparr.Core.Releases;
 /// Decides the 1-based disc number to assign when ripping a disc of a (possibly multi-disc) release.
 /// Prefers the content-hash-derived catalogue slot; falls back to the lowest free slot within the known
 /// catalogue, then to the next sequential number for an unmatched / uncatalogued set. Pure and
-/// deterministic so the multi-disc slotting is unit-testable — this is where the old "every disc maps to
+/// deterministic so the multi-disc slotting is unit-testable - this is where the old "every disc maps to
 /// catalogue index 0" bug lived (the scan always passed <c>discIndex = 0</c>).
 /// </summary>
 public static class RipSetPlanner

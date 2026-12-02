@@ -134,7 +134,7 @@ public class DiscDbRecheckServiceTests
     {
         var store = new FakeStore();
         await store.UpsertAsync(UnidentifiedRelease("HASH1"));
-        var client = new FakeDiscDbClient(); // no entries — every lookup misses
+        var client = new FakeDiscDbClient(); // no entries - every lookup misses
         var service = Service(store, client);
         var changedEvents = 0;
         service.Changed += () => changedEvents++;
@@ -183,7 +183,7 @@ public class DiscDbRecheckServiceTests
     public async Task SubmittedButUnidentifiedReleaseIsStillRechecked()
     {
         // The user's own contribution being imported upstream is exactly when the hash lookup starts
-        // succeeding — AllSubmitted must not exclude a release from the re-check.
+        // succeeding - AllSubmitted must not exclude a release from the re-check.
         var store = new FakeStore();
         var submitted = UnidentifiedRelease("HASH1");
         submitted.Discs[0].ContributeSubmitted = true;
@@ -205,7 +205,7 @@ public class DiscDbRecheckServiceTests
         var service = Service(store, client);
 
         await service.RefreshAsync(force: true);
-        await service.RefreshAsync(); // inside the throttle window — no second lookup
+        await service.RefreshAsync(); // inside the throttle window - no second lookup
         Assert.Single(client.HashCalls);
 
         await service.RefreshAsync(force: true);

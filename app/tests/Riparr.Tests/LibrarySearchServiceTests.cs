@@ -150,7 +150,7 @@ public class LibrarySearchServiceTests : IDisposable
 
         Assert.Null(result.Product);
         Assert.Empty(result.Hits);
-        Assert.Contains(result.Notes, n => n.Contains("try searching by title"));
+        Assert.Contains(result.Notes, n => n.Contains("Try searching by title"));
     }
 
     [Fact]

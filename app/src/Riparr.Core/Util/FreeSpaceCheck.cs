@@ -25,7 +25,7 @@ public static class FreeSpaceCheck
         var msg = $"Not enough free space on {volume}: this disc needs {Gb(neededBytes)} GB";
         if (inFlightBytes > 0) msg += $", another {Gb(inFlightBytes)} GB is still ripping to this volume";
         if (floor > 0) msg += $", and a {Gb(floor)} GB minimum-free floor is set";
-        msg += $" — but only {Gb(free)} GB is free. Free up space" + (floor > 0 ? $" or lower {floorSetting}." : ".");
+        msg += $", but only {Gb(free)} GB is free. Free up space" + (floor > 0 ? $" or lower {floorSetting}." : ".");
         return msg;
     }
 

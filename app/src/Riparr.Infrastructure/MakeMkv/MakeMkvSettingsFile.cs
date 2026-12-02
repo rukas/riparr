@@ -2,7 +2,7 @@ namespace Riparr.Infrastructure.MakeMkv;
 
 /// <summary>
 /// Pure line-level editing of MakeMKV's <c>settings.conf</c> (the Linux/macOS settings store, one
-/// <c>key = "value"</c> per line). Only the requested key is touched — every other line survives
+/// <c>key = "value"</c> per line). Only the requested key is touched - every other line survives
 /// byte-for-byte, so concurrent GUI-managed settings aren't disturbed.
 /// </summary>
 public static class MakeMkvSettingsFile

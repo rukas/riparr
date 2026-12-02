@@ -6,7 +6,7 @@ namespace Riparr.Web.Services;
 
 /// <summary>
 /// Writes user settings to the <see cref="ISettingsStore"/> and triggers a configuration reload so the
-/// change applies live via <c>IOptionsMonitor</c> — no restart. This is the single write path for both the
+/// change applies live via <c>IOptionsMonitor</c> - no restart. This is the single write path for both the
 /// /settings page (per-field auto-save) and the cookie-sync endpoint. Env-locked keys are never written
 /// (the UI renders them read-only); callers are expected to check <see cref="SettingKeys.IsEnvLocked"/>.
 /// </summary>

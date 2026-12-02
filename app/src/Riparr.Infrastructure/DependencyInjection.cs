@@ -67,7 +67,7 @@ public static class DependencyInjection
 
             // Undo any MakeMKV selection rule stranded by a hard-killed rip. Registered before the worker
             // (hosted services start in registration order) so reconciliation runs before a rip is dequeued.
-            // Real-client path only — the mock branch never touches MakeMKV's global settings — and only
+            // Real-client path only - the mock branch never touches MakeMKV's global settings - and only
             // when this server rips from its own drives.
             if (localDrives) services.AddHostedService<MakeMkvSelectionReconciler>();
         }
@@ -88,7 +88,7 @@ public static class DependencyInjection
         services.AddSingleton<AgentRegistry>();
         services.AddSingleton<IAgentInvoker, NullAgentInvoker>();
 
-        // Anonymous contribution log upload (no auth — the user creates the contribution in their
+        // Anonymous contribution log upload (no auth - the user creates the contribution in their
         // browser, the app just POSTs the raw log). Longer timeout: logs can be a few MB.
         // No auto-redirect: an expired session cookie comes back as a 302 to /Account/Login, which the
         // client must see as-is. Following it lands on the login page's HTML (a 200), which then fails
@@ -98,7 +98,7 @@ public static class DependencyInjection
             c.Timeout = TimeSpan.FromSeconds(60);
         }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 
-        // TMDB name→id search (assigning the externalId a contribution needs). Always the real client —
+        // TMDB name→id search (assigning the externalId a contribution needs). Always the real client -
         // it's a plain outbound GET that no-ops without a token, so even mock mode can search once a real
         // token is set, matching how the contribution client is always real.
         services.AddHttpClient<ITmdbClient, TmdbClient>(c =>
@@ -107,7 +107,7 @@ public static class DependencyInjection
         });
 
         // Plex, read-only: the library index (refreshed in the background) answers "is it in Plex?" for the
-        // library search. Always the real client — it no-ops until an address and token are set.
+        // library search. Always the real client - it no-ops until an address and token are set.
         services.AddHttpClient<IPlexClient, PlexClient>(c =>
         {
             c.Timeout = TimeSpan.FromSeconds(20);

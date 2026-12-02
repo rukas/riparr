@@ -3,8 +3,8 @@ using Riparr.Core.Evidence;
 namespace Riparr.Core.Identify;
 
 /// <summary>Everything known about one ripped title, for the AI. <see cref="ContactSheet"/> is the JPEG
-/// (null when there's none — the title is then judged on metadata only). <see cref="SubtitleSheet"/> is a
-/// stack of rendered subtitle lines and <see cref="Dialogue"/> text read from text subtitles or speech —
+/// (null when there's none - the title is then judged on metadata only). <see cref="SubtitleSheet"/> is a
+/// stack of rendered subtitle lines and <see cref="Dialogue"/> text read from text subtitles or speech -
 /// gathered for episode-length titles, where frames alone can't tell episodes apart.</summary>
 public sealed record TitleEvidence(
     int DiscNumber,
@@ -23,7 +23,7 @@ public sealed record TitleEvidence(
     string? Dialogue = null,
     int? Part = null)
 {
-    /// <summary>"d1t07" — how prompts and responses refer to a title; "d1t00p2" for the second episode
+    /// <summary>"d1t07" - how prompts and responses refer to a title; "d1t00p2" for the second episode
     /// cut out of a split title (<see cref="Part"/>).</summary>
     public string Key => KeyOf(DiscNumber, TitleIndex, Part);
 

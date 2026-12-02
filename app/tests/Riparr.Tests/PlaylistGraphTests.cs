@@ -86,7 +86,7 @@ public class PlaylistGraphTests
     [Fact]
     public void Dennis_dvd_titles_are_all_distinct_despite_identical_cell_maps()
     {
-        // Every extra's segment map is "1" — comparing maps would call them all duplicates.
+        // Every extra's segment map is "1" - comparing maps would call them all duplicates.
         var roles = ClassifyFixture("dennis-strikes-again-dvd.min20");
 
         Assert.All(roles.Values, r => Assert.Equal(Distinct, r.Kind));

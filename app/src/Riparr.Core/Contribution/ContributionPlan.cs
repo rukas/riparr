@@ -34,7 +34,7 @@ public sealed record ContributionPlan(
     string? ExternalId = null,
     string? ExternalProvider = null,
     string? MediaType = null,
-    // Box set: the TheDiscDB boxset (encoded) id this contribution belongs to — passed as the
+    // Box set: the TheDiscDB boxset (encoded) id this contribution belongs to - passed as the
     // optional boxsetId on createContribution so the per-movie contributions link into one set.
     string? BoxsetId = null,
     // The back of the box (a stored photo or a remote URL); optional on TheDiscDB.
@@ -44,7 +44,7 @@ public sealed record ContributionPlan(
 /// (the UK)"), so the editor can say so.</summary>
 public sealed record DerivedValue(string Value, string Source);
 
-/// <summary>The createBoxset payload for a box-set release: set-level identity only — a boxset has
+/// <summary>The createBoxset payload for a box-set release: set-level identity only - a boxset has
 /// no external (TMDB) id of its own; each member movie's contribution carries one.</summary>
 public sealed record BoxsetPlan(
     string Title,
@@ -108,7 +108,7 @@ public static partial class ContributionPlanBuilder
             Upc: release.Upc,
             // A label-tier release carries synthetic identity keys (a "LABEL-<name>" ASIN and a
             // "<name> (Label)" title) that aren't real DiscDB/Amazon metadata, so never offer them as
-            // copy-ready values on the site — the user fills those in there.
+            // copy-ready values on the site - the user fills those in there.
             Asin: Releases.LabelRelease.IsSyntheticAsin(release.Asin) ? null : release.Asin,
             RegionCode: ResolveRegionCode(release),
             Locale: ResolveLocale(release),
@@ -136,8 +136,8 @@ public static partial class ContributionPlanBuilder
 
     /// <summary>
     /// Build the plan for one disc of a box-set release, contributed under a specific movie of the
-    /// set: the contribution identity (title/year/TMDB id) is the <paramref name="movie"/>'s — not
-    /// the set's — and <paramref name="boxsetId"/> links it into the boxset draft.
+    /// set: the contribution identity (title/year/TMDB id) is the <paramref name="movie"/>'s - not
+    /// the set's - and <paramref name="boxsetId"/> links it into the boxset draft.
     /// </summary>
     public static ContributionPlan BuildFromReleaseForMovie(
         Releases.Release release, Releases.ReleaseDisc disc, Releases.BoxsetMovie movie, string? boxsetId, string baseUrl)
@@ -171,7 +171,7 @@ public static partial class ContributionPlanBuilder
     }
 
     /// <summary>The locale to submit, normalized: the release's own (TheDiscDB's, or typed), else what the discs
-    /// or UPC say (<see cref="DerivedLocale"/>), else nothing — TheDiscDB accepts a blank, and a blank is better
+    /// or UPC say (<see cref="DerivedLocale"/>), else nothing - TheDiscDB accepts a blank, and a blank is better
     /// than a guess. A typed value may be malformed; <see cref="ContributionRequirements"/> catches that.</summary>
     public static string? ResolveLocale(Releases.Release release) =>
         ReleaseRegionChoices.NormalizeLocale(release.Locale) ?? DerivedLocale(release)?.Value;
@@ -259,7 +259,7 @@ public static partial class ContributionPlanBuilder
     }
 
     /// <summary>The disc-format token TheDiscDb's real catalogue uses in slugs: "Blu-ray" → "blu-ray"
-    /// (the full word — the "bd" short code discussion #59 proposed appears in under 1% of releases),
+    /// (the full word - the "bd" short code discussion #59 proposed appears in under 1% of releases),
     /// "4K UHD" → "4k", "DVD" → "dvd". Unknown formats fall back to <see cref="Slugify"/>.</summary>
     public static string FormatCode(string? format) => format?.Trim().ToLowerInvariant() switch
     {
@@ -273,7 +273,7 @@ public static partial class ContributionPlanBuilder
     /// Convention disc slug, matching the catalogue: the bare format token for the first disc of a format
     /// (<c>blu-ray</c>, <c>4k</c>, <c>dvd</c>), then <c>-2</c>, <c>-3</c>, … for each further disc of the
     /// same format (disc slugs must stay unique within the release). <paramref name="ordinalWithinFormat"/>
-    /// is the disc's 1-based position among same-format discs — see <see cref="SameFormatOrdinal"/>.
+    /// is the disc's 1-based position among same-format discs - see <see cref="SameFormatOrdinal"/>.
     /// </summary>
     public static string BuildDiscSlug(string? format, int ordinalWithinFormat)
     {
@@ -283,7 +283,7 @@ public static partial class ContributionPlanBuilder
     }
 
     /// <summary>The disc's 1-based position among the release's discs of the same format (by
-    /// <see cref="FormatCode"/>), ordered by disc number — so three Blu-rays slug as blu-ray / blu-ray-2 /
+    /// <see cref="FormatCode"/>), ordered by disc number - so three Blu-rays slug as blu-ray / blu-ray-2 /
     /// blu-ray-3, while a 4K + Blu-ray release keeps each disc's slug bare (4k, blu-ray).</summary>
     public static int SameFormatOrdinal(Releases.Release release, Releases.ReleaseDisc disc)
     {
@@ -293,7 +293,7 @@ public static partial class ContributionPlanBuilder
 
     /// <summary>
     /// Convention release slug, matching the catalogue: <c>{year}-{format}</c> (e.g. <c>2016-blu-ray</c>,
-    /// <c>2020-4k</c>). No country code — real slugs almost never carry one (~1%). Without a year (nothing
+    /// <c>2020-4k</c>). No country code - real slugs almost never carry one (~1%). Without a year (nothing
     /// convention-shaped is possible) this falls back to the bare format slug, matching the old default.
     /// </summary>
     public static string BuildReleaseSlug(int? year, string? format)
@@ -383,7 +383,7 @@ public static partial class ContributionPlanBuilder
 
     /// <summary>Whether a release slug looks convention-shaped for the catalogue: it starts with the release
     /// year and names the disc format somewhere (an edition may sit between, e.g.
-    /// <c>2019-criterion-blu-ray</c>, <c>2022-4k-steelbook</c>). Advisory only — the site accepts any slug,
+    /// <c>2019-criterion-blu-ray</c>, <c>2022-4k-steelbook</c>). Advisory only - the site accepts any slug,
     /// so the UI warns on a mismatch rather than blocking. Blank passes (the default derives one).</summary>
     public static bool IsConventionReleaseSlug(string? slug)
     {

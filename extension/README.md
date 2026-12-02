@@ -28,7 +28,7 @@ It works in Chrome, Edge, Brave and other Chromium browsers. Firefox isn't suppo
 ## Good to know
 
 - **Keep the folder.** The browser runs the extension from this folder, so deleting or moving it removes
-  the extension. On startup the browser may suggest turning off developer-mode extensions; you can
+  the extension. On startup the browser may suggest turning off developer-mode extensions. You can
   dismiss that.
 - **Opening Riparr by a network address** (like `http://192.168.1.20:5193`) may make the browser ask
   once whether the extension can reach your local network. Allow it.

@@ -131,7 +131,7 @@ public sealed class DriveMonitor(
 
     /// <summary>
     /// One reconciliation pass: refresh the drive list, mark ripping drives, notice insertions and
-    /// removals, and kick the pipeline for newly inserted discs. Cheap — no disc is read here; reads
+    /// removals, and kick the pipeline for newly inserted discs. Cheap - no disc is read here; reads
     /// happen in the spawned pipeline tasks.
     /// </summary>
     public async Task PollOnceAsync(CancellationToken ct = default)
@@ -374,7 +374,7 @@ public sealed class DriveMonitor(
             await Task.Delay(SettleDelay, ct);
 
             // Quick identify: structure read + content hash + DiscDB lookup. Seconds, no MakeMKV.
-            // Best-effort — an unreadable structure (audio CD, not-yet-mounted Docker disc) just
+            // Best-effort - an unreadable structure (audio CD, not-yet-mounted Docker disc) just
             // means no early label; the MakeMKV scan below is still authoritative.
             try
             {
@@ -437,7 +437,7 @@ public sealed class DriveMonitor(
         }
         catch (OperationCanceledException)
         {
-            // Disc ejected / drive re-polled / shutdown — the poll loop owns the slot's next state.
+            // Disc ejected / drive re-polled / shutdown - the poll loop owns the slot's next state.
         }
         catch (Exception ex)
         {

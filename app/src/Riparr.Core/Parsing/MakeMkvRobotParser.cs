@@ -24,7 +24,7 @@ public static partial class MakeMkvRobotParser
 
             if (line.StartsWith("TINFO:", StringComparison.Ordinal))
             {
-                // TINFO:idx,attrCode,flags,"value" — a per-title field.
+                // TINFO:idx,attrCode,flags,"value" - a per-title field.
                 var m = TinfoLine().Match(line);
                 if (!m.Success) continue;
                 var title = EnsureTitle(discInfo, int.Parse(m.Groups[1].Value));
@@ -45,7 +45,7 @@ public static partial class MakeMkvRobotParser
             }
             else if (line.StartsWith("SINFO:", StringComparison.Ordinal))
             {
-                // SINFO:titleIdx,streamIdx,attrCode,msgCode,"value" — per-stream (track) attributes.
+                // SINFO:titleIdx,streamIdx,attrCode,msgCode,"value" - per-stream (track) attributes.
                 var m = SinfoLine().Match(line);
                 if (!m.Success) continue;
                 ApplyStreamAttribute(
@@ -57,13 +57,13 @@ public static partial class MakeMkvRobotParser
             }
             else if (line.StartsWith("CINFO:", StringComparison.Ordinal))
             {
-                // CINFO:attrCode,flags,"value" — disc-level fields; we only need the name (code 2).
+                // CINFO:attrCode,flags,"value" - disc-level fields; we only need the name (code 2).
                 var m = CinfoLine().Match(line);
                 if (m.Success && m.Groups[1].Value == "2") discInfo.Name = m.Groups[2].Value;
             }
             else if (line.StartsWith("MSG:", StringComparison.Ordinal))
             {
-                // MSG:Code,Flags,Count,"Message",... — treat codes 2000-4999 as potential issues
+                // MSG:Code,Flags,Count,"Message",... - treat codes 2000-4999 as potential issues
                 // (2xxx hardware/OS, 3xxx content/AACS, 4xxx app), minus the 3xxx codes MakeMKV uses for
                 // routine scan progress, which every real disc emits by the dozen.
                 var m = MsgLine().Match(line);

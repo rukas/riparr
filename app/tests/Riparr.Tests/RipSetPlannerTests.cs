@@ -2,7 +2,7 @@ using Riparr.Core.Releases;
 
 namespace Riparr.Tests;
 
-// RipSetPlanner.AssignDiscNumber — content-hash slot, catalogue free-slot fallback, Track-B sequential.
+// RipSetPlanner.AssignDiscNumber - content-hash slot, catalogue free-slot fallback, Track-B sequential.
 public class RipSetPlannerTests
 {
     [Fact]

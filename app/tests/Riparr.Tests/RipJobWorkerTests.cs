@@ -240,7 +240,7 @@ public class RipJobWorkerTests : IDisposable
     public async Task ParallelJobsSharingOutputDirectoryKeepTheirOwnFiles()
     {
         // Two discs of one release rip into the same media folder at the same time. Each must
-        // finalize its own staging output — no stolen files, no " (2)" duplicates, no leftovers.
+        // finalize its own staging output - no stolen files, no " (2)" duplicates, no leftovers.
         var fake = new GatedMakeMkv();
         var disc1 = NewJob(0, "Disc1 Feature", 0);
         var disc2 = NewJob(1, "Disc2 Feature", 0);

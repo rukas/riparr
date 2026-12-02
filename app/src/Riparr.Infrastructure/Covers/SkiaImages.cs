@@ -3,7 +3,7 @@ using SkiaSharp;
 namespace Riparr.Infrastructure.Covers;
 
 /// <summary>Image loading shared by the cover store and the barcode reader: decode any format Skia knows, and
-/// turn it upright — phones save photos sideways with an EXIF note saying how to rotate them.</summary>
+/// turn it upright - phones save photos sideways with an EXIF note saying how to rotate them.</summary>
 internal static class SkiaImages
 {
     /// <summary>The decoded, upright image, or null when the bytes aren't an image.</summary>

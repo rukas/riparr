@@ -16,7 +16,7 @@ public sealed record RipPlan(RipMode Mode, double PerTitleSeconds, double OnePas
 
 /// <summary>
 /// Chooses how to rip a disc's selected titles. <c>makemkvcon mkv</c> takes one title number or
-/// <c>all</c>, never a list, and every run rescans the whole disc first — measured at ~50 s on a Blu-ray
+/// <c>all</c>, never a list, and every run rescans the whole disc first - measured at ~50 s on a Blu-ray
 /// and ~90 s on a DVD, paid again for every title even a 30-second trailer. Ripping <c>all</c> pays that
 /// once but also reads the titles nobody wanted, so it only wins when the unselected titles are small
 /// next to the scans saved (typically DVDs, where most titles are wanted).

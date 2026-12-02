@@ -6,13 +6,13 @@
 @if (_exists)
 {
     <span class="media-links @(Stacked ? "stacked" : "")">
-    @* `download` makes the browser fetch the playlist as a file rather than navigating to it — without
+    @* `download` makes the browser fetch the playlist as a file rather than navigating to it - without
        it, the click is a full-page navigation that resets the scroll position before the download kicks in. *@
     <a class="text-decoration-none ms-1" data-enhance-nav="false" download
-       title="Play in VLC — downloads a playlist that opens in your media player"
+       title="Play in VLC (downloads a playlist that opens in your media player)"
        href="@($"{Base}/playlist.m3u")">▶</a>
     <button type="button" class="btn btn-link btn-sm p-0 ms-1 text-decoration-none align-baseline"
-            title="Copy stream URL — paste into VLC's Open Network Stream"
+            title="Copy stream URL to paste into VLC's Open Network Stream"
             @onclick="CopyAsync">@(_copied ? "✓" : "⧉")</button>
     </span>
     @if (_fallbackUrl is not null)
@@ -45,7 +45,7 @@
     {
         if (OutputPath == _checkedPath) return;
         _checkedPath = OutputPath;
-        // File.Exists can block for seconds on an unreachable network path — keep it off the circuit
+        // File.Exists can block for seconds on an unreachable network path - keep it off the circuit
         // thread, and only re-check when the path actually changes (Jobs re-renders every second).
         var path = OutputPath;
         _exists = !string.IsNullOrEmpty(path) && await Task.Run(() => File.Exists(path));

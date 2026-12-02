@@ -9,7 +9,7 @@
 @inject Riparr.Infrastructure.Identify.AiIdentifyService Ai
 
 @* App shell nav. Replaces the old left sidebar: the only routed destination left is the
-   unified scan+rips page (the brand links there), so the rest are icon affordances —
+   unified scan+rips page (the brand links there), so the rest are icon affordances -
    Health opens a flyout in place, Settings and Docs route to their own pages. *@
 
 @* The bar spans the viewport (background + rule), but its row is constrained to the shared
@@ -35,12 +35,12 @@
         {
             @* The one piece of state a user can't otherwise see without scrolling the rips list. *@
             <a class="reid-pill" href="#ready-to-promote"
-               title="@_reidentifiedCount release@(_reidentifiedCount == 1 ? " was" : "s were") found in TheDiscDB by the background re-check — ready to promote">
+               title="@_reidentifiedCount release@(_reidentifiedCount == 1 ? " was" : "s were") found in TheDiscDB by the background re-check and ready to promote">
                 <span>@_reidentifiedCount</span><span class="reid-label">ready to promote</span>
             </a>
         }
 
-        @* The library search ("do I already have this?") — its own page, so it works as a phone bookmark. *@
+        @* The library search ("do I already have this?") - its own page, so it works as a phone bookmark. *@
         <a class="iconbtn" href="search" title="Search your library" aria-label="Search your library">
             <SearchIcon />
         </a>
@@ -90,7 +90,7 @@
                             }
                             else
                             {
-                                <span>Degraded — no optical drive available.</span>
+                                <span>Degraded: no optical drive available.</span>
                             }
                         </div>
                         <dl class="health-grid">
@@ -215,7 +215,7 @@
 
     private string HealthTitle => _status is null
         ? "Host health"
-        : _status.IsHealthy ? "Host health — ready to scan and rip" : "Host health — degraded";
+        : _status.IsHealthy ? "Host health: ready to scan and rip" : "Host health: degraded";
 
     protected override async Task OnInitializedAsync()
     {
@@ -247,7 +247,7 @@
         OnRecheckChanged();
     }
 
-    // Releases the background DiscDB re-check identified that are still waiting to be promoted —
+    // Releases the background DiscDB re-check identified that are still waiting to be promoted -
     // the one state a user can't otherwise see at a glance.
     private async Task RefreshReidentifiedCountAsync()
     {
@@ -258,7 +258,7 @@
         }
         catch
         {
-            // The badge is cosmetic — never let a store hiccup break the nav.
+            // The badge is cosmetic - never let a store hiccup break the nav.
         }
     }
 
@@ -292,7 +292,7 @@
         }
     }
 
-    // Changed also fires per progress tick — recount only once the promote has finished.
+    // Changed also fires per progress tick - recount only once the promote has finished.
     private void OnPromotionChanged(Guid releaseId)
     {
         if (!Promoter.IsPromoting(releaseId)) OnRecheckChanged();
@@ -306,7 +306,7 @@
 
     private void OnUiChanged() => InvokeAsync(() =>
     {
-        // Two overlays stacked reads as a glitch — the modal covers the bar the flyout hangs off.
+        // Two overlays stacked reads as a glitch - the modal covers the bar the flyout hangs off.
         if (Ui.SettingsOpen) _healthOpen = false;
         StateHasChanged();
     });

@@ -25,7 +25,7 @@ public sealed class LocalTrack
     private const int FlagDerivedStream = 2048;
     private const int FlagForcedSubtitles = 4096;
 
-    /// <summary>Stream index within the title (SINFO's second field) — the track's stable handle.</summary>
+    /// <summary>Stream index within the title (SINFO's second field) - the track's stable handle.</summary>
     public int Index { get; set; }
 
     public TrackType Type { get; set; }
@@ -54,14 +54,14 @@ public sealed class LocalTrack
     /// <summary>Video frame size (SINFO code 19), e.g. "3840x2160".</summary>
     public string VideoSize { get; set; } = "";
 
-    /// <summary>Video display aspect ratio (SINFO code 20), e.g. "16:9" or "4:3" — what tells the two sides
+    /// <summary>Video display aspect ratio (SINFO code 20), e.g. "16:9" or "4:3" - what tells the two sides
     /// of a multi-aspect DVD apart.</summary>
     public string AspectRatio { get; set; } = "";
 
     /// <summary>Raw AP_AVStreamFlag_* bitmask (SINFO code 22).</summary>
     public int StreamFlags { get; set; }
 
-    /// <summary>The GUI tree caption (SINFO code 30), e.g. "DTS-HD Master Audio English 7.1" — the
+    /// <summary>The GUI tree caption (SINFO code 30), e.g. "DTS-HD Master Audio English 7.1" - the
     /// closest thing to what the MakeMKV GUI displays for the track.</summary>
     public string TreeInfo { get; set; } = "";
 
@@ -73,7 +73,7 @@ public sealed class LocalTrack
 
     /// <summary>A derived stream MakeMKV nests under another track: the embedded lossy "core" of a
     /// lossless audio track (DTS core, AC3 in TrueHD), or any other derived stream. Same program as its
-    /// parent at lower quality — not an independent track.</summary>
+    /// parent at lower quality - not an independent track.</summary>
     public bool IsDerivedStream => (StreamFlags & (FlagCoreAudio | FlagDerivedStream)) != 0;
 
     /// <summary>This lossless track carries an embedded lossy core (DTS core / AC3 in TrueHD).</summary>

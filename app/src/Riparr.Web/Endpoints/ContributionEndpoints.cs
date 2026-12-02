@@ -10,7 +10,7 @@ namespace Riparr.Web.Endpoints;
 /// <summary>
 /// Receives the TheDiscDB session cookie pushed by the browser extension (which can read the HttpOnly
 /// <c>.AspNetCore.Identity.Application</c> cookie that page JS can't) and persists it via
-/// <see cref="SettingsWriter"/> — the same live-reload path the /settings page uses, so the new cookie
+/// <see cref="SettingsWriter"/> - the same live-reload path the /settings page uses, so the new cookie
 /// takes effect without a restart. Guarded by a shared-secret token so a random site the user visits
 /// can't POST to their (non-public) Riparr and overwrite the cookie.
 /// </summary>
@@ -42,7 +42,7 @@ public static class ContributionEndpoints
         var configuredToken = options.CurrentValue.Contribution.CookieSyncToken;
 
         // Empty configured token disables the endpoint entirely (opt-in), and a mismatch is rejected
-        // the same way — never reveal which case it was.
+        // the same way - never reveal which case it was.
         var presentedToken = request.Headers["X-Riparr-Token"].ToString();
         if (string.IsNullOrEmpty(configuredToken) || !TokensMatch(configuredToken, presentedToken))
             return Results.StatusCode(StatusCodes.Status403Forbidden);

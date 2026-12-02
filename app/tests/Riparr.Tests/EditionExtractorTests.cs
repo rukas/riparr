@@ -13,7 +13,7 @@ public class EditionExtractorTests
     [InlineData("This Is 40", "This Is 40 (Unrated)", "Unrated")]
     [InlineData("Kingdom of Heaven", "Kingdom of Heaven (Director's Cut)", "Director's Cut")]
     [InlineData("Kingdom of Heaven", "Kingdom of Heaven (Director's Cut Roadshow Version)", "Director's Cut Roadshow Version")]
-    // DiscDB names drop punctuation the media title has — the loose compare still matches.
+    // DiscDB names drop punctuation the media title has - the loose compare still matches.
     [InlineData("Batman v Superman: Dawn of Justice", "Batman v Superman Dawn of Justice (Extended Edition)", "Extended Edition")]
     [InlineData("The Lord of the Rings: The Fellowship of the Ring", "The Lord of the Rings The Fellowship of the Ring (Theatrical)", "Theatrical")]
     [InlineData("This Is 40", "This Is 40", null)]                     // bare cut: no edition invented

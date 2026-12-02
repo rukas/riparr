@@ -46,7 +46,7 @@ document.getElementById("save").addEventListener("click", async () => {
   showStatus("Saved.", true);
 });
 
-// Manual sync — delegates to the background worker (which reads the HttpOnly cookie and posts it).
+// Manual sync - delegates to the background worker (which reads the HttpOnly cookie and posts it).
 document.getElementById("sync").addEventListener("click", async () => {
   showStatus("Syncing…", true);
   const result = await chrome.runtime.sendMessage({ type: "sync" });

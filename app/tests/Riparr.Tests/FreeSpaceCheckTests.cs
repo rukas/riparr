@@ -24,10 +24,10 @@ public class FreeSpaceCheckTests
     {
         Assert.Equal(
             "Not enough free space on D:\\: this disc needs 40.0 GB, another 30.0 GB is still ripping to this volume, "
-            + "and a 5.0 GB minimum-free floor is set — but only 60.0 GB is free. Free up space or lower the minimum free space in Settings.",
+            + "and a 5.0 GB minimum-free floor is set, but only 60.0 GB is free. Free up space or lower the minimum free space in Settings.",
             FreeSpaceCheck.Error(60 * Gb, 40 * Gb, 30 * Gb, 5 * Gb, "D:\\"));
         Assert.Equal(
-            "Not enough free space on D:\\: this disc needs 40.0 GB — but only 10.0 GB is free. Free up space.",
+            "Not enough free space on D:\\: this disc needs 40.0 GB, but only 10.0 GB is free. Free up space.",
             FreeSpaceCheck.Error(10 * Gb, 40 * Gb, 0, 0, "D:\\"));
     }
 

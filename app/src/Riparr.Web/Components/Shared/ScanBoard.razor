@@ -16,7 +16,7 @@
    shared across circuits. One card per row so it can live in the sticky left rail and stay in
    view while the rips list scrolls. Transient scan notices live in ScanAlerts, above the grid.
    The cards can be dragged into the user's order by their grip (ScanBoard.razor.js), which the monitor
-   saves by hardware id — so every page, and the status API, lists the drives the same way. *@
+   saves by hardware id - so every page, and the status API, lists the drives the same way. *@
 
 @if (_driveBoard.Count == 0)
 {
@@ -71,7 +71,7 @@ else
                     @switch (d.State)
                     {
                         case DriveDiscState.NoDisc:
-                            <div class="text-muted small">Empty — insert a disc and it's scanned automatically.</div>
+                            <div class="text-muted small">Empty. Insert a disc and it'll be scanned.</div>
                             break;
                         case DriveDiscState.Reading:
                             <div class="small">
@@ -95,7 +95,7 @@ else
                                 <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
                                 @if (d.MatchLabel is not null)
                                 {
-                                    <span>✓ <strong>@d.MatchLabel</strong> — reading titles with MakeMKV…</span>
+                                    <span>✓ <strong>@d.MatchLabel</strong>, reading titles with MakeMKV…</span>
                                 }
                                 else
                                 {
@@ -146,10 +146,10 @@ else
                             </div>
                             @if (!d.Scan.Identified || d.MatchedByUpc)
                             {
-                                @* The full rationale lives on the tooltip rather than as body copy — it's
+                                @* The full rationale lives on the tooltip rather than as body copy - it's
                                    reference material, and the rail's job is at-a-glance drive status. *@
                                 <div class="d-flex align-items-center gap-2 mt-2"
-                                     title="Type the barcode number from the box and TheDiscDB is checked by UPC — about one in ten of its releases has no disc hash, so this can find a match the scan couldn't. Either way the UPC goes on the release.">
+                                     title="Type the barcode number from the box to look it up in TheDiscDB. About one in ten releases there has no disc hash, so this can find a match the scan missed. Either way the UPC is saved on the release.">
                                     <input class="form-control form-control-sm" placeholder="UPC, e.g. 032429244482"
                                            @bind="_upcInput[d.Index]" @bind:event="oninput" @bind:after="() => OnUpcChangedAsync(d.Index)" />
                                     @if (lookingUp)
@@ -159,7 +159,7 @@ else
                                 </div>
                                 @if (!lookingUp && !d.Scan.Identified && _notFound.Contains(d.Index))
                                 {
-                                    <div class="small text-muted mt-1">No TheDiscDB release for that UPC — it'll still go on the release.</div>
+                                    <div class="small text-muted mt-1">No TheDiscDB release for that UPC. It's still saved on the release.</div>
                                 }
                             }
                             break;
@@ -253,7 +253,7 @@ else
     {
         Monitor.Changed += OnMonitorChanged;
         RefreshBoard();
-        // Freshen the board right away — the background poll only comes around every few seconds,
+        // Freshen the board right away - the background poll only comes around every few seconds,
         // and the user may have just inserted a disc before opening the page.
         _ = Monitor.PollOnceAsync();
     }

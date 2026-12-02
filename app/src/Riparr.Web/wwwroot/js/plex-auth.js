@@ -1,5 +1,5 @@
 // "Sign in with Plex": the sign-in page opens in a popup. Browsers only allow a popup straight from a click,
-// but Riparr has to ask plex.tv for a PIN (a server round trip) before it knows the address — so the popup is
+// but Riparr has to ask plex.tv for a PIN (a server round trip) before it knows the address - so the popup is
 // opened blank by the click itself, and pointed at Plex's page once the PIN is back.
 
 let popup = null;

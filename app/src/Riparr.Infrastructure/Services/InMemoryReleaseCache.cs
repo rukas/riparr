@@ -6,7 +6,7 @@ namespace Riparr.Infrastructure.Services;
 
 /// <summary>
 /// Process-lifetime in-memory <see cref="IReleaseCache"/>. A release is indexed under every key it can
-/// be found by — the UPC used to look it up plus the release's own UPC and ASIN — so a later disc of
+/// be found by - the UPC used to look it up plus the release's own UPC and ASIN - so a later disc of
 /// the same set, scanned with the same UPC, gets a cache hit.
 /// </summary>
 public sealed class InMemoryReleaseCache : IReleaseCache

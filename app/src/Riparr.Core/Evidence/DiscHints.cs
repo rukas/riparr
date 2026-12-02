@@ -4,7 +4,7 @@ namespace Riparr.Core.Evidence;
 /// Unencrypted hints read straight from the mounted disc's filesystem: Blu-ray disc-library metadata
 /// and BD-J authoring strings, or the DVD title table and menu button → title map. Raw evidence for
 /// naming (TMDB search, AI identify); nothing here decides anything on its own. Absent when the disc
-/// isn't mounted (Docker without a host mount) — every consumer must cope with <c>null</c>.
+/// isn't mounted (Docker without a host mount) - every consumer must cope with <c>null</c>.
 /// </summary>
 public sealed record DiscHints(BluRayHints? BluRay = null, DvdHints? Dvd = null);
 
@@ -58,7 +58,7 @@ public sealed record DvdHints(
         Menus.SelectMany(m => m.Buttons.Where(b => b.Action.Kind == DvdActionKind.PlayTitle && b.Action.Title == title)
             .Select(b => (m, b)));
 
-    /// <summary>"root · button 1; menu 3 · button 2" — the menu buttons that start <paramref name="title"/>
+    /// <summary>"root · button 1; menu 3 · button 2" - the menu buttons that start <paramref name="title"/>
     /// from its beginning (chapter jumps further in are left out), or null when none do.</summary>
     public string? MenuSummary(int title)
     {

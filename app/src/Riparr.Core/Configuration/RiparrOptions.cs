@@ -53,7 +53,7 @@ public sealed class FeaturesOptions
     /// <summary>Contact sheets: 3×3 frame grids of identify rips (needs ffmpeg).</summary>
     public bool ContactSheets { get; set; } = true;
 
-    /// <summary>Dialogue samples for TV-shaped discs (subtitles, or speech when a speech model is set) —
+    /// <summary>Dialogue samples for TV-shaped discs (subtitles, or speech when a speech model is set) -
     /// only gathered for AI suggestions, so they also need AI enabled.</summary>
     public bool DialogueSamples { get; set; } = true;
 
@@ -134,17 +134,17 @@ public sealed class MakeMkvOptions
 
 public sealed class OutputOptions
 {
-    /// <summary>Movie library root — the folder Plex/Jellyfin watches for movies. Must already exist
+    /// <summary>Movie library root - the folder Plex/Jellyfin watches for movies. Must already exist
     /// (never auto-created, so a typo can't silently build a library the media server never sees).
     /// Docker maps <c>/movies</c>.</summary>
     public string MoviesPath { get; set; } = "Output/Movies";
 
-    /// <summary>TV library root — the folder Plex/Jellyfin watches for series. Same existence rule as
+    /// <summary>TV library root - the folder Plex/Jellyfin watches for series. Same existence rule as
     /// <see cref="MoviesPath"/>. Docker maps <c>/tv</c>.</summary>
     public string SeriesPath { get; set; } = "Output/TV";
 
     /// <summary>Staging root for identify-mode rips (unmatched discs, title-number filenames). Temp
-    /// space — auto-created; files leave it via "Promote to library". Docker maps <c>/identify</c>.</summary>
+    /// space - auto-created; files leave it via "Promote to library". Docker maps <c>/identify</c>.</summary>
     public string IdentifyPath { get; set; } = "Output/_identify";
 
     /// <summary>Whether to skip downloading the cover image (front.jpg) into the rip folder.</summary>
@@ -168,7 +168,7 @@ public sealed class DiscDbOptions
     /// somebody contributes after we ripped it still picks up its catalogue names automatically.</summary>
     public bool RecheckEnabled { get; set; } = true;
 
-    /// <summary>Hours between scheduled re-checks. Clamped to ≥ 1; keep it generous — TheDiscDB is a
+    /// <summary>Hours between scheduled re-checks. Clamped to ≥ 1; keep it generous - TheDiscDB is a
     /// small community service, and a new contribution appearing is a rare event.</summary>
     public int RecheckIntervalHours { get; set; } = 12;
 }
@@ -176,7 +176,7 @@ public sealed class DiscDbOptions
 /// <summary>
 /// Direct access to TheMovieDB's search API, used to look a title's TMDB id up by name when assigning
 /// the <c>externalId</c> a contribution needs. This is separate from TheDiscDB's <c>externalData</c>
-/// proxy (which resolves an id you already have) — searching by name requires TMDB's own API, so it
+/// proxy (which resolves an id you already have) - searching by name requires TMDB's own API, so it
 /// needs a credential. The token is free to register (themoviedb.org → Settings → API → create a v4
 /// "API Read Access Token"). Entirely optional: with no token the search box is hidden and the manual
 /// id/URL entry still works everywhere.
@@ -198,7 +198,7 @@ public sealed class TmdbOptions
 
 /// <summary>
 /// Read-only access to a Plex Media Server, so the library search can say which titles (and in which
-/// resolutions) are already in Plex. Riparr only reads the library — it never changes anything in Plex.
+/// resolutions) are already in Plex. Riparr only reads the library - it never changes anything in Plex.
 /// Blank <see cref="BaseUrl"/> or <see cref="Token"/> leaves Plex out of the search.
 /// </summary>
 public sealed class PlexOptions
@@ -267,14 +267,14 @@ public sealed class ContributionOptions
     /// The raw <c>.AspNetCore.Identity.Application</c> cookie value, captured from a logged-in
     /// thediscdb.com browser session and replayed on the authenticated contribution mutations. Empty
     /// when the user hasn't configured it (automated submit is then unavailable). Expires periodically
-    /// — a 302/401 from the server means it needs re-pasting.
+    /// - a 302/401 from the server means it needs re-pasting.
     /// </summary>
     public string AuthCookie { get; set; } = "";
 
     /// <summary>
     /// Shared secret the browser-extension cookie-sync endpoint (<c>POST /api/contribution/cookie</c>)
     /// requires in the <c>X-Riparr-Token</c> header. Empty disables the endpoint (returns 403), so the
-    /// cookie-push path is opt-in — upgrading Riparr never silently opens a write surface.
+    /// cookie-push path is opt-in - upgrading Riparr never silently opens a write surface.
     /// </summary>
     public string CookieSyncToken { get; set; } = "";
 
@@ -288,8 +288,8 @@ public sealed class ContributionOptions
 
 /// <summary>
 /// Disc-insertion monitoring. When enabled, a background worker polls the optical drives, and a
-/// newly inserted disc is identified (content-hash lookup against TheDiscDB) and — with
-/// <see cref="AutoScan"/> — immediately scanned with MakeMKV, so the Review screen is one click
+/// newly inserted disc is identified (content-hash lookup against TheDiscDB) and - with
+/// <see cref="AutoScan"/> - immediately scanned with MakeMKV, so the Review screen is one click
 /// away by the time the user reaches the browser. Works per drive, so multi-drive hosts can have
 /// several discs detected/scanned/ripping at once.
 /// </summary>
@@ -342,7 +342,7 @@ public enum SubtitleMode
 
 /// <summary>
 /// Defaults for which audio/subtitle <em>languages</em> a rip keeps. Selection is by language (and
-/// track type) because that's what <c>makemkvcon</c> can actually express — its default-selection
+/// track type) because that's what <c>makemkvcon</c> can actually express - its default-selection
 /// string operates on track attributes, not individual tracks, so within-language distinctions
 /// (commentary, embedded cores, forced subs) can't be toggled from the CLI (that's a MakeMKV-GUI-only
 /// capability). These seed the per-title language checkboxes on the Review screen; the user's final

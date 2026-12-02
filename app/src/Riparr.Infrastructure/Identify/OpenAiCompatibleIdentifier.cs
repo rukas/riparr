@@ -352,7 +352,7 @@ public sealed partial class OpenAiCompatibleIdentifier(
     {
         ClientResultException { Status: 401 or 403 } => "The AI provider rejected the API key.",
         ClientResultException { Status: 404 } => "The AI provider doesn't know that model (check Settings → AI).",
-        ClientResultException { Status: 429 } => "The AI provider's rate limit or quota was hit — try again later.",
+        ClientResultException { Status: 429 } => "Hit the AI provider's rate limit or quota. Try again later.",
         ClientResultException c => $"The AI provider returned an error ({c.Status}).",
         TaskCanceledException => "The AI provider didn't answer in time.",
         ProviderRefusedException r => $"The model declined to answer ({r.Reason}).",

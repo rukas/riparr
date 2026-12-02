@@ -284,7 +284,7 @@ public sealed partial class AiIdentifyService(
         return candidates;
     }
 
-    /// <summary>Run the identifier for a release — or one of its discs — and record its proposals (other
+    /// <summary>Run the identifier for a release - or one of its discs - and record its proposals (other
     /// discs' proposals are left as they are). Doesn't touch the names.</summary>
     public async Task<IdentificationResult> SuggestAsync(Guid releaseId, int? discNumber = null, CancellationToken ct = default)
     {
@@ -306,7 +306,7 @@ public sealed partial class AiIdentifyService(
             });
             var result = await identifier.IdentifyAsync(evidence, progress, ct);
             logger.LogInformation(
-                "AI identify for {Release}: {Ok} — {Count} proposal(s), {Requests} request(s), {Tokens} tokens ({Model})",
+                "AI identify for {Release}: {Ok}, {Count} proposal(s), {Requests} request(s), {Tokens} tokens ({Model})",
                 evidence.ReleaseTitle, result.Ok ? "ok" : result.Error, result.Proposals.Count, result.Requests,
                 result.TotalTokens, result.Model);
 

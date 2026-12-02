@@ -90,13 +90,13 @@ public sealed record ScanTitle(
     // The title's place in the disc's playlist graph (play-all, duplicate, region variant, …); null for
     // results built before the graph existed. Drives the Review badges and the default selection.
     TitleRole? Role = null,
-    // MakeMKV's comment for the title — on Blu-ray the authoring label, e.g. "SF_Trailer_01".
+    // MakeMKV's comment for the title - on Blu-ray the authoring label, e.g. "SF_Trailer_01".
     string? Comment = null);
 
 /// <summary>
 /// One stream of a title for the Review grid's track checkboxes: the parsed MakeMKV attributes
 /// flattened to display fields, plus TheDiscDB's catalogued track name when the disc matched
-/// (e.g. "Commentary by Denis Villeneuve" — the disc itself rarely labels commentaries).
+/// (e.g. "Commentary by Denis Villeneuve" - the disc itself rarely labels commentaries).
 /// </summary>
 public sealed record ScanTrack(
     int Index,

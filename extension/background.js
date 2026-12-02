@@ -1,5 +1,5 @@
 // Service worker: reads TheDiscDB's HttpOnly session cookie and pushes it to the user's Riparr
-// instance. Page JS can't read this cookie (HttpOnly) — the extension can, via chrome.cookies.
+// instance. Page JS can't read this cookie (HttpOnly) - the extension can, via chrome.cookies.
 // Runs entirely in the browser, so it reaches whatever Riparr URL the browser can (localhost/LAN).
 
 const DISCDB_URL = "https://thediscdb.com/";
@@ -20,7 +20,7 @@ async function pushCookie(value) {
     return record({ ok: false, message: "Set your Riparr URL and token in the popup first." });
   }
   if (!value) {
-    return record({ ok: false, message: "Not logged in to TheDiscDB — no session cookie found." });
+    return record({ ok: false, message: "Not logged in to TheDiscDB (no session cookie found)." });
   }
 
   const url = riparrUrl.replace(/\/+$/, "") + ENDPOINT_PATH;

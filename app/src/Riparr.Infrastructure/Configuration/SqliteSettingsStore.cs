@@ -17,7 +17,7 @@ public sealed class SqliteSettingsStore : ISettingsStore
     private readonly string _connectionString;
     private readonly object _gate = new();
 
-    /// <summary>DI constructor — resolves the database location from options.</summary>
+    /// <summary>DI constructor - resolves the database location from options.</summary>
     public SqliteSettingsStore(IOptionsMonitor<RiparrOptions> options)
         : this(options.CurrentValue.DataPath) { }
 
@@ -33,7 +33,7 @@ public sealed class SqliteSettingsStore : ISettingsStore
         EnsureSchema();
     }
 
-    /// <summary>Build a store for a resolved data directory — used by the startup config source, which
+    /// <summary>Build a store for a resolved data directory - used by the startup config source, which
     /// runs before dependency injection is available.</summary>
     public static SqliteSettingsStore ForDataPath(string dataPath) => new(dataPath);
 

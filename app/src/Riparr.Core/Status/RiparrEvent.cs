@@ -4,7 +4,7 @@ using Riparr.Core.Models;
 namespace Riparr.Core.Status;
 
 /// <summary>
-/// One moment worth telling the outside world about — a disc going in, a rip finishing. Sent on the
+/// One moment worth telling the outside world about - a disc going in, a rip finishing. Sent on the
 /// <c>/api/v1/events</c> stream with <see cref="Type"/> as the SSE event name; the Home Assistant
 /// integration re-fires it as <c>riparr_event</c>. <see cref="Data"/> is flattened into the JSON beside
 /// <c>type</c> and <c>at</c>.

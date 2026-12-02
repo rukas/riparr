@@ -96,7 +96,7 @@ public class BoxsetMoviesModelTests
     {
         var alpha = new BoxsetMovie { Name = "Alpha", Year = 2001 };
         var beta = new BoxsetMovie { Name = "Beta", Year = 2002 };
-        // The title is named "Alpha" but explicitly assigned to Beta — the id wins over the name.
+        // The title is named "Alpha" but explicitly assigned to Beta - the id wins over the name.
         var release = Boxset([alpha, beta], Ripped(0, "Alpha", "MainMovie", beta.Id));
 
         var plan = Build(release);

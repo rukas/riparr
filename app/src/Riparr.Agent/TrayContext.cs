@@ -115,7 +115,7 @@ public sealed class TrayContext : ApplicationContext
             AgentConnectionState.Connected => (Palette.Connected, $"Riparr Agent: connected to {status.ServerName ?? "Riparr"}"),
             AgentConnectionState.NotPaired => (Palette.Offline, "Riparr Agent: not set up yet. Open it to pair with Riparr."),
             AgentConnectionState.Refused => (Palette.Problem, $"Riparr Agent: {status.Error}"),
-            _ => (Palette.Offline, "Riparr Agent: can't reach the server; retrying."),
+            _ => (Palette.Offline, "Riparr Agent: can't reach the server, retrying."),
         };
     }
 

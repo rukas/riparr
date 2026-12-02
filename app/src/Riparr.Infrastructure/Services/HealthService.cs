@@ -30,7 +30,7 @@ public sealed record MachineHealth(
 }
 
 /// <summary>
-/// Reports whether MakeMKV and an optical drive are available, plus the platform — the inputs to the UI's
+/// Reports whether MakeMKV and an optical drive are available, plus the platform - the inputs to the UI's
 /// "degraded mode" banner. With Riparr Agents, each machine is reported too, and the app is healthy when any
 /// machine can rip (an offline agent's drives don't count).
 /// </summary>

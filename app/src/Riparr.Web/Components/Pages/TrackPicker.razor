@@ -29,7 +29,7 @@
             (lang, on) => Session.ToggleAudioLanguage(Title.LocalIndex, lang, on))
         @if (tracks.Any(t => t.Type == TrackType.Audio) && audioKeep.Count == 0)
         {
-            <div class="small text-danger ms-2">No audio language selected — the ripped file will be silent.</div>
+            <div class="small text-danger ms-2">No audio language selected, so the ripped file will have no sound.</div>
         }
 
         @RenderLanguageGroup("Subtitles", tracks, TrackType.Subtitles, subKeep,
@@ -83,7 +83,7 @@
             builder.OpenElement(seq++, "label");
             builder.AddAttribute(seq++, "class", "form-check-label small");
             builder.AddAttribute(seq++, "for", id);
-            builder.AddContent(seq++, $"{display} — {inLang.Count} track{(inLang.Count == 1 ? "" : "s")}");
+            builder.AddContent(seq++, $"{display} ({inLang.Count} track{(inLang.Count == 1 ? "" : "s")})");
             builder.CloseElement();
 
             // Read-only track list for this language.
@@ -97,7 +97,7 @@
                 if (t.IsCore) marks.Add("core");
                 if (t.IsForced) marks.Add("forced");
                 var suffix = marks.Count > 0 ? $" ({string.Join(", ", marks)})" : "";
-                var dbName = t.DiscDbName is { } n ? $" — {n}" : "";
+                var dbName = t.DiscDbName is { } n ? $": {n}" : "";
                 builder.AddContent(seq++, $"{t.Display}{suffix}{dbName}");
                 builder.CloseElement();
             }

@@ -1,6 +1,6 @@
 @page "/"
-@* /jobs and /contributions kept so old bookmarks — and the TheDiscDB hand-off, which enters the
-   Contributing phase and expects to stay put — resolve to this now-unified page. *@
+@* /jobs and /contributions kept so old bookmarks - and the TheDiscDB hand-off, which enters the
+   Contributing phase and expects to stay put - resolve to this now-unified page. *@
 @page "/jobs"
 @page "/contributions"
 @rendermode InteractiveServer
@@ -20,7 +20,7 @@
 <PageTitle>Riparr</PageTitle>
 
 @* Idle (and mid-scan) is the app's home: the drive board stacked over the rips list. A scan the
-   user adopts for Review — or a TheDiscDB contribution hand-off — takes the whole page over below. *@
+   user adopts for Review - or a TheDiscDB contribution hand-off - takes the whole page over below. *@
 @if (Session.Current is SessionState.Phase.Idle or SessionState.Phase.Scanning)
 {
     <ScanAlerts />
@@ -33,7 +33,7 @@
         </aside>
 
         <section class="rips-pane" aria-label="Rips">
-            @* The page's only top-level heading now that the scan header is gone — kept at h4's
+            @* The page's only top-level heading now that the scan header is gone - kept at h4's
                size so it sits level with the first drive card rather than towering over it. *@
             <h1 class="h4 mb-1">Rips</h1>
             <p class="text-muted small mb-3">Rips in flight and everything you've ripped.</p>
@@ -87,7 +87,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
                            @onchange="e => Session.SetBoxsetMode(e.Value is true)" />
                     <label class="form-check-label small" for="boxsetSplit"
                            title="This release contains multiple movies. Checked: each movie gets its own library folder (what Plex/Jellyfin expect). Unchecked: everything goes into one shared folder.">
-                        Box set — one library folder per movie
+                        Box set (one library folder per movie)
                     </label>
                 </div>
                 @if (Session.TreatAsBoxset)
@@ -155,7 +155,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
                     var isCurrent = Session.CurrentDisc?.DiscNumber == num;
                     <li class="list-group-item d-flex align-items-center py-1">
                         <span>
-                            Disc @num — @(d.Name ?? "—")
+                            Disc @num: @(d.Name ?? "untitled")
                             @if (!string.IsNullOrEmpty(d.Format)) { <span class="badge bg-light text-dark ms-1">@d.Format</span> }
                         </span>
                         <span class="ms-auto">
@@ -217,7 +217,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
                     <td>@t.LocalIndex</td>
                     <td>
                         @if (!string.IsNullOrEmpty(t.DiscDbName)) { <span>@t.DiscDbName</span> }
-                        else { <span class="text-muted">—</span> }
+                        else { <span class="text-muted">-</span> }
                         <TitleRoleBadge Role="Role(t)" />
                     </td>
                     <td>
@@ -229,7 +229,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is { Ide
                         @if (t.ResolvedName is null) { <div class="form-text">unmapped (@SourceLabel(t))</div> }
                         @if (PriorTitle(t.LocalIndex) is { RipStatus: RipJobStatus.Completed })
                         {
-                            <div class="form-text text-success">✓ already ripped — ripping again writes a duplicate <code>(2)</code> file, it won't overwrite</div>
+                            <div class="form-text text-success">✓ already ripped. Ripping again writes a second copy with <code>(2)</code> in the name, it won't overwrite</div>
                         }
                         @if (t.Tracks is { Count: > 0 })
                         {
@@ -284,7 +284,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
             </div>
         }
         <div class="text-muted small mt-1">
-            Pick the titles to rip — every title with its own content is pre-selected; play-alls and
+            Pick the titles to rip. Every title with its own content is already ticked, but play-alls and
             duplicates aren't. Check below which release it goes into.
         </div>
     </div>
@@ -435,7 +435,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
             @if (RedundantCount > 0)
             {
                 <button class="btn btn-outline-primary @Pressed(IsDistinct)" @onclick="KeepDistinct" aria-pressed="@Matches(IsDistinct)"
-                        title="Untick play-alls, duplicates and region variants — their content is already in another title">Keep distinct only</button>
+                        title="Untick play-alls, duplicates and region variants, since their content is already in another title">Keep distinct only</button>
             }
             <button class="btn btn-outline-primary @Pressed(IsLargest)" @onclick="KeepLargest" aria-pressed="@Matches(IsLargest)">Keep largest only</button>
             <button class="btn btn-outline-primary @Pressed(_ => true)" @onclick="KeepAll" aria-pressed="@Matches(_ => true)">Keep all</button>
@@ -491,12 +491,12 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
                     <td><input type="checkbox" class="form-check-input" checked="@kept" @onchange="e => Toggle(t.LocalIndex, e)" /></td>
                     <td>@t.LocalIndex</td>
                     <td>
-                        @* Names are assigned after watching, on /contributions — identify rips use
+                        @* Names are assigned after watching, on /contributions - identify rips use
                            title-number filenames, so there's nothing to edit here. *@
                         <span>@Session.NameOverride.GetValueOrDefault(t.LocalIndex, $"Title_{t.LocalIndex:00}")</span>
                         @if (PriorTitle(t.LocalIndex) is { RipStatus: RipJobStatus.Completed })
                         {
-                            <span class="badge bg-success ms-1" title="Already ripped to staging — ripping again writes a duplicate, it won't overwrite">ripped</span>
+                            <span class="badge bg-success ms-1" title="Already ripped to staging. Ripping again writes a second copy, it won't overwrite">ripped</span>
                         }
                         <div class="form-text">@SourceLabel(t)</div>
                         @if (MenuHint(result, t) is { } menuHint)
@@ -529,7 +529,7 @@ else if (Session.Current == SessionState.Phase.Review && Session.Result is not n
 
     <p class="text-muted small mb-2">
         Kept titles rip with title-number filenames into a staging folder so you can watch them and name
-        them under <strong>Contributions</strong> — then promote them into your library
+        them under <strong>Contributions</strong>. Then promote them into your library
         and (optionally) submit the release to TheDiscDB.
     </p>
 
@@ -562,8 +562,8 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
                 <div class="modal-body">
                     <p>A folder for this title already exists at <code>@confirmResult.LibraryFolderPath</code>.</p>
                     <p class="mb-0">
-                        Ripping again will merge the new files in alongside the existing ones — colliding
-                        filenames get a <code>(2)</code> suffix; nothing is overwritten.
+                        Ripping again adds the new files next to the existing ones. If a filename is already
+                        taken, the new file gets <code>(2)</code> on the end. Nothing is overwritten.
                     </p>
                 </div>
                 <div class="modal-footer">
@@ -601,7 +601,7 @@ else if (Session.Current == SessionState.Phase.Contributing && Session.Contribut
     private int KeptCount => Session.Result?.Titles.Count(t => Session.Keep.GetValueOrDefault(t.LocalIndex)) ?? 0;
 
     // The persisted title for a scanned local index, if this exact disc was ripped before (content-hash
-    // matched on re-scan). Lets the Review grid flag titles that already have a completed rip on disk — a
+    // matched on re-scan). Lets the Review grid flag titles that already have a completed rip on disk - a
     // repeat rip writes a " (2)" duplicate via OutputPathBuilder.NonColliding rather than overwriting.
     private ReleaseTitle? PriorTitle(int localIndex) =>
         Session.CurrentDisc?.Titles.FirstOrDefault(t => t.Index == localIndex);

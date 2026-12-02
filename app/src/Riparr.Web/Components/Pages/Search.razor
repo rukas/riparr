@@ -8,7 +8,7 @@
 @inject NavigationManager Nav
 @inject Riparr.Web.Services.UiState Ui
 
-@* "Do I already have this?" — built for a phone in a shop: one box for a title, UPC or ASIN, a barcode scanner,
+@* "Do I already have this?" - built for a phone in a shop: one box for a title, UPC or ASIN, a barcode scanner,
    and one card per title saying what Riparr and Plex hold and whether the thing in your hand is an upgrade. *@
 
 <PageTitle>Search</PageTitle>
@@ -123,7 +123,7 @@
                             <div class="lib-source">
                                 <span class="lib-source-name">Riparr</span>
                                 <span class="lib-source-detail">
-                                    @(r.Formats.Count > 0 ? string.Join(" · ", r.Formats) : "Disc") — @r.State
+                                    @(r.Formats.Count > 0 ? string.Join(" · ", r.Formats) : "Disc"), @r.State
                                     @if (r.Name != hit.Title && !r.Name.StartsWith(hit.Title, StringComparison.OrdinalIgnoreCase))
                                     {
                                         <span class="text-secondary"> (in @r.Name)</span>
@@ -146,7 +146,7 @@
                                     @(p.Formats.Count > 0 ? string.Join(" · ", p.Formats) : "In Plex")
                                     @if (!string.IsNullOrWhiteSpace(p.Edition))
                                     {
-                                        <span> — @p.Edition</span>
+                                        <span> (@p.Edition)</span>
                                     }
                                     <span class="text-secondary"> (@p.Library)</span>
                                     @if (p.Seasons is { Count: > 0 } seasons)
@@ -273,7 +273,7 @@
     {
         LibraryVerdict.OnWishList when hit.Wish is { } wish => wish.Summary,
         LibraryVerdict.Upgrade =>
-            $"Upgrade — this is {MediaFormats.RankLabel(hit.ProductRank)}, you have {MediaFormats.RankLabel(hit.OwnedRank)}",
+            $"Upgrade: this is {MediaFormats.RankLabel(hit.ProductRank)}, you have {MediaFormats.RankLabel(hit.OwnedRank)}",
         LibraryVerdict.HaveIt => hit.OwnedRank > MediaFormats.Unknown
             ? $"You have it ({MediaFormats.RankLabel(hit.OwnedRank)})"
             : "You have it",

@@ -8,7 +8,7 @@ using Riparr.Infrastructure.Plex;
 namespace Riparr.Infrastructure.Library;
 
 /// <summary>
-/// "Do I already have this?" — searches Riparr's releases and the Plex library index by title, UPC or ASIN, and
+/// "Do I already have this?" - searches Riparr's releases and the Plex library index by title, UPC or ASIN, and
 /// merges what each knows into one hit per title. A barcode is first looked up in TheDiscDB to learn what the
 /// product is (title, TMDB id, disc formats), so the verdict can say whether it would be an upgrade on what's
 /// owned. A barcode TheDiscDB doesn't know is named by UPCitemdb instead, and searched by that title. Each hit is
@@ -49,7 +49,7 @@ public sealed class LibrarySearchService(
         if (!plex.IsConfigured)
             notes.Add("Plex isn't set up, so only Riparr was searched.");
         else if (plex.RefreshedAt is null)
-            notes.Add(plex.LastError is { } error ? $"Plex couldn't be read: {error}" : "Plex is still being read — try again in a moment.");
+            notes.Add(plex.LastError is { } error ? $"Plex couldn't be read: {error}" : "Riparr is still reading Plex. Try again in a moment.");
         else if (plex.LastError is { } stale)
             notes.Add($"Plex results are from {plex.RefreshedAt:t}; the last refresh failed: {stale}");
 
@@ -147,8 +147,8 @@ public sealed class LibrarySearchService(
         if (product is null)
         {
             notes.Add(query.Kind == LibraryQueryKind.Upc
-                ? "TheDiscDB doesn't know this barcode and nothing in Riparr has it — try searching by title."
-                : "TheDiscDB doesn't know this ASIN and nothing in Riparr has it — try searching by title.");
+                ? "TheDiscDB doesn't know this barcode and nothing in Riparr has it. Try searching by title."
+                : "TheDiscDB doesn't know this ASIN and nothing in Riparr has it. Try searching by title.");
             return new LibrarySearchResponse(query, null, [], notes);
         }
 
@@ -304,7 +304,7 @@ public sealed class LibrarySearchService(
         return existing;
     }
 
-    // Same title: equal TMDB ids, or — when either side has none — the same folded title and a year that agrees.
+    // Same title: equal TMDB ids, or - when either side has none - the same folded title and a year that agrees.
     private static bool Same(Group group, string? tmdbId, string? title, int? year)
     {
         if (!string.IsNullOrWhiteSpace(group.TmdbId) && !string.IsNullOrWhiteSpace(tmdbId))

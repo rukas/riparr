@@ -7,7 +7,7 @@ namespace Riparr.Web.Endpoints;
 /// <summary>
 /// Images for the library search and the release editor: cover photos Riparr stores
 /// (<c>/covers/{releaseId}/front.jpg</c>, the address <see cref="CoverUrls.Local"/> writes) and Plex posters,
-/// fetched through Riparr so the Plex token never reaches the browser. Addressed by id only — no paths come from
+/// fetched through Riparr so the Plex token never reaches the browser. Addressed by id only - no paths come from
 /// the client.
 /// </summary>
 public static class LibraryEndpoints

@@ -7,7 +7,7 @@ namespace Riparr.Infrastructure.Configuration;
 
 /// <summary>
 /// SQLite-backed <see cref="IDriveRegistryStore"/>: a <c>drive_registry</c> table in the same
-/// <c>riparr-settings.db</c> as the drive aliases and order. Rows are only ever added. Cached in memory —
+/// <c>riparr-settings.db</c> as the drive aliases and order. Rows are only ever added. Cached in memory -
 /// the drive router reads them on every drive poll.
 /// </summary>
 public sealed class SqliteDriveRegistryStore : IDriveRegistryStore
@@ -16,7 +16,7 @@ public sealed class SqliteDriveRegistryStore : IDriveRegistryStore
     private readonly object _gate = new();
     private List<DriveRegistration>? _cache;
 
-    /// <summary>DI constructor — resolves the database location from options.</summary>
+    /// <summary>DI constructor - resolves the database location from options.</summary>
     public SqliteDriveRegistryStore(IOptionsMonitor<RiparrOptions> options)
         : this(options.CurrentValue.DataPath) { }
 

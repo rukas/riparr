@@ -9,7 +9,7 @@ namespace Riparr.Core.Abstractions;
 /// </summary>
 public interface ITmdbClient
 {
-    /// <summary>True when a token is configured — the UI shows the search box only then.</summary>
+    /// <summary>True when a token is configured - the UI shows the search box only then.</summary>
     bool IsConfigured { get; }
 
     /// <summary>
@@ -19,7 +19,7 @@ public interface ITmdbClient
     /// </summary>
     Task<TmdbSearchResult> SearchAsync(string query, string? mediaType = null, CancellationToken ct = default);
 
-    /// <summary>A TV season's episodes (number, name, runtime, overview) — evidence for ordering a TV
+    /// <summary>A TV season's episodes (number, name, runtime, overview) - evidence for ordering a TV
     /// disc's titles. Null when unavailable (no token, unknown show/season, network failure).</summary>
     Task<TmdbSeason?> GetSeasonAsync(string tvId, int season, CancellationToken ct = default) =>
         Task.FromResult<TmdbSeason?>(null);

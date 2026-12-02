@@ -5,7 +5,7 @@ namespace Riparr.Core.Releases;
 
 /// <summary>
 /// Pure scan→release merge logic: decides whether a scan belongs to a carried release, folds the scan's
-/// identity onto the release, and adds/updates the disc (keyed by content hash) with its titles — preserving
+/// identity onto the release, and adds/updates the disc (keyed by content hash) with its titles - preserving
 /// the user's saved contribution naming and prior rip outcomes across a re-scan. Extracted out of
 /// <c>SessionState</c> so the merge rules are unit-testable (SessionState keeps only the lookup/persist
 /// orchestration). Pure + deterministic.
@@ -19,7 +19,7 @@ public enum ScanMergeMode
 
     /// <summary>A background DiscDB re-check of a release whose titles were ripped unidentified:
     /// the catalogue's per-title names must land on the ripped titles (that's the whole point), so
-    /// DiscDB naming wins wherever it has a name — while inclusion, output filenames, and rip
+    /// DiscDB naming wins wherever it has a name - while inclusion, output filenames, and rip
     /// outcomes are still preserved.</summary>
     DiscDbRecheck,
 }
@@ -133,12 +133,12 @@ public static class ReleaseScanMerger
     // (Re)build a disc's structure + titles from the scan. Rip-outcome fields (RipStatus/Error/OutputPath)
     // are always preserved. For an unidentified re-scan the user's saved contribution fields (name/type/
     // season/episode/included/output filename) also win over the fresh scan defaults, so a re-scan can't
-    // wipe naming the user did on /contributions. For an identified scan DiscDB is authoritative for those —
+    // wipe naming the user did on /contributions. For an identified scan DiscDB is authoritative for those -
     // EXCEPT for a title that already produced a rip on disk: its prior inclusion/naming is kept too, so a
     // re-scan of an already-ripped disc can't "un-include" its titles and make a fully-ripped disc read
     // back as not-ripped (DeriveDiscState only counts included titles). In DiscDbRecheck mode the ripped
     // exception is narrowed: inclusion/output filename/rip outcomes are still kept, but catalogue naming
-    // (DiscDbName/Type/Season/Episode) overrides wherever DiscDB has a name — otherwise a release ripped
+    // (DiscDbName/Type/Season/Episode) overrides wherever DiscDB has a name - otherwise a release ripped
     // before it existed upstream could never pick up its names.
     private static void PopulateDisc(ReleaseDisc disc, ScanResult scan, int discNumber, bool existing, ScanMergeMode mode)
     {
@@ -149,7 +149,7 @@ public static class ReleaseScanMerger
         disc.DiscNumber = discNumber;
         disc.DiscName = !string.IsNullOrWhiteSpace(info.Name) ? info.Name : $"Disc {discNumber}";
         // A detected format (DiscDB's, or the physical structure incl. the index.bdmv UHD probe) is
-        // definitive for DVD / Blu-ray / 4K UHD, so it always wins — including over a stale guess an
+        // definitive for DVD / Blu-ray / 4K UHD, so it always wins - including over a stale guess an
         // older scan stored. Only when the scan couldn't detect one does a re-scan preserve the saved
         // value (which may carry a user correction made for exactly such an undetectable disc); a first
         // scan falls back to the source-file heuristic.

@@ -6,7 +6,7 @@ namespace Riparr.Core.Library;
 /// <summary>
 /// A title folded for matching across Riparr, Plex and TheDiscDB: lowercase, accents and punctuation
 /// dropped, "&amp;" read as "and", and a leading "the", "a" or "an" ignored. "The Lord of the Rings: The
-/// Two Towers" and "lord of the rings two towers" don't match (the inner "the" stays) — this is for
+/// Two Towers" and "lord of the rings two towers" don't match (the inner "the" stays) - this is for
 /// spelling differences, not fuzzy search.
 /// </summary>
 public static class TitleKey

@@ -8,7 +8,7 @@ public sealed record TrackLanguageSelection(HashSet<string> AudioLanguages, Hash
 
 /// <summary>
 /// Applies the <see cref="TrackSelectionOptions"/> defaults to a title's tracks, choosing which audio
-/// and subtitle <em>languages</em> to keep — the seed for the per-title language checkboxes on the
+/// and subtitle <em>languages</em> to keep - the seed for the per-title language checkboxes on the
 /// Review screen. Selection is language-level because that's the granularity <c>makemkvcon</c>'s
 /// default-selection string can actually express (see <see cref="SelectionStringBuilder"/>).
 /// </summary>
