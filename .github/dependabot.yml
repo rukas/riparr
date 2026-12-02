@@ -55,7 +55,9 @@ updates:
     ignore:
       # sdk:10.0 / aspnet:10.0 move to 11.0 with the next .NET release, together with the
       # target framework. The floating 10.0 tags already pick up patch releases.
-      - dependency-name: "mcr.microsoft.com/dotnet/*"
+      # Dependabot names these images without the registry ("dotnet/sdk", "dotnet/aspnet"),
+      # so a "mcr.microsoft.com/..." pattern never matches.
+      - dependency-name: "dotnet/*"
         update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
