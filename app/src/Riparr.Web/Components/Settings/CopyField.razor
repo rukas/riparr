@@ -1,0 +1,37 @@
+@namespace Riparr.Web.Components.Settings
+@inject IJSRuntime JS
+
+@* A read-only value with a Copy button, for things you paste somewhere else (the agent's server address and
+   pairing token). Clicking the box still selects it, for when copying isn't allowed. *@
+
+<div class="mb-2">
+    <label class="small mb-1" for="@_id">@Label</label>
+    <div class="input-group input-group-sm">
+        <input id="@_id" class="form-control font-monospace" readonly value="@Value" onclick="this.select()" />
+        <button type="button" class="btn btn-outline-secondary copy-btn" @onclick="CopyAsync"
+                aria-label="@($"Copy {Label.ToLowerInvariant()}")">
+            @(_state switch { CopyState.Copied => "Copied", CopyState.Failed => "Select and copy", _ => "Copy" })
+        </button>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public string Value { get; set; } = "";
+
+    private enum CopyState { Idle, Copied, Failed }
+
+    private readonly string _id = $"copy-{Guid.NewGuid():N}";
+    private CopyState _state;
+
+    private async Task CopyAsync()
+    {
+        bool ok;
+        try { ok = await JS.InvokeAsync<bool>("riparrCopy", Value); }
+        catch (JSException) { ok = false; }
+        _state = ok ? CopyState.Copied : CopyState.Failed;
+        StateHasChanged(); // the automatic render happened at the first await, before the copy finished
+        await Task.Delay(1600);
+        _state = CopyState.Idle;
+    }
+}

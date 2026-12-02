@@ -113,6 +113,16 @@ public class SqliteSettingsStoreTests : IDisposable
         Assert.All(names, n => Assert.Matches("^[A-Z][A-Z0-9_]*$", n));
     }
 
+    // The settings page tags a field with its variable only when that's a short name.
+    [Theory]
+    [InlineData("PLEX_URL", true)]
+    [InlineData("plex_url", true)]
+    [InlineData("Riparr__Plex__BaseUrl", false)]
+    [InlineData("Riparr__Output__MoviesPath", false)]
+    [InlineData(null, false)]
+    public void SettingKeys_recognises_short_names(string? name, bool expected) =>
+        Assert.Equal(expected, SettingKeys.IsShortName(name));
+
     [Fact]
     public void SettingKeys_detects_a_present_environment_override()
     {

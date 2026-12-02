@@ -16,6 +16,7 @@
         {
             <span class="save-flash">✓ Saved</span>
         }
+        <EnvTag Name="@(Locked ? null : EnvVar)" />
     </label>
 
     @if (Locked)
@@ -26,7 +27,7 @@
             @RevealButton
         </div>
         <div class="form-text env-note">
-            Set by environment variable <code>@EnvVar</code>. Unset it to edit here.
+            Set by the <code>@EnvVar</code> environment variable, so it can't be changed here.
         </div>
     }
     else

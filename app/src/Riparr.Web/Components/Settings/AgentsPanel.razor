@@ -20,16 +20,16 @@
 @if (!Options.CurrentValue.Agents.Enabled)
 {
     <div class="alert alert-secondary small">
-        Agents are <strong>off</strong>. Start Riparr with <code>AGENTS_ENABLED=true</code> (a Docker
-        environment variable, or <code>Riparr:Agents:Enabled</code> in appsettings) to let them connect. You can
-        pair agents now; they connect once it's on.
+        Agents are <strong>off</strong>. To let them connect, set <code>AGENTS_ENABLED=true</code> on the
+        container (or <code>Riparr:Agents:Enabled</code> in appsettings.json) and restart Riparr. You can add
+        agents now and they'll connect once it's on.
     </div>
 }
 
 <div class="mb-3">
     <label class="form-label fw-semibold" for="agent-name">Add an agent</label>
     <div class="d-flex gap-2" style="max-width: 28rem;">
-        <input id="agent-name" class="form-control form-control-sm" placeholder="Name, e.g. Laptop" @bind="_newName" @bind:event="oninput" />
+        <input id="agent-name" class="form-control form-control-sm" placeholder="Name, like Laptop" @bind="_newName" @bind:event="oninput" />
         <button type="button" class="btn btn-sm btn-primary text-nowrap" @onclick="Pair">Add an agent</button>
     </div>
     <div class="form-text">The agent takes the name its PC reports once it connects; this one is just until then.</div>
@@ -40,14 +40,12 @@
     <div class="alert alert-info">
         <div class="fw-semibold mb-1">Pairing token for @_newTokenFor</div>
         <p class="small mb-2">
-            Paste these into the agent's Settings. The token is shown <strong>only now</strong>; if it's lost,
-            remove the agent and add it again.
+            Paste these into the agent's settings. You won't see this token again, so if you lose it, remove the
+            agent and add it again.
         </p>
-        <div class="small mb-1">Server address</div>
-        <input class="form-control form-control-sm font-monospace mb-2" readonly value="@ServerAddress" onclick="this.select()" />
-        <div class="small mb-1">Token</div>
-        <input class="form-control form-control-sm font-monospace" readonly value="@token" onclick="this.select()" />
-        <button type="button" class="btn btn-sm btn-link px-0 mt-1" @onclick="() => _newToken = null">Done</button>
+        <CopyField Label="Server address" Value="@ServerAddress" />
+        <CopyField Label="Token" Value="@token" />
+        <button type="button" class="btn btn-sm btn-link px-0" @onclick="() => _newToken = null">Done</button>
     </div>
 }
 
