@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration for Riparr's Windows downloads. SignPath reads this from the
+  project's settings, not from the repo: paste it in as the project's default artifact
+  configuration whenever it changes.
+
+  The release workflow (.github/workflows/release.yml) uploads one GitHub artifact (always a zip)
+  holding:
+    RiparrAgent.exe   the remote drive agent (single-file)
+    web/              the self-contained web app, packaged afterwards as riparr-<version>-win-x64.zip
+    riparr.msi        the installer, built from web/
+
+  Only Riparr's own binaries are signed; third-party DLLs are left as they are. Every signed file
+  must carry product name "Riparr" and product version exactly equal to the release version (set
+  in app/Directory.Build.props and passed by -p:Version), which SignPath Foundation requires.
+  Inside the MSI, files sit under its install-folder tree (PFiles64/Riparr/), hence the **/.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="RiparrAgent.exe" product-name="Riparr" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+
+    <pe-file-set product-name="Riparr" product-version="${version}">
+      <include path="web/Riparr.Web.exe" />
+      <include path="web/Riparr.*.dll" max-matches="unbounded" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+
+    <msi-file path="riparr.msi" subject="Riparr" author="Riparr">
+      <pe-file-set product-name="Riparr" product-version="${version}">
+        <include path="**/Riparr.Web.exe" />
+        <include path="**/Riparr.*.dll" max-matches="unbounded" />
+        <for-each>
+          <authenticode-sign />
+        </for-each>
+      </pe-file-set>
+      <authenticode-sign />
+    </msi-file>
+  </zip-file>
+</artifact-configuration>

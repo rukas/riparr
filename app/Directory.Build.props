@@ -13,6 +13,11 @@
     <LangVersion>latest</LangVersion>
     <Deterministic>true</Deterministic>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- Product name and version in every binary's file properties. SignPath (which signs the Windows
+         downloads) checks both, so the product version must be exactly the release version: no
+         "+<commit>" suffix, which nothing in Riparr shows anyway. -->
+    <Product>Riparr</Product>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 
 </Project>
