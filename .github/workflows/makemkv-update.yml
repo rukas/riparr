@@ -18,7 +18,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Detect versions
         id: ver
@@ -62,7 +62,7 @@ jobs:
 
       - name: Open pull request
         if: steps.ver.outputs.latest != steps.ver.outputs.current
-        uses: peter-evans/create-pull-request@v6
+        uses: peter-evans/create-pull-request@v8
         with:
           branch: chore/makemkv-${{ steps.ver.outputs.latest }}
           base: ${{ github.ref_name }}
