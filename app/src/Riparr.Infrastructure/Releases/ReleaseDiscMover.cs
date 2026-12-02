@@ -11,7 +11,7 @@ namespace Riparr.Infrastructure.Releases;
 
 /// <summary>
 /// Moves a ripped disc from one release to another, for a set whose discs ended up apart (the "part of a
-/// set" tick was missed). Only between releases not in TheDiscDB and not yet promoted — their files are
+/// set" tick was missed). Only between releases not in TheDiscDB and not yet promoted - their files are
 /// still in staging. The disc becomes the target's next disc: its ripped files move into the target's
 /// staging folder under "Disc NN" (title by title, so files of other discs sharing a folder stay put), its
 /// contact sheets follow, and a source release left with no discs is removed.

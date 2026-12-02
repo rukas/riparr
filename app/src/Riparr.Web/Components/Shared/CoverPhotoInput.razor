@@ -79,7 +79,7 @@
     private bool _fromCamera;
 
     private string Hint => _loading ? "" : _detected
-        ? "The box is outlined — adjust the corners if needed, then Save."
+        ? "The box is outlined. Adjust the corners if needed, then Save."
         : "Drag the corners to the edges of the box. Pinch or scroll to zoom.";
 
     // A file was picked: open the crop step (the image element has to be on the page before the crop box can start).
@@ -132,7 +132,7 @@
             var whole = WantUncropped ? await ReadAsync("uncropped", BarcodeEdge) : null;
             if (cropped.Length == 0)
             {
-                await OnError.InvokeAsync("The crop came out empty — try again.");
+                await OnError.InvokeAsync("The crop came out empty. Try again.");
                 return;
             }
             await CloseAsync();

@@ -4,7 +4,7 @@ using Riparr.Core.Releases;
 
 namespace Riparr.Core.Status;
 
-/// <summary>What a ripped release is waiting on the user for — mirrors the Rips page's contribution badge.</summary>
+/// <summary>What a ripped release is waiting on the user for - mirrors the Rips page's contribution badge.</summary>
 public enum ReleaseAttention
 {
     None,

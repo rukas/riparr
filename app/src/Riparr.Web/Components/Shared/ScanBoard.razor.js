@@ -1,5 +1,5 @@
 // Drag-to-reorder for the drive board. Pointer events rather than HTML5 drag and drop, which never
-// fires for touch — the board is used from phones. Only a card's grip handle starts a drag (it has
+// fires for touch - the board is used from phones. Only a card's grip handle starts a drag (it has
 // touch-action: none, so the rest of the card still scrolls the page), and the cards are only ever
 // moved with transforms: the DOM order is Blazor's, so the drop is sent to .NET (Move), which saves the
 // order and re-renders, and the transforms are cleared once Blazor has moved the keyed cards into place.

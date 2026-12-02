@@ -3,7 +3,7 @@ using System.Buffers.Binary;
 namespace Riparr.Core.Evidence;
 
 /// <summary>
-/// Reads a DVD's navigation data — never its (possibly CSS-scrambled) video: the title table from
+/// Reads a DVD's navigation data - never its (possibly CSS-scrambled) video: the title table from
 /// <c>VIDEO_TS.IFO</c>, each title set's menu program chains from <c>VTS_nn_0.IFO</c>, and the menu
 /// buttons from the navigation packs at the start of each menu VOBU (nav packs are never scrambled).
 /// Each button's 8-byte VM command is decoded when it's a direct jump; register-driven navigation is
@@ -47,7 +47,7 @@ public static class DvdNavigationReader
         return new DvdHints(titles, menus, ReadRegions(vmg), ReadRatingCountries(vmg));
     }
 
-    /// <summary>PTL_MAIT (VMGI 0xCC): the countries the disc carries parental-rating levels for — a header
+    /// <summary>PTL_MAIT (VMGI 0xCC): the countries the disc carries parental-rating levels for - a header
     /// (country count u16, title-set count u16, end byte u32), then 8-byte entries starting with the ISO 3166
     /// country code as two ASCII letters. Null when the disc has no table (many don't).</summary>
     internal static IReadOnlyList<string>? ReadRatingCountries(byte[] vmg)
@@ -75,7 +75,7 @@ public static class DvdNavigationReader
 
     // ---- Title table ---------------------------------------------------------------------------
 
-    /// <summary>TT_SRPT (VMGI 0xC4): 12-byte entries — playback type, angles, chapters (u16),
+    /// <summary>TT_SRPT (VMGI 0xC4): 12-byte entries - playback type, angles, chapters (u16),
     /// parental mask (u16), title set number, title number within the set, start sector (u32).</summary>
     internal static List<DvdTitleEntry> ReadTitleTable(byte[] vmg)
     {
@@ -270,8 +270,8 @@ public static class DvdNavigationReader
 
     /// <summary>
     /// Decode a button/PGC command. Only unconditional type-1 commands are resolved (byte 0 bits 7-5 =
-    /// 001, compare op in byte 1 bits 6-4 = 0): Jump/Call when byte 0 bit 4 is set — JumpTT (sub 2,
-    /// title in byte 5), JumpVTS_TT (sub 3), JumpVTS_PTT (sub 5, chapter in bytes 2-3) — and LinkPGCN
+    /// 001, compare op in byte 1 bits 6-4 = 0): Jump/Call when byte 0 bit 4 is set - JumpTT (sub 2,
+    /// title in byte 5), JumpVTS_TT (sub 3), JumpVTS_PTT (sub 5, chapter in bytes 2-3) - and LinkPGCN
     /// (sub 4, program chain in bytes 6-7) otherwise.
     /// </summary>
     internal static DvdAction Decode(byte[] cmd, int? titleSet, IReadOnlyList<DvdTitleEntry> titles)

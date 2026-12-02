@@ -4,7 +4,7 @@ namespace Riparr.Tests;
 
 // MakeMkvSelectionSettings sidecar encode/decode: the crash-recovery snapshot that lets startup
 // reconciliation restore a selection rule stranded by a hard-killed rip. Only the pure marker logic is
-// covered here — BackupAndWrite/RestoreAndClearBackup themselves touch the real registry / settings.conf.
+// covered here - BackupAndWrite/RestoreAndClearBackup themselves touch the real registry / settings.conf.
 public class MakeMkvSelectionBackupTests
 {
     [Fact]

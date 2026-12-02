@@ -52,10 +52,10 @@ public sealed class EpisodeSplitAiEval(ITestOutputHelper output)
                 new BoundaryQuestion("Smallville", 0, c, starts[c - 1], duration));
             var measured = await tools.MeasureMarkAsync(file, c, starts[c - 1]);
             signals[c] = measured! with { AiEnding = answer?.Ending, AiBeginning = answer?.Beginning };
-            output.WriteLine($"chapter {c,2} @ {EpisodeSplitPlanner.Clock(starts[c - 1]),8}: ending {answer?.Ending:0.00} beginning {answer?.Beginning:0.00} — {answer?.Reason}");
+            output.WriteLine($"chapter {c,2} @ {EpisodeSplitPlanner.Clock(starts[c - 1]),8}: ending {answer?.Ending:0.00} beginning {answer?.Beginning:0.00} - {answer?.Reason}");
         }
 
         var plan = EpisodeSplitPlanner.Plan(new SplitInput(duration - 60, starts, Signals: signals));
-        output.WriteLine($"plan: {plan?.Source} {plan?.Confidence:P0} — {plan?.Reason}");
+        output.WriteLine($"plan: {plan?.Source} {plan?.Confidence:P0} - {plan?.Reason}");
     }
 }

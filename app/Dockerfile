@@ -1,16 +1,16 @@
-# Riparr — Blazor Server disc ripper. MakeMKV is NOT in the image; it's compiled on first start.
+# Riparr - Blazor Server disc ripper. MakeMKV is NOT in the image; it's compiled on first start.
 #
 # Build context is the `app/` directory:
 #   docker build -t riparr -f app/Dockerfile app
 #
-# Target linux/amd64 only — MakeMKV ships arch-specific binaries:
+# Target linux/amd64 only - MakeMKV ships arch-specific binaries:
 #   docker buildx build --platform linux/amd64 -t riparr -f app/Dockerfile app
 #
 # Runtime expects an optical drive passed through (`--device=/dev/sr0`), the library volumes, a /config
 # volume and MAKEMKV_ACCEPT_EULA=yes. The Unraid template lives in github.com/rukas/unraid-templates.
 
 # ---------------------------------------------------------------------------
-# Stage 1 — publish the .NET app.
+# Stage 1 - publish the .NET app.
 # ---------------------------------------------------------------------------
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
@@ -30,7 +30,7 @@ RUN dotnet publish src/Riparr.Web/Riparr.Web.csproj -c Release -o /app/publish -
     ${RIPARR_VERSION:+-p:Version=$RIPARR_VERSION}
 
 # ---------------------------------------------------------------------------
-# Stage 2 — runtime.
+# Stage 2 - runtime.
 #
 # LICENSING: makemkv-bin is proprietary and its EULA does not grant redistribution rights, so this image
 # ships no MakeMKV. On first start the entrypoint downloads MakeMKV from makemkv.com and compiles it into

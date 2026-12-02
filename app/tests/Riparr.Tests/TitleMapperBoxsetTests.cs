@@ -8,7 +8,7 @@ namespace Riparr.Tests;
 public class TitleMapperBoxsetTests
 {
     // "Daddy's Home 2-Movie Collection": one shared Blu-ray with both features + a trailer,
-    // plus a DVD of each movie — so each movie exists at two resolutions across discs.
+    // plus a DVD of each movie - so each movie exists at two resolutions across discs.
     // Movie titles deliberately share a prefix to exercise longest-first attribution.
     private static ReleaseResult NewBoxset() => new()
     {
@@ -167,7 +167,7 @@ public class TitleMapperBoxsetTests
         Assert.Equal("Daddy's Home 2 (2017)", extended.MovieFolder);
         Assert.Equal("Daddy's Home 2 (2017) {edition-Extended}", extended.FileName);
         Assert.Equal("Daddy's Home 2 (2017)", theatrical.FileName);
-        // Movie 1 has a single copy on this disc — no edition tag.
+        // Movie 1 has a single copy on this disc - no edition tag.
         Assert.Equal("Daddy's Home (2015)", movie1.FileName);
         Assert.Equal("Daddy's Home (2015)", movie1.MovieFolder);
     }

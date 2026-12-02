@@ -25,7 +25,7 @@ public sealed class TmdbClient(HttpClient http, IOptionsMonitor<RiparrOptions> o
     public async Task<TmdbSearchResult> SearchAsync(string query, string? mediaType = null, CancellationToken ct = default)
     {
         if (!IsConfigured)
-            return TmdbSearchResult.Fail("No TMDB API token configured — add one in Settings to search by name.");
+            return TmdbSearchResult.Fail("No TMDB API token set. Add one in Settings to search by name.");
         if (string.IsNullOrWhiteSpace(query))
             return TmdbSearchResult.Success([]);
 
@@ -46,7 +46,7 @@ public sealed class TmdbClient(HttpClient http, IOptionsMonitor<RiparrOptions> o
 
             using var resp = await http.SendAsync(req, ct);
             if (resp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-                return TmdbSearchResult.Fail("TMDB rejected the token — check the API token in Settings.");
+                return TmdbSearchResult.Fail("TMDB rejected the token. Check the API token in Settings.");
             if (!resp.IsSuccessStatusCode)
                 return TmdbSearchResult.Fail($"TMDB search failed (HTTP {(int)resp.StatusCode}).");
 

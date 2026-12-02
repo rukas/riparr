@@ -2,7 +2,7 @@ namespace Riparr.Core.Abstractions;
 
 /// <summary>
 /// User-given names for optical drives ("Living room", "Top bay"), keyed by the drive's
-/// <see cref="Models.OpticalDrive.HardwareId"/> rather than its drive letter or device node — those move
+/// <see cref="Models.OpticalDrive.HardwareId"/> rather than its drive letter or device node - those move
 /// when a USB enclosure is replugged or drives are added, the hardware id doesn't.
 /// </summary>
 public interface IDriveAliasStore

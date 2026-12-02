@@ -8,12 +8,12 @@
    destination. This route stays so old bookmarks and the prose links in the docs keep working: it
    raises the modal and drops the user on the home page underneath it. *@
 
-<PageTitle>Riparr — Settings</PageTitle>
+<PageTitle>Settings</PageTitle>
 
 @code {
     // OnAfterRender rather than OnInitialized: the latter also runs during prerender, where the
     // navigation would be served as a server-side redirect and the UiState written there would
-    // belong to a scope the resulting circuit never sees — the modal would never appear. By first
+    // belong to a scope the resulting circuit never sees - the modal would never appear. By first
     // render we're in the real circuit, sharing one UiState with the top bar that renders the modal.
     protected override void OnAfterRender(bool firstRender)
     {

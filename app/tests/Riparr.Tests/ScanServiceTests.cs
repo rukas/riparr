@@ -194,7 +194,7 @@ public class ScanServiceTests
     public async Task UnmatchedDiscFormatComesFromDiscStructure()
     {
         // A DVD whose MakeMKV source files don't end in .vob/.ifo used to fall through the old
-        // source-file heuristic and get tagged "Blu-ray" — the physical structure is authoritative.
+        // source-file heuristic and get tagged "Blu-ray" - the physical structure is authoritative.
         var discInfo = new DiscInfo
         {
             Name = "",

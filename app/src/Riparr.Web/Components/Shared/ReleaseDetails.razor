@@ -9,7 +9,7 @@
 @foreach (var disc in Release.Discs.OrderBy(d => d.DiscNumber))
 {
     <div class="small text-muted mt-1">
-        <strong>Disc @disc.DiscNumber — @disc.DiscName</strong>
+        <strong>Disc @disc.DiscNumber: @disc.DiscName</strong>
         <span class="badge bg-@StatusColors.ForDisc(disc.RipState) ms-1">@disc.RipState</span>
         @if (!string.IsNullOrEmpty(disc.OutputDirectory)) { <code class="ms-1">@disc.OutputDirectory</code> }
         <ul class="mb-0">
@@ -23,10 +23,10 @@
                     }
                     @if (!string.IsNullOrEmpty(t.Duration) || !string.IsNullOrEmpty(t.DisplaySize))
                     {
-                        <span class="text-muted">— @t.Duration@(string.IsNullOrEmpty(t.DisplaySize) ? "" : $", {t.DisplaySize}")</span>
+                        <span class="text-muted">· @t.Duration@(string.IsNullOrEmpty(t.DisplaySize) ? "" : $", {t.DisplaySize}")</span>
                     }
                     <span class="badge bg-@StatusColors.ForJob(t.RipStatus)">@t.RipStatus</span>
-                    @if (!string.IsNullOrEmpty(t.Error)) { <span class="text-danger">— @t.Error</span> }
+                    @if (!string.IsNullOrEmpty(t.Error)) { <span class="text-danger">(@t.Error)</span> }
                     @if (!string.IsNullOrEmpty(t.TrackSummary))
                     {
                         <div class="text-muted" style="font-size: .8em;">@t.TrackSummary</div>

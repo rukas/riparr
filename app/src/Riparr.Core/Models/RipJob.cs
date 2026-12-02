@@ -16,7 +16,7 @@ public sealed class RipJobTitle
     public required int TitleIndex { get; init; }
     public required string OutputFileName { get; init; }
     public string? SourceFile { get; init; }
-    /// <summary>Title runtime as reported by MakeMKV (e.g. "1:38:42") — shown on the rip status view.</summary>
+    /// <summary>Title runtime as reported by MakeMKV (e.g. "1:38:42") - shown on the rip status view.</summary>
     public string Duration { get; init; } = "";
     /// <summary>Human-readable title size as reported by MakeMKV (e.g. "24.1 GB").</summary>
     public string DisplaySize { get; init; } = "";
@@ -29,7 +29,7 @@ public sealed class RipJobTitle
     /// scan had no parsed track info (rip then uses MakeMKV's own defaults).</summary>
     public string? SelectionRule { get; init; }
 
-    /// <summary>Human-readable "what's kept" line, e.g. <c>Audio: TrueHD 7.1 eng — Subs: eng (forced)</c>.</summary>
+    /// <summary>Human-readable "what's kept" line, e.g. <c>Audio: TrueHD 7.1 eng - Subs: eng (forced)</c>.</summary>
     public string TrackSummary { get; init; } = "";
 
     public RipJobStatus Status { get; set; } = RipJobStatus.Queued;
@@ -60,7 +60,7 @@ public sealed class RipJob
     /// <summary>The persistent <c>Release</c> this rip belongs to, so the worker can write results back.</summary>
     public Guid? ReleaseId { get; init; }
 
-    /// <summary>True when the release matched TheDiscDB (Track A) — for UI branding on the rip/done view.</summary>
+    /// <summary>True when the release matched TheDiscDB (Track A) - for UI branding on the rip/done view.</summary>
     public bool Identified { get; init; }
 
     /// <summary>True for a "rip to identify" job (title-number filenames into a staging folder). Carried

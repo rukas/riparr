@@ -2,7 +2,7 @@ namespace Riparr.Infrastructure.Io;
 
 /// <summary>
 /// Moves a file and reports how many bytes have been written. On one volume that's a rename (instant, no
-/// progress to report). Across volumes — staging on a local disk, the library on a NAS — <see cref="File.Move(string, string)"/>
+/// progress to report). Across volumes - staging on a local disk, the library on a NAS - <see cref="File.Move(string, string)"/>
 /// copies the whole file before returning and says nothing meanwhile, so a 40 GB remux would sit at "file 1 of
 /// 1" for half an hour. This copies in blocks instead, into <c>{destination}.partial</c> (which Plex/Jellyfin
 /// ignore), renames it into place once complete, and only then deletes the source.

@@ -6,8 +6,8 @@
 
 @* One side of the box (front or back) for a release: the current image, and buttons to take a photo or pick
    one, each followed by a crop step (CoverPhotoInput). Saves straight to the cover store and the release, so it
-   works on its own page on a phone. A back photo is also read for a barcode — from the uncropped photo, so a tight
-   crop can't cut it off — which fills the release's UPC when it has none. *@
+   works on its own page on a phone. A back photo is also read for a barcode - from the uncropped photo, so a tight
+   crop can't cut it off - which fills the release's UPC when it has none. *@
 
 <div class="cover-capture">
     <div class="cover-capture-head">
@@ -99,7 +99,7 @@
                 _message = "Saved. The barcode matches the release's UPC.";
             else if (scanned is not null)
             {
-                // Never overwrite a UPC on a guess — a sticker or a second barcode can read differently.
+                // Never overwrite a UPC on a guess - a sticker or a second barcode can read differently.
                 _otherUpc = scanned;
                 _currentUpc = saved.Upc;
             }

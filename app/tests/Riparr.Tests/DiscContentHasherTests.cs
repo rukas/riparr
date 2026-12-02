@@ -4,7 +4,7 @@ using Riparr.Core.Models;
 namespace Riparr.Tests;
 
 // Known-vector tests for the DiscDB content hash. Expected values are pinned against DiscDB's
-// catalogue so the hash stays byte-exact —
+// catalogue so the hash stays byte-exact -
 // this guards the Int64 little-endian size encoding, the name sort, and the hex output format.
 public class DiscContentHasherTests
 {

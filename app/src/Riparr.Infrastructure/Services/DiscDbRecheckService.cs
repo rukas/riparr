@@ -14,7 +14,7 @@ namespace Riparr.Infrastructure.Services;
 /// DiscDB identity + per-title names are folded onto the release (<see cref="ScanMergeMode.DiscDbRecheck"/>:
 /// catalogue naming is authoritative, rip outcomes/inclusion are preserved) and
 /// <see cref="Release.ReidentifiedAt"/> is stamped so /contributions keeps showing it with an
-/// "Identified — ready to promote" badge. Promotion stays manual. Throttled like
+/// "Identified - ready to promote" badge. Promotion stays manual. Throttled like
 /// <see cref="ContributionImportChecker"/> so page loads don't hammer the server; driven on an
 /// interval by <see cref="DiscDbRecheckWorker"/> and opportunistically by the Contributions page.
 /// </summary>
@@ -77,7 +77,7 @@ public sealed class DiscDbRecheckService(
     }
 
     // Worth re-checking: never identified, not yet promoted (a promoted release is already laid out in
-    // the library — nothing actionable), has at least one genuine catalogue hash (mkv: pseudo-hashes can
+    // the library - nothing actionable), has at least one genuine catalogue hash (mkv: pseudo-hashes can
     // never be in DiscDB), and isn't mid-rip (identity churn under a running job). Releases the user
     // submitted upstream themselves are deliberately included: their own contribution being imported is
     // exactly when the hash lookup starts succeeding.
@@ -118,7 +118,7 @@ public sealed class DiscDbRecheckService(
     }
 
     // Rebuild the ScanResult the merger expects from the stored disc structure + the fresh DiscDB
-    // payload — the physical disc is long gone, so there's no structure probe, MakeMKV scan or library
+    // payload - the physical disc is long gone, so there's no structure probe, MakeMKV scan or library
     // probe; the title mapping and release identity come from the same builder a live scan uses.
     private ScanResult ComposeScanResult(ReleaseDisc storedDisc, ReleaseResult release) =>
         ScanResultComposer.Compose(

@@ -48,7 +48,7 @@ public static class AgentProtocol
         /// <summary>(Guid opId) → bool. Stops the rip and any uploads, and clears its staging.</summary>
         public const string CancelRip = nameof(CancelRip);
 
-        /// <summary>(<see cref="AgentDriveSummary"/>[]) — no answer. What the server knows about each of the
+        /// <summary>(<see cref="AgentDriveSummary"/>[]) - no answer. What the server knows about each of the
         /// agent's drives, for the agent's own window.</summary>
         public const string DriveSummaries = nameof(DriveSummaries);
     }
@@ -59,20 +59,20 @@ public static class AgentProtocol
         /// <summary>(<see cref="AgentHello"/>) → <see cref="AgentWelcome"/>. First call after connecting.</summary>
         public const string Hello = nameof(Hello);
 
-        /// <summary>(<see cref="OpticalDrive"/>[]) — the agent's drives changed.</summary>
+        /// <summary>(<see cref="OpticalDrive"/>[]) - the agent's drives changed.</summary>
         public const string DrivesChanged = nameof(DrivesChanged);
 
-        /// <summary>(<see cref="AgentSpace"/>) — staging free space moved.</summary>
+        /// <summary>(<see cref="AgentSpace"/>) - staging free space moved.</summary>
         public const string SpaceChanged = nameof(SpaceChanged);
 
-        /// <summary>(Guid opId, <see cref="Models.RipProgress"/>) — MakeMKV progress for a rip.</summary>
+        /// <summary>(Guid opId, <see cref="Models.RipProgress"/>) - MakeMKV progress for a rip.</summary>
         public const string RipProgress = nameof(RipProgress);
 
-        /// <summary>(Guid opId, <see cref="AgentFile"/>) — MakeMKV has finished writing this file and it's
+        /// <summary>(Guid opId, <see cref="AgentFile"/>) - MakeMKV has finished writing this file and it's
         /// queued for upload. Sent before <see cref="RipFinished"/> for every file the rip produced.</summary>
         public const string FileReady = nameof(FileReady);
 
-        /// <summary>(Guid opId, bool success, string? error) — makemkvcon exited. The server's rip completes
+        /// <summary>(Guid opId, bool success, string? error) - makemkvcon exited. The server's rip completes
         /// once this has arrived and every <see cref="FileReady"/> file has been uploaded.</summary>
         public const string RipFinished = nameof(RipFinished);
     }

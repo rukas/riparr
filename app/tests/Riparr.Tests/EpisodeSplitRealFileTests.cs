@@ -44,7 +44,7 @@ public sealed class EpisodeSplitRealFileTests(ITestOutputHelper output)
 
         var plan = EpisodeSplitPlanner.Plan(new SplitInput(duration, starts, Signals: signals));
         Assert.NotNull(plan);
-        output.WriteLine($"plan: {plan!.Source} {plan.Confidence:P0} — {plan.Reason}");
+        output.WriteLine($"plan: {plan!.Source} {plan.Confidence:P0} - {plan.Reason}");
         Assert.Equal(expect, plan.StartChapters);
 
         var dir = Path.Combine(Path.GetTempPath(), "riparr-split-test");

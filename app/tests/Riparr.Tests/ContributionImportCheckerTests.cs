@@ -104,7 +104,7 @@ public class ContributionImportCheckerTests
     public async Task SkipsPollWhenNothingNeedsChecking()
     {
         var store = new FakeStore();
-        await store.UpsertAsync(SubmittedRelease("done", "IMPORTED")); // terminal — never re-checked
+        await store.UpsertAsync(SubmittedRelease("done", "IMPORTED")); // terminal - never re-checked
         await store.UpsertAsync(new Release { Discs = [new ReleaseDisc { ContentHash = "h" }] }); // not submitted
         var client = new FakeClient();
 
@@ -139,7 +139,7 @@ public class ContributionImportCheckerTests
         var checker = new ContributionImportChecker(store, client);
 
         await checker.RefreshAsync(force: true);
-        await checker.RefreshAsync(); // inside the throttle window — no second call
+        await checker.RefreshAsync(); // inside the throttle window - no second call
         Assert.Equal(1, client.StatusCalls);
 
         await checker.RefreshAsync(force: true);

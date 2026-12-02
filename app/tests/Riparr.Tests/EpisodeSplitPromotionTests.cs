@@ -67,7 +67,7 @@ public class EpisodeSplitPromotionTests
         var plan = Build(Series(SplitTitle(("Metamorphosis", 2), (null, 3))));
 
         Assert.False(plan.CanPromote);
-        Assert.Contains("1 title isn't named yet — name it to promote.", plan.Problems);
+        Assert.Contains("1 title isn't named yet. Name it to promote.", plan.Problems);
     }
 
     [Fact]

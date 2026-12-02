@@ -19,7 +19,7 @@ public sealed class ReleaseResult
 
     /// <summary>Box set: multiple different movies in one release, each needing its own
     /// library folder (vs. one movie in multiple versions, which shares a folder).
-    /// Detected by the release matching several media items — TheDiscDB leaves
+    /// Detected by the release matching several media items - TheDiscDB leaves
     /// <c>release.boxset</c> null on the mediaItems→releases query path, so the boxset
     /// object can't be the signal.</summary>
     public bool IsBoxset => MediaItems.Count > 1;

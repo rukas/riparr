@@ -6,8 +6,8 @@ namespace Riparr.Core.Tracks;
 /// Compiles a per-title language choice into a MakeMKV <c>app_DefaultSelectionString</c>. Selection is
 /// by track type + language because that's what <c>makemkvcon</c> honours: its selection grammar matches
 /// tracks by attribute (<c>audio</c>, <c>subtitle</c>, ISO language code, <c>nolang</c>), not by index.
-/// (Per-track selection — picking one specific track among several of the same type+language, or toggling
-/// a derived core/forced stream — is a MakeMKV-GUI-only capability the CLI doesn't expose; verified
+/// (Per-track selection - picking one specific track among several of the same type+language, or toggling
+/// a derived core/forced stream - is a MakeMKV-GUI-only capability the CLI doesn't expose; verified
 /// against real MakeMKV.) Video and attachments are always kept.
 /// </summary>
 public static class SelectionStringBuilder
@@ -77,12 +77,12 @@ public static class SelectionStringBuilder
     }
 
     /// <summary>Human-readable "what's kept" line for job/rips views, e.g.
-    /// <c>Audio: eng, jpn — Subtitles: eng</c>.</summary>
+    /// <c>Audio: eng, jpn - Subtitles: eng</c>.</summary>
     public static string Summarize(
         IReadOnlyCollection<string> audioLanguages, IReadOnlyCollection<string> subtitleLanguages) =>
-        $"Audio: {LanguageList(audioLanguages)} — Subtitles: {LanguageList(subtitleLanguages)}";
+        $"Audio: {LanguageList(audioLanguages)} · Subtitles: {LanguageList(subtitleLanguages)}";
 
-    // "eng|fra|nolang" — the untagged sentinel maps to MakeMKV's nolang token; other codes pass through.
+    // "eng|fra|nolang" - the untagged sentinel maps to MakeMKV's nolang token; other codes pass through.
     private static string LanguageExpr(IEnumerable<string> languages) =>
         string.Join("|", languages.Select(l => l == TrackSelector.UnknownLanguage ? "nolang" : l));
 

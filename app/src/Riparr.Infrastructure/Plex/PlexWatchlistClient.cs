@@ -9,7 +9,7 @@ using Riparr.Core.Library;
 namespace Riparr.Infrastructure.Plex;
 
 /// <summary>
-/// The signed-in account's Plex Watchlist, from Plex Discover — the same unofficial endpoints Overseerr uses for
+/// The signed-in account's Plex Watchlist, from Plex Discover - the same unofficial endpoints Overseerr uses for
 /// watchlist sync (<c>/library/sections/watchlist/all</c>, then <c>/library/metadata/{key}</c> for an item whose ids
 /// the list left out). Uses the plex.tv account token from "Sign in with Plex". Failures come back as a message,
 /// never an exception, including a response whose shape has changed.
@@ -27,7 +27,7 @@ public sealed class PlexWatchlistClient(HttpClient http, IOptionsMonitor<RiparrO
 
     public async Task<PlexResult<IReadOnlyList<PlexWatchItem>>> GetWatchlistAsync(CancellationToken ct = default)
     {
-        if (!IsConfigured) return PlexResult<IReadOnlyList<PlexWatchItem>>.Fail("Not signed in to Plex — use Sign in with Plex in Settings → Plex.");
+        if (!IsConfigured) return PlexResult<IReadOnlyList<PlexWatchItem>>.Fail("Not signed in to Plex. Use Sign in with Plex in Settings → Plex.");
         try
         {
             var items = new List<PlexWatchItem>();
@@ -37,7 +37,7 @@ public sealed class PlexWatchlistClient(HttpClient http, IOptionsMonitor<RiparrO
                     $"/library/sections/watchlist/all?includeGuids=1&X-Plex-Container-Start={start}&X-Plex-Container-Size={PageSize}", ct);
                 if (page.Error is { } error) return PlexResult<IReadOnlyList<PlexWatchItem>>.Fail(error);
                 if (!page.Doc!.RootElement.TryGetProperty("MediaContainer", out var container) || container.ValueKind != JsonValueKind.Object)
-                    return PlexResult<IReadOnlyList<PlexWatchItem>>.Fail("Plex's Watchlist answer has changed shape — Riparr couldn't read it.");
+                    return PlexResult<IReadOnlyList<PlexWatchItem>>.Fail("Plex changed the format of its Watchlist and Riparr couldn't read it.");
 
                 var count = 0;
                 foreach (var m in Array(container, "Metadata"))
@@ -121,7 +121,7 @@ public sealed class PlexWatchlistClient(HttpClient http, IOptionsMonitor<RiparrO
         using var req = Request(HttpMethod.Get, pathAndQuery);
         using var resp = await http.SendAsync(req, ct);
         if (resp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-            return new JsonReply(null, "Plex refused Riparr's sign-in for the Watchlist — use Sign in with Plex again in Settings → Plex.");
+            return new JsonReply(null, "Plex refused Riparr's sign-in for the Watchlist. Use Sign in with Plex again in Settings → Plex.");
         if (!resp.IsSuccessStatusCode)
             return new JsonReply(null, $"Plex Discover answered HTTP {(int)resp.StatusCode}.");
         await using var stream = await resp.Content.ReadAsStreamAsync(ct);

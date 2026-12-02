@@ -22,7 +22,7 @@ public sealed class SqliteAgentStore
     private readonly string _connectionString;
     private readonly object _gate = new();
 
-    /// <summary>DI constructor — resolves the database location from options.</summary>
+    /// <summary>DI constructor - resolves the database location from options.</summary>
     public SqliteAgentStore(IOptionsMonitor<RiparrOptions> options)
         : this(options.CurrentValue.DataPath) { }
 

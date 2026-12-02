@@ -5,7 +5,7 @@
 
 @* Transient, full-width scan notices. Split out of ScanBoard so the drive rail stays purely
    drive status: these are wide decision/confirmation blocks that would squeeze the rail and
-   push the drive cards out of view — the one thing the sticky rail exists to prevent. *@
+   push the drive cards out of view - the one thing the sticky rail exists to prevent. *@
 
 @if (Session.ContinuingSet && Session.CurrentRelease is { } cont)
 {
@@ -20,7 +20,7 @@
                 <input class="form-check-input" type="radio" name="ripTarget" id="ripTargetContinue"
                        checked="@_ripTargetContinue" @onchange="ChooseContinue" />
                 <label class="form-check-label" for="ripTargetContinue">
-                    Continue <strong>@cont.DisplayName</strong> —
+                    Continue <strong>@cont.DisplayName</strong>:
                     @cont.RippedDiscCount of @cont.DiscCount disc(s) ripped.
                     @if (ripping)
                     {
@@ -36,8 +36,8 @@
                 <input class="form-check-input" type="radio" name="ripTarget" id="ripTargetDifferent"
                        checked="@(!_ripTargetContinue)" @onchange="ChooseDifferent" />
                 <label class="form-check-label" for="ripTargetDifferent">
-                    Rip a <strong>different</strong> release @(ripping ? "in parallel" : "instead") —
-                    <span class="text-muted">starts fresh with its own release.</span>
+                    Rip a <strong>different</strong> release @(ripping ? "in parallel" : "instead")
+                    <span class="text-muted">(starts a new release of its own).</span>
                 </label>
             </div>
         </div>
@@ -49,7 +49,7 @@
     // the carried release so the next scan resolves a fresh, independent release (rippable in parallel).
     private bool _ripTargetContinue = true;
 
-    // The job store raises no events, so the continuing-set prompt polls while it's showing — otherwise its
+    // The job store raises no events, so the continuing-set prompt polls while it's showing - otherwise its
     // "still ripping" wording (and the ripped-disc count) would stay frozen after the rip finishes.
     private System.Threading.Timer? _timer;
     private bool _disposed;

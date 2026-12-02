@@ -7,7 +7,7 @@ namespace Riparr.Infrastructure.MakeMkv;
 
 /// <summary>
 /// On startup, undo a MakeMKV selection rule left stranded by a rip that was hard-killed mid-process
-/// (OOM, <c>docker kill</c>, power loss) — the case where <see cref="MakeMkvCliClient"/>'s
+/// (OOM, <c>docker kill</c>, power loss) - the case where <see cref="MakeMkvCliClient"/>'s
 /// <c>finally</c> restore never ran. The rip path writes a sidecar backup before touching MakeMKV's
 /// global <c>app_DefaultSelectionString</c>; if that sidecar is still present at boot, a rip did not
 /// finish cleanly, so restore the snapshotted value and clear the marker. No sidecar → nothing to do,

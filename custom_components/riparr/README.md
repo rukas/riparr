@@ -131,7 +131,7 @@ entities to yours.
 Phone notification with the cover when a rip finishes, and a Plex refresh so it shows up right away:
 
 ```yaml
-alias: Riparr – rip finished
+alias: "Riparr: rip finished"
 triggers:
   - trigger: event
     event_type: riparr_event
@@ -144,7 +144,7 @@ actions:
       message: >-
         {{ trigger.event.data.release }}
         {% if trigger.event.data.disc_count > 1 %}(disc {{ trigger.event.data.disc }} of {{ trigger.event.data.disc_count }}){% endif %}
-        – {{ (trigger.event.data.duration_seconds / 60) | round }} min
+        · {{ (trigger.event.data.duration_seconds / 60) | round }} min
       data:
         image: "{{ trigger.event.data.cover_url }}"
   - action: plex.refresh_library
@@ -156,7 +156,7 @@ actions:
 A stuck drive or a failed scan, as a high-priority notification:
 
 ```yaml
-alias: Riparr – drive needs help
+alias: "Riparr: drive needs help"
 triggers:
   - trigger: event
     event_type: riparr_event
@@ -177,7 +177,7 @@ actions:
 Announce the next disc of a box set on the living-room speaker:
 
 ```yaml
-alias: Riparr – next disc
+alias: "Riparr: next disc"
 triggers:
   - trigger: event
     event_type: riparr_event
@@ -198,7 +198,7 @@ actions:
 A reminder when a disc has sat waiting for review for ten minutes:
 
 ```yaml
-alias: Riparr – disc waiting
+alias: "Riparr: disc waiting"
 triggers:
   - trigger: state
     entity_id: binary_sensor.riparr_drive_e_needs_attention
@@ -213,7 +213,7 @@ actions:
 A notification when AI suggestions are ready to review:
 
 ```yaml
-alias: Riparr – AI suggestions ready
+alias: "Riparr: AI suggestions ready"
 triggers:
   - trigger: event
     event_type: riparr_event

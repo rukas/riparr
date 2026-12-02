@@ -7,9 +7,9 @@ namespace Riparr.Core.Parsing;
 /// Converts MakeMKV's <c>--robot --progress=-same</c> stream into <see cref="RipProgress"/>
 /// snapshots. The relevant lines are:
 /// <list type="bullet">
-/// <item><c>PRGC:code,id,"name"</c> — the current operation title (e.g. "Saving to MKV file").</item>
-/// <item><c>PRGT:code,id,"name"</c> — the total/overall operation title.</item>
-/// <item><c>PRGV:current,total,max</c> — progress values; <c>current</c>/<c>total</c> are out of <c>max</c>.</item>
+/// <item><c>PRGC:code,id,"name"</c> - the current operation title (e.g. "Saving to MKV file").</item>
+/// <item><c>PRGT:code,id,"name"</c> - the total/overall operation title.</item>
+/// <item><c>PRGV:current,total,max</c> - progress values; <c>current</c>/<c>total</c> are out of <c>max</c>.</item>
 /// </list>
 /// Stateful: feed lines in order; each recognized line returns an updated snapshot, others return null.
 /// </summary>

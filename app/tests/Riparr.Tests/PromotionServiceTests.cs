@@ -122,7 +122,7 @@ public class PromotionServiceTests : IDisposable
     [Fact]
     public async Task MissingLibraryRootFailsWithoutMovingAnything()
     {
-        // MoviesRoot deliberately not created — library roots are never auto-created.
+        // MoviesRoot deliberately not created - library roots are never auto-created.
         var (service, store) = NewService();
         var release = StagedRelease();
         await store.UpsertAsync(release);
@@ -387,7 +387,7 @@ public class PromotionServiceTests : IDisposable
         Assert.True(firstResult.Success);
         Assert.Equal(2, firstResult.MovedCount);
 
-        // Only one set of files landed — no " (2)" duplicate from a racing second run.
+        // Only one set of files landed - no " (2)" duplicate from a racing second run.
         var dest = Path.Combine(MoviesRoot, "This Is 40 (2012)");
         Assert.True(File.Exists(Path.Combine(dest, "This Is 40 (2012).mkv")));
         Assert.False(File.Exists(Path.Combine(dest, "This Is 40 (2012) (2).mkv")));
@@ -406,7 +406,7 @@ public class PromotionServiceTests : IDisposable
         var first = await service.PromoteAsync(release.Id);
         Assert.True(first.Success);
 
-        // Already promoted now — the second is refused for that reason, not by a stuck in-flight claim.
+        // Already promoted now - the second is refused for that reason, not by a stuck in-flight claim.
         var second = await service.PromoteAsync(release.Id);
         Assert.False(second.Success);
         Assert.Contains(second.Errors, e => e.Contains("already promoted"));
@@ -551,7 +551,7 @@ public class PromotionServiceTests : IDisposable
     }
 
     // Discarding an un-promoted release deletes its staged files (across all discs) and removes the now-empty
-    // staging folders, leaving nothing orphaned under _identify — and drops the release record.
+    // staging folders, leaving nothing orphaned under _identify - and drops the release record.
     [Fact]
     public async Task DeleteReleaseRemovesStagedFilesAndRecord()
     {
@@ -572,7 +572,7 @@ public class PromotionServiceTests : IDisposable
     }
 
     // The identify-root guard: files that already live in the library (a promoted release) are never deleted
-    // by a discard — only the record goes.
+    // by a discard - only the record goes.
     [Fact]
     public async Task DeleteReleaseLeavesLibraryFilesUntouched()
     {
@@ -603,14 +603,14 @@ public class PromotionServiceTests : IDisposable
         Assert.Null(await store.GetAsync(release.Id));
     }
 
-    // A synchronous IProgress sink whose Report body is supplied by the test — Report runs inline on the
+    // A synchronous IProgress sink whose Report body is supplied by the test - Report runs inline on the
     // caller (the move loop's worker thread), unlike Progress<T> which posts to a captured sync context.
     private sealed class DelegateProgress(Action<PromotionProgress> onReport) : IProgress<PromotionProgress>
     {
         public void Report(PromotionProgress value) => onReport(value);
     }
 
-    // A rip still writing for this release blocks both destructive actions — otherwise its finished files
+    // A rip still writing for this release blocks both destructive actions - otherwise its finished files
     // would land in staging with no release pointing at them.
     [Fact]
     public async Task DeleteAndRemoveDiscRefusedWhileReleaseIsRipping()

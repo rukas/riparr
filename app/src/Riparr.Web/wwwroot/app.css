@@ -5,13 +5,13 @@
    ========================================================================== */
 
 :root {
-    /* Brand accent — violet. Hover is one step darker, subtle is for tints. */
+    /* Brand accent - violet. Hover is one step darker, subtle is for tints. */
     --rip-accent: #7c5cff;
     --rip-accent-hover: #6847ea;
     --rip-accent-active: #5b3bd6;
     --rip-accent-subtle: rgba(124, 92, 255, 0.14);
 
-    /* Wish list — pink, so "on your list" never reads as have/upgrade. */
+    /* Wish list - pink, so "on your list" never reads as have/upgrade. */
     --rip-wish: #d6337f;
     --rip-wish-text: #a8215f;
     --rip-wish-subtle: rgba(214, 51, 127, 0.1);
@@ -27,7 +27,7 @@
     --bs-focus-ring-color: rgba(124, 92, 255, 0.35);
 
     /* The page container. The top bar's inner row and the article share these so the brand,
-       the first drive card and the page heading all sit on one vertical line — two different
+       the first drive card and the page heading all sit on one vertical line - two different
        containers previously put them 47px apart, which reads as stray left padding. The cap
        is above a 1080p viewport so that screen is effectively full-bleed; it only bites on
        ultrawides, where both the bar and the content centre together. */
@@ -79,7 +79,7 @@ html, body {
 
 /* Tighter, heavier headings than stock Bootstrap. The .hN classes must be listed too:
    Bootstrap styles `.h1, …, h1, …` in one rule, so on `<h1 class="h4">` its class selector
-   outranks a bare `h1` here and the heading silently falls back to Bootstrap's 500 — which
+   outranks a bare `h1` here and the heading silently falls back to Bootstrap's 500 - which
    rendered section headings *lighter* than the row titles beneath them. */
 h1, h2, h3, h4, h5, h6,
 .h1, .h2, .h3, .h4, .h5, .h6 {
@@ -112,7 +112,7 @@ h1 {
     --bs-btn-active-border-color: var(--rip-accent-active);
 }
 
-/* Bootstrap's stock outline-secondary label lands at 3.63:1 on our dark surface — under AA
+/* Bootstrap's stock outline-secondary label lands at 3.63:1 on our dark surface - under AA
    for a 14px button. Drive it from the theme's secondary text colour instead, which reads
    as clearly subordinate to the accent while staying legible in both themes. */
 .btn-outline-secondary {
@@ -156,7 +156,7 @@ h1 {
     letter-spacing: 0.01em;
 }
 
-/* Quiet destructive control: gray at rest, red on hover — destructive actions
+/* Quiet destructive control: gray at rest, red on hover - destructive actions
    shouldn't shout next to routine ones. */
 .btn-icon-danger {
     border: 1px solid transparent;
@@ -226,7 +226,7 @@ h1:focus {
     text-align: start;
 }
 
-/* A button that reads as a link, for prose that opens an overlay instead of navigating —
+/* A button that reads as a link, for prose that opens an overlay instead of navigating -
    the settings links scattered through the docs and the contribution panel. A real <button>
    because it performs an action rather than going somewhere, which also keeps middle-click
    and "copy link address" from promising a page that no longer exists. */
@@ -605,7 +605,7 @@ h1:focus {
 .release-choice-name { font-weight: 600; font-size: .9rem; }
 .release-choice-meta { font-size: .78rem; color: var(--bs-secondary-color); }
 
-/* ---- Library search (/search) — phone first ---- */
+/* ---- Library search (/search) - phone first ---- */
 .lib-search { max-width: 46rem; }
 .lib-searchbar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: stretch; }
 .lib-searchbar input[type="search"] { flex: 1 1 14rem; min-width: 0; font-size: 1.05rem; padding: .55rem .8rem; }
@@ -728,7 +728,7 @@ h1:focus {
     .crop-main .btn { flex: 1; }
     .crop-tools { flex: 1 1 100%; justify-content: center; }
 }
-/* Cropper.js handles: 5 px by default — too small for a thumb. */
+/* Cropper.js handles: 5 px by default - too small for a thumb. */
 .crop-overlay .cropper-view-box { outline: 2px solid var(--rip-accent); outline-color: rgba(157, 133, 255, .95); }
 .crop-overlay .cropper-point { width: 22px; height: 22px; opacity: 1; border-radius: 50%; background: #fff; border: 3px solid var(--rip-accent); }
 .crop-overlay .cropper-point.point-n { top: -11px; margin-left: -11px; }
@@ -747,7 +747,7 @@ h1:focus {
 .crop-overlay .cropper-line.line-e { right: -12px; width: 24px; }
 .crop-overlay .cropper-line.line-w { left: -12px; width: 24px; }
 
-/* Sign in with Plex — Plex's own amber, so it reads as their button. */
+/* Sign in with Plex - Plex's own amber, so it reads as their button. */
 .plex-signin-btn { background: #e5a00d; border-color: #e5a00d; color: #1f1f1f; font-weight: 600; }
 .plex-signin-btn:hover, .plex-signin-btn:focus-visible { background: #cc8f0b; border-color: #cc8f0b; color: #1f1f1f; }
 .plex-signin-btn:disabled { background: #e5a00d; border-color: #e5a00d; color: #1f1f1f; opacity: .6; }

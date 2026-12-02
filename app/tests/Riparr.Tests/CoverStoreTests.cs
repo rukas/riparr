@@ -45,7 +45,7 @@ public class CoverStoreTests : IDisposable
     [Fact]
     public async Task A_sideways_phone_photo_is_turned_upright()
     {
-        // A landscape JPEG whose EXIF says "rotate a quarter turn clockwise" — how phones save portrait photos.
+        // A landscape JPEG whose EXIF says "rotate a quarter turn clockwise" - how phones save portrait photos.
         var jpeg = WithExifOrientation(Jpeg(400, 300), orientation: 6);
 
         var id = Guid.NewGuid();

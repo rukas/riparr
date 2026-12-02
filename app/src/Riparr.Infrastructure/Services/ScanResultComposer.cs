@@ -16,7 +16,7 @@ namespace Riparr.Infrastructure.Services;
 /// </summary>
 internal static class ScanResultComposer
 {
-    /// <param name="structure">The on-disc structure, when it was read — the format fallback for an
+    /// <param name="structure">The on-disc structure, when it was read - the format fallback for an
     /// unmatched disc. Null for the re-check (the disc is long gone).</param>
     /// <param name="upc">A user-typed UPC, used when the resolved release carries none.</param>
     /// <param name="preferredLanguages">Preferred audio languages (comma/space separated); picks which
@@ -107,7 +107,7 @@ internal static class ScanResultComposer
             TmdbId: isBoxset ? null : release?.MediaItem?.Externalids?.Tmdb,
             Identified: identified,
             // Prefer the matched DiscDB disc's format; otherwise the physical structure we just read is
-            // authoritative (BDMV → Blu-ray, VIDEO_TS → DVD) — the old source-file heuristic mis-tagged
+            // authoritative (BDMV → Blu-ray, VIDEO_TS → DVD) - the old source-file heuristic mis-tagged
             // DVDs as Blu-ray when it fell through.
             DiscFormat: matchedDisc?.Format ?? FormatFromStructure(structure),
             ReleaseDiscs: releaseDiscs,
@@ -152,7 +152,7 @@ internal static class ScanResultComposer
     // Flatten the parsed SINFO tracks for the Review grid, merging in TheDiscDB's catalogued track
     // names when the title matched. DiscDB's track list comes from the same MakeMKV logs, so its
     // tracks line up with ours by type + position within that type (its Index numbering is the
-    // uploader's whole-title stream order, which may or may not include the video stream — matching
+    // uploader's whole-title stream order, which may or may not include the video stream - matching
     // within type sidesteps that ambiguity).
     private static IReadOnlyList<ScanTrack>? BuildScanTracks(LocalTitle lt, DiscDbTitle? dbTitle)
     {

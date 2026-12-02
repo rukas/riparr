@@ -75,7 +75,7 @@ public class DriveMonitorTests
         if (upcOnly is not null) discDb = new UpcOnlyDiscDb(discDb, upcOnly);
         var jobs = new InMemoryRipJobStore();
 
-        // The scoped scan pipeline the monitor resolves per auto-scan — the same graph mock mode runs.
+        // The scoped scan pipeline the monitor resolves per auto-scan - the same graph mock mode runs.
         var services = new ServiceCollection();
         services.AddSingleton(TestOptionsMonitor.Of(options));
         services.AddSingleton<IDriveService>(tray);
@@ -287,7 +287,7 @@ public class DriveMonitorTests
         await h.Monitor.PollOnceAsync();
         var detected = await WaitForStateAsync(h.Monitor, DriveDiscState.Detected);
         Assert.Null(detected.Scan);
-        // Identification (the cheap hash lookup) still ran — only the MakeMKV scan is held back.
+        // Identification (the cheap hash lookup) still ran - only the MakeMKV scan is held back.
         Assert.Contains("Test Movie", detected.MatchLabel);
 
         h.Monitor.RequestScan(0);

@@ -43,7 +43,7 @@ public static class DiscStructureReader
     }
 
     // The extension identifies the disc type, but DiscDB's content hash covers EVERY file in the
-    // media folder — for a DVD that's the IFO/BUP indexes alongside the VOBs (verified against the
+    // media folder - for a DVD that's the IFO/BUP indexes alongside the VOBs (verified against the
     // live catalogue: VOB-only produces a different, never-matching hash). A Blu-ray STREAM folder
     // holds only .m2ts files, so there the distinction is moot.
     private static List<DiscFile> EnumerateDiscFiles(string dir, string requiredExtension)

@@ -38,13 +38,13 @@ public sealed class DiscDbContributionSpike(ITestOutputHelper output)
         if (string.IsNullOrWhiteSpace(Cookie))
         {
             output.WriteLine("SKIPPED: set RIPARR_DISCDB_COOKIE to run this live spike.");
-            return; // no-op pass — keeps CI/offline runs green
+            return; // no-op pass - keeps CI/offline runs green
         }
 
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
         http.DefaultRequestHeaders.Add("Cookie", $".AspNetCore.Identity.Application={Cookie}");
 
-        // 1) Auth probe — myContributions must resolve to the user (not 302/empty).
+        // 1) Auth probe - myContributions must resolve to the user (not 302/empty).
         var (authStatus, authBody) = await PostRawAsync(http,
             "query { myContributions { nodes { encodedId title } } }", variables: null);
         output.WriteLine($"[auth] HTTP {(int)authStatus}\n{Trunc(authBody)}");
@@ -55,7 +55,7 @@ public sealed class DiscDbContributionSpike(ITestOutputHelper output)
                 $"myContributions returned errors: {authBody}");
         }
 
-        // 2) createContribution — the tricky payload (enum status, UUID storageId, String year, http image).
+        // 2) createContribution - the tricky payload (enum status, UUID storageId, String year, http image).
         var contributionInput = new
         {
             input = new
@@ -85,7 +85,7 @@ public sealed class DiscDbContributionSpike(ITestOutputHelper output)
 
         try
         {
-            // 3) createDisc — pass the content hash directly (no hashDisc / folder-picker).
+            // 3) createDisc - pass the content hash directly (no hashDisc / folder-picker).
             var did = await MutateAsync(http,
                 "mutation($input: CreateDiscInput!){ createDisc(input:$input){ userContributionDisc{ encodedId } errors{ code:__typename ... on Error{ message } } } }",
                 new { input = new { contributionId = cid, contentHash = "0123456789ABCDEF0123456789ABCDEF", format = "Blu-ray", name = "Disc 1", slug = "bd" } },
@@ -93,7 +93,7 @@ public sealed class DiscDbContributionSpike(ITestOutputHelper output)
             output.WriteLine($"[createDisc] encodedId={did}");
             Assert.False(string.IsNullOrEmpty(did));
 
-            // 4) addItemToDisc — note size is a String, season/episode omitted for a movie.
+            // 4) addItemToDisc - note size is a String, season/episode omitted for a movie.
             var itemId = await MutateAsync(http,
                 "mutation($input: AddItemToDiscInput!){ addItemToDisc(input:$input){ userContributionDiscItem{ encodedId } errors{ code:__typename ... on Error{ message } } } }",
                 new { input = new { contributionId = cid, discId = did, name = "Feature", source = "00800.mpls", duration = "2:16:00", size = "34359738368", chapterCount = 12, segmentCount = 1, segmentMap = "0", type = "Movie" } },
@@ -103,7 +103,7 @@ public sealed class DiscDbContributionSpike(ITestOutputHelper output)
         }
         finally
         {
-            // 5) deleteContribution — clean up so the spike leaves no residue.
+            // 5) deleteContribution - clean up so the spike leaves no residue.
             var (delStatus, delBody) = await PostRawAsync(http,
                 "mutation($input: DeleteContributionInput!){ deleteContribution(input:$input){ boolean errors{ code:__typename ... on Error{ message } } } }",
                 new { input = new { contributionId = cid } });
@@ -181,7 +181,7 @@ public sealed class DiscDbContributionSpike(ITestOutputHelper output)
         output.WriteLine($"[deleteContribution] HTTP {(int)delStatus}\n{Trunc(delBody)}");
     }
 
-    // A minimal valid 1x1 baseline JPEG — enough for the upload endpoint's "Length > 0" check.
+    // A minimal valid 1x1 baseline JPEG - enough for the upload endpoint's "Length > 0" check.
     private const string OnePixelJpegBase64 =
         "/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAP//////////////////////////////////////////////////////////////" +
         "////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgB" +

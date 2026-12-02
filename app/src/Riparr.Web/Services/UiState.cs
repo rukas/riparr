@@ -4,7 +4,7 @@ namespace Riparr.Web.Services;
 /// Circuit-scoped state for app-shell overlays that any page can raise.
 ///
 /// Settings lives in a modal rather than on its own route so a contextual "change this setting"
-/// link opens over the work in progress instead of navigating away from it — the contribution
+/// link opens over the work in progress instead of navigating away from it - the contribution
 /// editor in particular loses unsaved edits the moment the page changes. Scoped like
 /// <see cref="SessionState"/>, so the shell that renders the overlay and the page that raises it
 /// share one instance per circuit.

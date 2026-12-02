@@ -26,7 +26,7 @@ else
 {
     // One pass over the job store drives the Active section; the resting sections read the
     // release store. A release is "active" (shown only under Active) while any of its discs is
-    // ripping OR one failed within the recent window — so nothing appears in two sections.
+    // ripping OR one failed within the recent window - so nothing appears in two sections.
     var areaJobs = ActiveAreaJobs();
     var releasesById = _releases.ToDictionary(r => r.Id);
     var activeIds = areaJobs
@@ -50,7 +50,7 @@ else
 
     @if (activeCards.Count == 0 && contributions.Count == 0 && library.Count == 0)
     {
-        <EmptyState Message="Nothing ripped yet — insert a disc above to get started.">
+        <EmptyState Message="Nothing ripped yet. Insert a disc above to start.">
             <Icon>💿</Icon>
         </EmptyState>
     }
@@ -114,7 +114,7 @@ else
                         }
                     </Badges>
                     <Actions>
-                        @* Active rips default collapsed — the Info line keeps the overall progress % in
+                        @* Active rips default collapsed - the Info line keeps the overall progress % in
                            view, so the full per-title breakdown stays one click away without eating the page. *@
                         <button class="btn btn-outline-secondary btn-sm" @onclick="() => ToggleActive(card.Key)">
                             @(expanded ? "Hide titles" : "Show titles")
@@ -186,7 +186,7 @@ else
             {
                 @if (!r.Identified)
                 {
-                    @* A completed contribution — keep its editor so it can still be re-promoted,
+                    @* A completed contribution - keep its editor so it can still be re-promoted,
                        resubmitted, or corrected even after it's landed in the library. *@
                     <ContributionRow Release="r" OnChanged="ReloadAsync" @key="r.Id" />
                     continue;
@@ -204,7 +204,7 @@ else
                         @if (r.Status == ReleaseStatus.Partial && !r.RipComplete)
                         {
                             <button class="btn btn-outline-primary btn-sm" @onclick="() => MarkCompleteAsync(r.Id)"
-                                    title="You've ripped the discs you want from this catalogued set — mark it done so it stops showing as still ripping and reads as a finished library item.">
+                                    title="Use this when you've ripped all the discs you want from this set. It stops showing as still ripping and moves to your finished library.">
                                 Mark complete
                             </button>
                         }
@@ -242,7 +242,7 @@ else
         QueuePause.Changed += OnQueuePauseChanged;
         // Poll TheDiscDB for import status off the first-paint path (it's a network round-trip, internally
         // throttled): a contribution the user got imported upstream flips from "Submitted" to "Contributed
-        // by you" without waiting for the next background cycle. Best-effort — failures are swallowed.
+        // by you" without waiting for the next background cycle. Best-effort - failures are swallowed.
         _ = RefreshImportStatusesAsync();
     }
 
@@ -268,13 +268,13 @@ else
     private async Task Tick()
     {
         // The timer keeps firing on a background thread through navigation and teardown, so a tick
-        // can land after this component is disposed. Bail before touching the renderer — the flag is
+        // can land after this component is disposed. Bail before touching the renderer - the flag is
         // set in Dispose, and both run on the Dispatcher, so this check can't race the disposal.
         if (_disposed) return;
         try
         {
             // Whenever any rip finishes (not just the last of several parallel ones), the worker just
-            // wrote results back to a Release — reload so the resting sections pick up the change.
+            // wrote results back to a Release - reload so the resting sections pick up the change.
             var now = ActiveCount();
             if (now < _activeCount) await ReloadAsync();
             _activeCount = now;
@@ -285,7 +285,7 @@ else
             // A background tick must never fault the circuit. An exception dispatched via the timer
             // (a store read hiccuping, a render after disposal) would otherwise terminate the SignalR
             // circuit, which silently breaks navigation until a full page reload. Skip this tick; the
-            // next one recovers — same stance as the top bar's cosmetic badge refresh. Log it though, so
+            // next one recovers - same stance as the top bar's cosmetic badge refresh. Log it though, so
             // a real fault (a store/schema error) isn't invisible while the page quietly stops refreshing.
             Logger.LogWarning(ex, "Rips list refresh tick failed; skipping this tick.");
         }
@@ -306,7 +306,7 @@ else
     private string DriveLabel(int index) =>
         Monitor.GetStatuses().FirstOrDefault(d => d.Index == index)?.DisplayName ?? $"drive {index}";
 
-    // Drives currently mid-rip — a queued job on one of these is waiting its turn.
+    // Drives currently mid-rip - a queued job on one of these is waiting its turn.
     private HashSet<int> RunningDrives() =>
         [.. JobStore.GetAll().Where(j => j.Status == RipJobStatus.Running).Select(j => j.DriveIndex)];
 
@@ -316,7 +316,7 @@ else
     private static bool IsCompleted(Release r) => r.PromotedAt is not null || r.AllSubmitted || r.ContributionSkipped;
 
     // The background re-check found this release in TheDiscDB after it was ripped to staging: it reads as
-    // identified, but its files haven't moved — promoting it is the one thing left to do.
+    // identified, but its files haven't moved - promoting it is the one thing left to do.
     private static bool AwaitingPromotion(Release r) => r.ReidentifiedAt is not null && r.PromotedAt is null;
 
     private void Cancel(RipJob job) => job.Cancellation.Cancel();
@@ -329,11 +329,11 @@ else
         await Queue.EnqueueAsync(retry);
     }
 
-    // "Ripping disc 3 — 14%", or for discs ripping side by side "Ripping discs 3 (14%) and 4 (52%)".
+    // "Ripping disc 3 - 14%", or for discs ripping side by side "Ripping discs 3 (14%) and 4 (52%)".
     private static string RunningLabel(List<RipJob> running)
     {
         if (running.Count == 1)
-            return $"Ripping{(running[0].DiscNumber is { } dn ? $" disc {dn}" : "")} — {JobOverall(running[0])}%";
+            return $"Ripping{(running[0].DiscNumber is { } dn ? $" disc {dn}" : "")}: {JobOverall(running[0])}%";
         var parts = running.OrderBy(j => j.DiscNumber ?? 0)
             .Select(j => $"{(j.DiscNumber is { } n ? n.ToString() : "?")} ({JobOverall(j)}%)")
             .ToList();
@@ -368,7 +368,7 @@ else
     private RenderFragment JobBlock((RipJob Job, bool Grouped, int DiscCount) ctx) => __builder =>
     {
         var j = ctx.Job;
-        // The group knows the freshest disc count — a first-disc job's own snapshot may say 1.
+        // The group knows the freshest disc count - a first-disc job's own snapshot may say 1.
         var discCount = Math.Max(ctx.DiscCount, j.DiscCount);
         var terminal = j.Status is RipJobStatus.Completed or RipJobStatus.Failed or RipJobStatus.Canceled;
         <div class="mt-2 pt-2 border-top">
@@ -389,7 +389,7 @@ else
 
             @if (j.Status == RipJobStatus.Queued && RunningDrives().Contains(j.DriveIndex))
             {
-                <div class="text-muted small mt-1">Queued — waiting for @DriveLabel(j.DriveIndex)</div>
+                <div class="text-muted small mt-1">Queued, waiting for @DriveLabel(j.DriveIndex)</div>
             }
             else if (j.Status is RipJobStatus.Queued or RipJobStatus.Running)
             {
@@ -450,7 +450,7 @@ else
         }
 
         // Orphan jobs (no loaded release, e.g. a rip started in another tab before this list reloaded)
-        // still surface — grouped the same way standalone jobs always were.
+        // still surface - grouped the same way standalone jobs always were.
         var orphans = areaJobs.Where(j => j.ReleaseId is not { } id || !releasesById.ContainsKey(id));
         foreach (var grp in GroupByRelease(orphans))
         {
@@ -471,7 +471,7 @@ else
     }
 
     // Remove a release after a confirmation that explains what happens: it only clears the entry from the
-    // rips list — the files already in the library are kept (identified rips are ripped straight there).
+    // rips list - the files already in the library are kept (identified rips are ripped straight there).
     private async Task ConfirmDeleteAsync(Release r)
     {
         if (!await JS.InvokeAsync<bool>("confirm", ReleasePrompts.RemoveKeepingLibrary(r)))
@@ -483,7 +483,7 @@ else
     }
 
     // "Mark complete": the user deliberately ripped only some discs of a catalogued multi-disc set (e.g. the
-    // 4K disc, skipping the Blu-ray). Record that so RecomputeStatus counts only the present discs — the
+    // 4K disc, skipping the Blu-ray). Record that so RecomputeStatus counts only the present discs - the
     // release settles as Ripped ("Library") instead of sitting at a stuck "Ripping…".
     private async Task MarkCompleteAsync(Guid id)
     {
@@ -498,8 +498,8 @@ else
     {
         // Group by ReleaseKey first, then decide per group: each job carries a snapshot of the
         // release's disc count from enqueue time, so the first disc of a set often says DiscCount=1
-        // (the set grew when disc 2 was scanned). Any groupmate's larger count — or simply having
-        // 2+ jobs — makes the whole group render as a multi-disc set with a consistent "of N".
+        // (the set grew when disc 2 was scanned). Any groupmate's larger count - or simply having
+        // 2+ jobs - makes the whole group render as a multi-disc set with a consistent "of N".
         var groups = new List<ReleaseGroup>();
         var byKey = new Dictionary<string, List<RipJob>>();
         foreach (var item in items)

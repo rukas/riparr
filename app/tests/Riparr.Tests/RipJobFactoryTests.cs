@@ -105,12 +105,12 @@ public class RipJobFactoryTests : IDisposable
         var job = RipJobFactory.Create(
             scan, 0, [0, 1], _base,
             selectionRules: new Dictionary<int, string?> { [0] = "-sel:all,+sel:video", [1] = null },
-            trackSummaries: new Dictionary<int, string> { [0] = "Audio: TrueHD 7.1 eng — Subs: none" });
+            trackSummaries: new Dictionary<int, string> { [0] = "Audio: TrueHD 7.1 eng - Subs: none" });
 
         var t0 = job.Titles.Single(t => t.TitleIndex == 0);
         var t1 = job.Titles.Single(t => t.TitleIndex == 1);
         Assert.Equal("-sel:all,+sel:video", t0.SelectionRule);
-        Assert.Equal("Audio: TrueHD 7.1 eng — Subs: none", t0.TrackSummary);
+        Assert.Equal("Audio: TrueHD 7.1 eng - Subs: none", t0.TrackSummary);
         Assert.Null(t1.SelectionRule);
         Assert.Equal("", t1.TrackSummary);
     }
@@ -168,7 +168,7 @@ public class RipJobFactoryTests : IDisposable
 
         var job = RipJobFactory.Create(scan, 0, [0], _base);
 
-        // The rip status UI shows what's being ripped — length + size must survive into the job title.
+        // The rip status UI shows what's being ripped - length + size must survive into the job title.
         Assert.Equal("1:00:00", job.Titles[0].Duration);
         Assert.Equal("1 GB", job.Titles[0].DisplaySize);
     }
@@ -194,7 +194,7 @@ public class RipJobFactoryTests : IDisposable
 
         var job = RipJobFactory.Create(scan, 0, [0], _base, context: ctx);
 
-        // Track A template filenames are unique — nesting would break the Plex/Jellyfin layout.
+        // Track A template filenames are unique - nesting would break the Plex/Jellyfin layout.
         Assert.DoesNotContain("Disc 02", job.OutputDirectory);
     }
 
@@ -224,7 +224,7 @@ public class RipJobFactoryTests : IDisposable
     public void IdentifiedBoxsetRipsToLibraryRoot()
     {
         // Box-set titles carry their own "Movie (Year)" folder, so the job's output directory must
-        // be the library root — no set-level folder in between — and the filename leads with it.
+        // be the library root - no set-level folder in between - and the filename leads with it.
         var scan = ScanWith(Title(0, "Daddy's Home (2015)") with { MovieFolder = "Daddy's Home (2015)" })
             with { IsBoxset = true };
         var ctx = new RipJobContext(DiscNumber: 1, DiscCount: 2, Identified: true);
@@ -266,7 +266,7 @@ public class RipJobFactoryTests : IDisposable
         var scan = ScanWith(Title(0, "Movie (2020)"));
         var overrides = new Dictionary<int, string> { [0] = "My Custom Name" };
 
-        // Name overrides must NOT apply in identify mode — the title number is the only safe handle.
+        // Name overrides must NOT apply in identify mode - the title number is the only safe handle.
         var job = RipJobFactory.Create(scan, 0, [0], _base, overrides, new RipJobContext(IdentifyMode: true));
 
         Assert.StartsWith("title00", job.Titles[0].OutputFileName);

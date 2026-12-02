@@ -1,7 +1,7 @@
 @* Two explicit, labeled status dimensions for a release card, shown wherever a release renders
    (Active / Contributions / Library) so the meaning is always spelled out:
-     • Contribution — where the release stands with TheDiscDB.
-     • Files         — where the ripped files are in the pipeline (ripping → staging → library).
+     • Contribution - where the release stands with TheDiscDB.
+     • Files         - where the ripped files are in the pipeline (ripping → staging → library).
    Chips use Bootstrap's theme-aware subtle/emphasis colour tokens, so they adapt to light/dark. *@
 @using Riparr.Core.Models
 @using Riparr.Core.Releases
@@ -41,13 +41,13 @@
 @code {
     [Parameter, EditorRequired] public Release Release { get; set; } = default!;
 
-    /// <summary>A rip for this release is in flight — Location reads "Ripping…".</summary>
+    /// <summary>A rip for this release is in flight - Location reads "Ripping…".</summary>
     [Parameter] public bool Ripping { get; set; }
 
-    /// <summary>The most recent rip failed — Location reads "Rip failed".</summary>
+    /// <summary>The most recent rip failed - Location reads "Rip failed".</summary>
     [Parameter] public bool Failed { get; set; }
 
-    /// <summary>A promote (staging → library copy) is in flight — Location reads "Copying…".</summary>
+    /// <summary>A promote (staging → library copy) is in flight - Location reads "Copying…".</summary>
     [Parameter] public bool Promoting { get; set; }
 
     /// <summary>Background work in progress (e.g. "Making contact sheets (3 of 30)"), shown as a third line.</summary>
@@ -62,7 +62,7 @@
         _location = LocationStatus(Release, Ripping, Failed, Promoting);
     }
 
-    // Contribution — the TheDiscDB workflow state. Two ways a release ends up in the database: the user
+    // Contribution - the TheDiscDB workflow state. Two ways a release ends up in the database: the user
     // contributed it themselves (their submission was imported → starred "Contributed by you"), or it was
     // already catalogued when the disc was matched at scan ("In TheDiscDB"). Otherwise an unmatched disc
     // walks the workflow: needs naming → ready → submitted.
@@ -80,12 +80,12 @@
         return ($"{n} title{(n == 1 ? "" : "s")} to name", "warning", null);
     }
 
-    // Location — where the files are. Identified rips go straight to the library; unmatched rips sit in
+    // Location - where the files are. Identified rips go straight to the library; unmatched rips sit in
     // the identify staging area until they're promoted into the library.
     private static (string Text, string Tone, string? Icon) LocationStatus(Release r, bool ripping, bool failed, bool promoting)
     {
         if (failed) return ("Rip failed", "danger", null);
-        // A promote copies staged files into the library — surface it while it runs (the release is still
+        // A promote copies staged files into the library - surface it while it runs (the release is still
         // marked un-promoted until the copy fully lands, so it would otherwise read "Staging").
         if (promoting) return ("Copying to library", "info", null);
         if (ripping) return ("Ripping…", "info", null);

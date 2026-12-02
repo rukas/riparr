@@ -14,7 +14,7 @@ public sealed class ReleaseResolver(IDiscDbClient discDb, IReleaseCache? cache =
 {
     public async Task<ReleaseResult?> ResolveAsync(string? upc, DiscInfo discInfo, CancellationToken ct = default)
     {
-        // Cache hit: a prior disc of the same set (same UPC) already resolved the release — reuse it
+        // Cache hit: a prior disc of the same set (same UPC) already resolved the release - reuse it
         // so we don't re-query DiscDB and so each disc maps against the same disc list.
         var cached = cache?.Get(upc);
         if (cached is not null) return cached;
@@ -26,7 +26,7 @@ public sealed class ReleaseResolver(IDiscDbClient discDb, IReleaseCache? cache =
 
     private async Task<ReleaseResult?> ResolveUncachedAsync(string? upc, DiscInfo discInfo, CancellationToken ct)
     {
-        // 1. Content hash — the primary lookup: exact disc identity, no typing needed. Skip the
+        // 1. Content hash - the primary lookup: exact disc identity, no typing needed. Skip the
         //    mkv:-prefixed structure pseudo-hash (assigned when the on-disc structure couldn't be
         //    read); it exists only for local re-scan matching and can never be in DiscDB.
         if (DiscContentHasher.IsRealHash(discInfo.ContentHash))

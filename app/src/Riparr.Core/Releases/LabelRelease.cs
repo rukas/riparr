@@ -2,7 +2,7 @@ namespace Riparr.Core.Releases;
 
 /// <summary>
 /// The synthetic identity a last-resort <em>label-tier</em> release carries when a disc matched nothing
-/// on TheDiscDB or Amazon — built from the disc's volume label. These values (a <c>LABEL-&lt;name&gt;</c>
+/// on TheDiscDB or Amazon - built from the disc's volume label. These values (a <c>LABEL-&lt;name&gt;</c>
 /// ASIN and a <c>&lt;name&gt; (Label)</c> title) exist only as internal identity/dedup keys, so the
 /// contribution hand-off must never surface them as real Amazon/DiscDB metadata. Centralized here so the
 /// producer (ReleaseResolver) and the consumers (contribution UI) can't drift apart.

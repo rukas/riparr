@@ -1,5 +1,5 @@
 blueprint:
-  name: Riparr – disc ready, rip it from your phone
+  name: "Riparr: disc ready, rip it from your phone"
   description: >-
     When Riparr finishes scanning a disc, send a phone notification with Rip and Eject buttons.
     Rip rips the disc with Riparr's defaults: what its Review screen would rip if you opened it and pressed

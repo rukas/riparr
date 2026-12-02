@@ -7,7 +7,7 @@ namespace Riparr.Web.Configuration;
 /// A configuration source that projects the rows of an <see cref="ISettingsStore"/> into the
 /// <c>Riparr</c> configuration section, so DB-stored settings bind onto <c>RiparrOptions</c> exactly like
 /// appsettings or environment variables. Inserted below the environment-variable source (see
-/// <c>Program.cs</c>) so an env var still wins over — and locks — a field, but the DB wins over appsettings.
+/// <c>Program.cs</c>) so an env var still wins over - and locks - a field, but the DB wins over appsettings.
 /// Reloading (after the /settings page writes a row) re-reads the table and fires the change token, so
 /// <see cref="Microsoft.Extensions.Options.IOptionsMonitor{T}"/> consumers pick up edits without a restart.
 /// </summary>

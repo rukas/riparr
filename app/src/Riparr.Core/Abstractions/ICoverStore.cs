@@ -16,7 +16,7 @@ public interface ICoverStore
     /// <summary>The stored file, or null when there's none.</summary>
     string? GetPath(Guid releaseId, CoverSide side);
 
-    /// <summary>The bytes behind a cover value Riparr holds itself — a stored file or an inline <c>data:</c>
+    /// <summary>The bytes behind a cover value Riparr holds itself - a stored file or an inline <c>data:</c>
     /// image; null for a remote URL (download those) or a missing file.</summary>
     Task<byte[]?> ReadAsync(string? coverUrl, CancellationToken ct = default);
 
@@ -32,7 +32,7 @@ public interface ICoverStore
     /// (not from <see cref="SaveAsync"/>, which runs before it), so a page that reloads on the event sees it.</summary>
     void Announce(Guid releaseId);
 
-    /// <summary>Raised by <see cref="Announce"/>, with the release id — so an open editor shows a photo taken on a
+    /// <summary>Raised by <see cref="Announce"/>, with the release id - so an open editor shows a photo taken on a
     /// phone straight away.</summary>
     event Action<Guid>? Changed;
 }

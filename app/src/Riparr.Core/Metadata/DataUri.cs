@@ -10,7 +10,7 @@ public static class DataUri
 {
     /// <summary>
     /// Decode a base64 <c>data:</c> URI (e.g. <c>data:image/jpeg;base64,…</c>) to its bytes. Returns
-    /// <c>false</c> for a normal URL, a non-base64 data URI, or malformed base64 — so callers fall back to
+    /// <c>false</c> for a normal URL, a non-base64 data URI, or malformed base64 - so callers fall back to
     /// treating the value as a downloadable URL.
     /// </summary>
     public static bool TryDecodeBase64(string? uri, out byte[] bytes) =>
@@ -18,7 +18,7 @@ public static class DataUri
 
     /// <summary>
     /// As <see cref="TryDecodeBase64(string?, out byte[])"/>, also returning the declared media type (e.g.
-    /// <c>image/jpeg</c>), defaulting to <c>application/octet-stream</c> when the URI omits it — for callers
+    /// <c>image/jpeg</c>), defaulting to <c>application/octet-stream</c> when the URI omits it - for callers
     /// that re-upload the bytes and need a content type.
     /// </summary>
     public static bool TryDecodeBase64(string? uri, out byte[] bytes, out string mediaType)

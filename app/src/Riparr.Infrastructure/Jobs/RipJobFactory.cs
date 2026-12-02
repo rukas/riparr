@@ -6,7 +6,7 @@ namespace Riparr.Infrastructure.Jobs;
 
 /// <summary>
 /// Release-grouping context for a rip job, computed by the caller (SessionState) from the persistent
-/// <c>Release</c> + the disc-number planner. <b>Authoritative</b> — the factory does no derivation of disc
+/// <c>Release</c> + the disc-number planner. <b>Authoritative</b> - the factory does no derivation of disc
 /// number/count, so a matched multi-disc release's count is never clobbered (the old bug).
 /// </summary>
 public sealed record RipJobContext(
@@ -26,7 +26,7 @@ public sealed record RipJobContext(
 /// Builds a <see cref="RipJob"/> from a completed scan + the user's title selection + a
 /// <see cref="RipJobContext"/>: resolves the output folder, maps selected local titles to their output
 /// filenames, and carries the metadata (raw output, cover, disc info) for the worker to write back.
-/// A dumb builder — all release/disc policy is decided by the caller.
+/// A dumb builder - all release/disc policy is decided by the caller.
 /// </summary>
 public static class RipJobFactory
 {
@@ -42,18 +42,18 @@ public static class RipJobFactory
 
         // A Track-B shared-folder override lets every disc of an unmatched set land together; otherwise the
         // release's own media folder. The caller routes outputRootPath (movie/TV library root, or the
-        // identify staging root for identify rips — title-number filenames there, so a wrong-name guess
+        // identify staging root for identify rips - title-number filenames there, so a wrong-name guess
         // never pollutes the media library).
         var baseFolder = ctx.MediaFolderOverride is { Length: > 0 } mf ? mf : scan.MediaFolder;
         // Identified box set with folder splitting on: each title path leads with its own
-        // "Movie (Year)" folder, so the job writes straight under the library root — nesting them
+        // "Movie (Year)" folder, so the job writes straight under the library root - nesting them
         // in a set-level folder would hide the movies from Plex/Jellyfin.
         var splitBoxset = (ctx.SplitBoxset ?? scan.IsBoxset) && scan.IsBoxset && ctx.Identified && !identifyMode;
         if (splitBoxset)
         {
             baseFolder = "";
         }
-        // Discs of an unmatched/identify multi-disc set each get their own "Disc NN" subfolder — the
+        // Discs of an unmatched/identify multi-disc set each get their own "Disc NN" subfolder - the
         // generic title-number filenames repeat per disc, so a shared flat folder would collide (the old
         // "Title_00 (2).mkv" bug). Matched (Track A) rips keep the flat Plex/Jellyfin library layout:
         // their template filenames are unique per title, so nesting would only break the library shape.
@@ -66,7 +66,7 @@ public static class RipJobFactory
 
         var segByIndex = scan.DiscInfo.Titles.ToDictionary(lt => lt.Index, lt => lt.SegmentMap);
 
-        // Name overrides are ignored in identify mode — the title number is the only safe handle for a
+        // Name overrides are ignored in identify mode - the title number is the only safe handle for a
         // disc whose titles the user hasn't watched yet.
         var titles = scan.Titles
             .Where(t => selected.Contains(t.LocalIndex))

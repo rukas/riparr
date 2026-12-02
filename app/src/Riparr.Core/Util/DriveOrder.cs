@@ -2,8 +2,8 @@ namespace Riparr.Core.Util;
 
 /// <summary>
 /// The drive board's ordering rules, kept apart from the monitor so they're testable on their own:
-/// drives with a saved place (by hardware id) come first in that order; the rest — never placed, or with
-/// no hardware id to key a place by — follow by MakeMKV drive index, so a newly plugged-in drive lands
+/// drives with a saved place (by hardware id) come first in that order; the rest - never placed, or with
+/// no hardware id to key a place by - follow by MakeMKV drive index, so a newly plugged-in drive lands
 /// at the end.
 /// </summary>
 public static class DriveOrder

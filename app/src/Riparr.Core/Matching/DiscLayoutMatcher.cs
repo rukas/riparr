@@ -20,7 +20,7 @@ public sealed record DiscLayoutScore(DiscDbDisc Disc, int Matched, int Total, bo
 }
 
 /// <summary>
-/// Recognizes a disc by its title layout when its content hash doesn't match the catalogue — a different
+/// Recognizes a disc by its title layout when its content hash doesn't match the catalogue - a different
 /// pressing of the same disc (the hash is over the stream files' exact sizes) or a catalogue entry made
 /// from another copy. A title matches when the catalogue has one from the same playlist (Blu-ray) or DVD
 /// title number, with the same segment map and a length within a couple of seconds.

@@ -17,7 +17,7 @@
 
 @* Settings as an overlay rather than a route: it's a place you dip into and come back from, not a
    destination. Opening it in place also means the contextual "change this setting" links elsewhere
-   in the app don't navigate away from — and discard — work in progress. /settings still routes here
+   in the app don't navigate away from - and discard - work in progress. /settings still routes here
    via Pages/Settings.razor for old bookmarks. *@
 
 @if (Ui.SettingsOpen)
@@ -30,7 +30,7 @@
         <header class="settings-dialog-head">
             <div>
                 <h2 class="settings-dialog-title">Settings</h2>
-                <p class="settings-dialog-sub">Stored in Riparr's database and applied immediately — no restart.</p>
+                <p class="settings-dialog-sub">Saved in Riparr's database. Changes apply right away, no restart needed.</p>
             </div>
             <div class="settings-dialog-head-right">
                 <div class="autosave-hint" aria-live="polite">
@@ -59,8 +59,8 @@
     {
         <h3 class="panel-title">Library</h3>
         <p class="text-secondary panel-lede">
-            Where finished rips land — the folders your media server watches. Riparr never creates library
-            roots, so a typo can't silently grow a library Plex never sees.
+            Where finished rips go, i.e. the folders your media server watches. Riparr won't create these
+            folders, so a typo in the path can't start a library Plex never sees.
         </p>
 
         <SettingText Label="Movie library" Value="@_opts.Output.MoviesPath" Mono
@@ -70,7 +70,7 @@
             <Warning>
                 @if (MissingDir(_opts.Output.MoviesPath) is { } p)
                 {
-                    <div class="form-text text-danger">Folder not found: <code>@p</code> — rips and promotes into it will refuse until it exists.</div>
+                    <div class="form-text text-danger">Folder not found: <code>@p</code>. Rips and promotes into it won't run until it exists.</div>
                 }
             </Warning>
         </SettingText>
@@ -82,7 +82,7 @@
             <Warning>
                 @if (MissingDir(_opts.Output.SeriesPath) is { } p)
                 {
-                    <div class="form-text text-danger">Folder not found: <code>@p</code> — rips and promotes into it will refuse until it exists.</div>
+                    <div class="form-text text-danger">Folder not found: <code>@p</code>. Rips and promotes into it won't run until it exists.</div>
                 }
             </Warning>
         </SettingText>
@@ -97,7 +97,7 @@
         <SettingText Label="Minimum free space (GB)" Type="number" Value="@Fmt(_opts.Output.MinFreeSpaceGb)"
                      Locked="@Locked("Output:MinFreeSpaceGb")" EnvVar="@Env("Output:MinFreeSpaceGb")"
                      OnCommit='v => SaveNumber("Output:MinFreeSpaceGb", v)'>
-            <Hint>Before a rip starts, Riparr checks the target volume keeps at least this much free after this disc plus any rips already in progress on the same volume. <code>0</code> disables the floor — a rip that won't physically fit is still blocked.</Hint>
+            <Hint>Before a rip starts, Riparr checks that the target drive will still have at least this much free after this disc and any other rips running on the same drive. <code>0</code> turns this off, but a rip that won't fit at all is still blocked.</Hint>
         </SettingText>
 
         <SettingToggle Label="Skip copying cover image to the rip folder"
@@ -145,8 +145,8 @@
         <h3 class="panel-title">Track selection</h3>
         <p class="text-secondary panel-lede">
             Which audio and subtitle <strong>languages</strong> a rip keeps by default. Selection is by
-            language because that's what the MakeMKV command-line supports — every track of a kept language
-            comes along. These seed the per-title checkboxes on the Review screen. Video is always kept.
+            language because that's all the MakeMKV command line can do, so every track in a kept language
+            comes along. These are the starting checkboxes for each title on the Review screen. Video is always kept.
         </p>
 
         <SettingToggle Label="Select all languages by default"
@@ -205,7 +205,7 @@
             Sonarr / Radarr-style format tokens for Plex &amp; Jellyfin. Available:
             <code>{Movie Title}</code>, <code>{Release Year}</code>, <code>{Edition}</code>,
             <code>{Series Title}</code>, <code>{Series Year}</code>, <code>{Season}</code>,
-            <code>{Episode}</code>, <code>{Episode Title}</code> — add <code>:00</code> to zero-pad numbers,
+            <code>{Episode}</code>, <code>{Episode Title}</code>. Add <code>:00</code> to zero-pad numbers,
             and <code>{ - {Token}}</code> for a separator that disappears when the token is empty.
         </p>
 
@@ -256,15 +256,15 @@
                        Value="@_opts.DiscDb.RecheckEnabled"
                        Locked="@Locked("DiscDb:RecheckEnabled")" EnvVar="@Env("DiscDb:RecheckEnabled")"
                        OnCommit='v => SaveBool("DiscDb:RecheckEnabled", v)'>
-            <Hint>Periodically re-query the catalogue by content hash for discs that weren't in TheDiscDB when you ripped them — if someone contributes one later, its names are applied automatically and it shows up on Contributions ready to promote.</Hint>
+            <Hint>Every so often, look up discs that weren't in TheDiscDB when you ripped them. If someone has added one since, Riparr fills in the names and it shows up under Contributions, ready to promote.</Hint>
         </SettingToggle>
         <SettingText Label="Re-check interval (hours)" Type="number" Value="@Fmt(_opts.DiscDb.RecheckIntervalHours)"
                      Locked="@Locked("DiscDb:RecheckIntervalHours")" EnvVar="@Env("DiscDb:RecheckIntervalHours")"
                      OnCommit='v => SaveNumber("DiscDb:RecheckIntervalHours", v)'>
-            <Hint>Hours between scheduled re-checks (minimum 1). Keep it generous — TheDiscDB is a small community service.</Hint>
+            <Hint>Hours between re-checks (minimum 1). Please don't set this too low, TheDiscDB is a small community-run site.</Hint>
         </SettingText>
 
-        <h4 class="settings-subhead">Contributing <span class="fw-normal text-secondary">— optional</span></h4>
+        <h4 class="settings-subhead">Contributing <span class="fw-normal text-secondary">(optional)</span></h4>
         <SettingText Label="Contribution site URL" Value="@_opts.Contribution.BaseUrl" Mono
                      Placeholder="https://thediscdb.com"
                      Locked="@Locked("Contribution:BaseUrl")" EnvVar="@Env("Contribution:BaseUrl")"
@@ -273,7 +273,7 @@
         </SettingText>
 
         <div class="mb-3">
-            <label class="form-label">Session cookie <span class="text-secondary fw-normal">— for automated submit</span></label>
+            <label class="form-label">Session cookie <span class="text-secondary fw-normal">(for submitting from Riparr)</span></label>
             @* Masked like the keys: a password-style box until Show, then the full value in a textarea. *@
             @if (Locked("Contribution:AuthCookie"))
             {
@@ -302,10 +302,10 @@
                     @CookieRevealButton
                 </div>
                 <div class="form-text">
-                    Lets Riparr submit contributions for you instead of the guided hand-off. Log in to TheDiscDB,
+                    Lets Riparr submit contributions for you, so you don't have to fill in TheDiscDB's forms yourself. Log in to TheDiscDB,
                     open DevTools → Application → Cookies → copy the value of
-                    <code>.AspNetCore.Identity.Application</code>, and paste it here. It expires periodically — if a
-                    submit reports the cookie was rejected, paste a fresh one.
+                    <code>.AspNetCore.Identity.Application</code>, and paste it here. It expires now and then. If a
+                    submit says the cookie was rejected, paste a new one.
                     @if (string.IsNullOrEmpty(_opts.Contribution.AuthCookie))
                     {
                         <span class="text-success fw-semibold">Not set.</span>
@@ -340,11 +340,11 @@
                      OnCommit='v => Save("Tmdb:ApiReadAccessToken", v)'>
             <Hint>
                 With a token set, typing in a release's <strong>Title</strong> box (or a box set's
-                <strong>Movie</strong> boxes) suggests TMDB matches you can pick to fill the id — no browser lookup.
+                <strong>Movie</strong> boxes) suggests TMDB matches you can pick to fill in the id, so you don't have to look it up.
                 Free to get: sign in at
                 <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">themoviedb.org → Settings → API ↗</a>,
                 then copy the <strong>API Read Access Token</strong> (the long v4 token, not the short v3 key).
-                Blank turns the suggestions off — you can still paste ids manually.
+                Leave it blank to turn the suggestions off. You can still paste ids in yourself.
                 @if (string.IsNullOrEmpty(_opts.Tmdb.ApiReadAccessToken))
                 {
                     <span class="text-success fw-semibold">Not set.</span>
@@ -375,7 +375,7 @@
         <h3 class="panel-title">Plex</h3>
         <p class="text-secondary panel-lede">
             Lets the <a href="search">library search</a> say which titles are already in Plex, and in what resolution.
-            Riparr only reads the library — it never changes anything in Plex.
+            Riparr only reads the library and never changes anything in Plex.
         </p>
 
         @* Same as Overseerr and Tautulli: Plex's own sign-in page in a popup, then pick the server. *@
@@ -434,7 +434,7 @@
                      Placeholder="http://192.168.1.10:32400"
                      Locked="@Locked("Plex:BaseUrl")" EnvVar="@Env("Plex:BaseUrl")"
                      OnCommit='v => Save("Plex:BaseUrl", v)'>
-            <Hint>Filled in automatically when you sign in — Riparr picks the first address your server reports that it can
+            <Hint>Filled in when you sign in. Riparr picks the first address your server reports that it can
                 read the library through. Change it only if Riparr can't reach that one (Plex in a Docker container on bridge
                 networking can report an address only the container knows; use the server's LAN address and port
                 <code>32400</code>).</Hint>
@@ -612,7 +612,7 @@
         <p class="text-secondary panel-lede">
             Suggest names for the titles of discs TheDiscDB doesn't know, from their contact sheets, the disc's
             own labels and menus, and TMDB. Nothing is sent until you press <strong>Suggest names</strong> on a
-            release — and you see what will be sent first.
+            release, and you see what will be sent before it goes.
         </p>
 
         <SettingToggle Label="Enable AI suggestions" Value="@_opts.Ai.Enabled"
@@ -632,7 +632,7 @@
                 }
             </select>
             <div class="form-text">
-                Fills in the defaults below. <strong>Custom</strong> is any OpenAI-compatible server — e.g. a local
+                Fills in the defaults below. <strong>Custom</strong> is any OpenAI-compatible server, e.g. a local
                 Ollama (<code>http://host:11434/v1/</code>), llama.cpp or LM Studio.
                 @if (ai.Provider.Name == "Gemini")
                 {
@@ -732,7 +732,7 @@
                      OnCommit='v => SaveNumber("Ai:AutoApplyConfidence", v)'>
             <Hint>
                 Automatic suggestions at or above this confidence (0–1) fill blank names; the rest wait for you to use
-                them. <strong>0.8</strong> is recommended — where a suggestion is marked confident. Lower fills more
+                them. <strong>0.8</strong> is a good starting point, since that's where a suggestion is marked confident. Lower fills more
                 names, but more will need correcting.
             </Hint>
         </SettingText>
@@ -759,8 +759,8 @@
             }
             <div class="form-text">
                 For telling episodes apart when a title has <em>no subtitles</em>: a Whisper model transcribes a
-                couple of minutes of each episode on this machine — nothing is uploaded. Downloads once into Riparr's
-                data folder on first use. Titles with subtitles never need it. <code>base.en</code> is accurate enough
+                couple of minutes of each episode on this machine, and nothing is uploaded. It's downloaded into Riparr's
+                data folder the first time it's needed. Titles with subtitles never need it. <code>base.en</code> is accurate enough
                 for English; the ones without <code>.en</code> handle other languages.
             </div>
         </div>
@@ -818,7 +818,7 @@
     }
 
     // Re-read on every open: a setting can be changed by an env var or another circuit between visits,
-    // and the modal — unlike the old page — is never re-initialised.
+    // and the modal - unlike the old page - is never re-initialised.
     protected override void OnParametersSet()
     {
         if (Ui.SettingsOpen) _opts = Options.CurrentValue;
@@ -912,7 +912,7 @@
             if (pin is null)
             {
                 await ClosePlexPopupAsync();
-                PlexFail("Couldn't reach plex.tv — check this machine's internet connection.");
+                PlexFail("Couldn't reach plex.tv. Check this machine's internet connection.");
                 return;
             }
 
@@ -928,7 +928,7 @@
                 token = await PlexAccount.CheckPinAsync(clientId, pin.Id, cts.Token);
                 if (token is null && _plexAuthLink is null && _plexJs is not null && await _plexJs.InvokeAsync<bool>("isClosed"))
                 {
-                    // Closed without approving — one last look in case it was approved just before closing.
+                    // Closed without approving - one last look in case it was approved just before closing.
                     token = await PlexAccount.CheckPinAsync(clientId, pin.Id, cts.Token);
                     if (token is null)
                     {
@@ -949,8 +949,8 @@
             {
                 Save("Plex:Token", token);
                 PlexFail(servers is null
-                    ? "Signed in, but plex.tv didn't list your servers — enter the server address below."
-                    : "Signed in, but this Plex account has no servers — enter the server address below.");
+                    ? "Signed in, but plex.tv didn't list your servers. Enter the server address below."
+                    : "Signed in, but this Plex account has no servers. Enter the server address below.");
                 return;
             }
             _plexServers = servers;
@@ -1084,7 +1084,7 @@
     }
 
     // A cleared number field must revert to its default: "" doesn't bind to a number and would break every
-    // option read. (Text fields keep "" — for some, empty is meaningful, e.g. "keep every language".)
+    // option read. (Text fields keep "" - for some, empty is meaningful, e.g. "keep every language".)
     private void SaveNumber(string key, string? value) => Save(key, string.IsNullOrWhiteSpace(value) ? null : value.Trim());
 
     private static string Fmt(object? value) => SettingsWriter.Format(value);
@@ -1092,14 +1092,14 @@
     // Whisper models WhisperSpeechTranscriber knows, with their one-time download sizes.
     private static readonly (string Name, string Label)[] SpeechModels =
     [
-        ("tiny.en", "tiny.en — 75 MB"),
-        ("base.en", "base.en — 140 MB (recommended)"),
-        ("small.en", "small.en — 470 MB"),
-        ("medium.en", "medium.en — 1.5 GB"),
-        ("tiny", "tiny — 75 MB, any language"),
-        ("base", "base — 140 MB, any language"),
-        ("small", "small — 470 MB, any language"),
-        ("medium", "medium — 1.5 GB, any language"),
+        ("tiny.en", "tiny.en (75 MB)"),
+        ("base.en", "base.en (140 MB, recommended)"),
+        ("small.en", "small.en (470 MB)"),
+        ("medium.en", "medium.en (1.5 GB)"),
+        ("tiny", "tiny (75 MB, any language)"),
+        ("base", "base (140 MB, any language)"),
+        ("small", "small (470 MB, any language)"),
+        ("medium", "medium (1.5 GB, any language)"),
     ];
 
     private static bool Locked(string key) => SettingKeys.IsEnvLocked(key);
@@ -1116,7 +1116,7 @@
         }
         catch (Exception)
         {
-            return path; // unparseable path — show it as-is
+            return path; // unparseable path - show it as-is
         }
     }
 
@@ -1130,7 +1130,7 @@
         if (_wasOpen)
         {
             try { await JS.InvokeVoidAsync("riparrModal.unlock"); }
-            catch (JSDisconnectedException) { /* circuit already gone — nothing to restore */ }
+            catch (JSDisconnectedException) { /* circuit already gone - nothing to restore */ }
         }
     }
 }

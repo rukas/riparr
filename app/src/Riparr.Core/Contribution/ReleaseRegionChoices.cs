@@ -42,15 +42,15 @@ public static partial class ReleaseRegionChoices
     /// regions A-C, and region free.</summary>
     public static IReadOnlyList<Choice> RegionCodes { get; } =
     [
-        new("1", "1 — US, Canada"),
-        new("2", "2 — Europe, Japan, Middle East"),
-        new("3", "3 — Southeast Asia"),
-        new("4", "4 — Latin America, Oceania"),
-        new("5", "5 — Russia, Africa, India"),
-        new("6", "6 — China"),
-        new("A", "A — Blu-ray: Americas, East Asia"),
-        new("B", "B — Blu-ray: Europe, Africa, Oceania"),
-        new("C", "C — Blu-ray: rest of Asia"),
+        new("1", "1: US, Canada"),
+        new("2", "2: Europe, Japan, Middle East"),
+        new("3", "3: Southeast Asia"),
+        new("4", "4: Latin America, Oceania"),
+        new("5", "5: Russia, Africa, India"),
+        new("6", "6: China"),
+        new("A", "A: Blu-ray, Americas and East Asia"),
+        new("B", "B: Blu-ray, Europe, Africa and Oceania"),
+        new("C", "C: Blu-ray, rest of Asia"),
         new("Region free", "Region free"),
     ];
 

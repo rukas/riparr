@@ -4,7 +4,7 @@ using Riparr.Core.Models;
 
 namespace Riparr.Core.Releases;
 
-/// <summary>Overall rip lifecycle of a release. Contribution readiness is orthogonal — see the
+/// <summary>Overall rip lifecycle of a release. Contribution readiness is orthogonal - see the
 /// computed <see cref="Release.AllTitlesNamed"/> / <see cref="Release.AllSubmitted"/> properties.</summary>
 public enum ReleaseStatus
 {
@@ -32,7 +32,7 @@ public enum RipDiscState
 }
 
 /// <summary>
-/// The persistent system of record for a disc release — the single "release object" that both the rip
+/// The persistent system of record for a disc release - the single "release object" that both the rip
 /// flow and the contribute flow read and write. Replaces the old split between rip history (per-disc
 /// rows) and contribution drafts (a separate release-shaped aggregate): rip history and contributions
 /// are now views of this. Owns the disc metadata (the raw MakeMKV log + parsed <see cref="DiscInfo"/>)
@@ -82,7 +82,7 @@ public sealed class Release
 
     /// <summary>User opted out of contributing this unmatched release to TheDiscDB. It's treated as a
     /// finished item (moves to the Library section, submit prompts hidden) even though it was never
-    /// submitted — the "I just want it in my library" case. Reversible.</summary>
+    /// submitted - the "I just want it in my library" case. Reversible.</summary>
     public bool ContributionSkipped { get; set; }
 
     /// <summary>User-asserted on /contributions: this unmatched release is a box set (multiple
@@ -90,21 +90,21 @@ public sealed class Release
     /// an explicit list (<see cref="Movies"/>); each title points at one via <see cref="ReleaseTitle.MovieId"/>.</summary>
     public bool IsBoxset { get; set; }
 
-    /// <summary>The movies this box set contains (see <see cref="IsBoxset"/>) — the single source of
+    /// <summary>The movies this box set contains (see <see cref="IsBoxset"/>) - the single source of
     /// truth for each movie's name/year/TMDB id/contribution id, edited once in the "Movies in this set"
     /// panel. Titles reference an entry by <see cref="ReleaseTitle.MovieId"/>. Empty for a non-box-set
     /// release, and for legacy box sets until <see cref="BoxsetMovies.MigrateLegacy"/> back-fills it from
     /// the old per-title fields. Rides in its own JSON column.</summary>
     public List<BoxsetMovie> Movies { get; set; } = [];
 
-    /// <summary>The TheDiscDB boxset (encoded) id created by the automated boxset submit — resume
+    /// <summary>The TheDiscDB boxset (encoded) id created by the automated boxset submit - resume
     /// state so a retry attaches the per-movie contributions to the same boxset draft.</summary>
     public string? BoxsetContributionId { get; set; }
 
     /// <summary>Library folder and stable grouping key (e.g. <c>Movie (Year)</c>), under which titles sit.</summary>
     public string MediaFolder { get; set; } = "";
 
-    /// <summary>Catalogued disc count from TheDiscDB — authoritative when <see cref="Identified"/>;
+    /// <summary>Catalogued disc count from TheDiscDB - authoritative when <see cref="Identified"/>;
     /// <c>null</c> for an unmatched set, where <see cref="DiscCount"/> grows as discs are added.</summary>
     public int? CatalogDiscCount { get; set; }
 
@@ -127,7 +127,7 @@ public sealed class Release
     /// <summary>When the background DiscDB re-check found this previously-unidentified release in the
     /// catalogue and applied its identity; null if it was never re-identified that way. Keeps the release
     /// visible on /contributions after <see cref="Identified"/> flips (that page filters on unidentified)
-    /// and drives its "Identified — ready to promote" badge until the user promotes.</summary>
+    /// and drives its "Identified - ready to promote" badge until the user promotes.</summary>
     public DateTimeOffset? ReidentifiedAt { get; set; }
 
     /// <summary>A short label for lists (media title + year, falling back to the release/disc name).</summary>
@@ -191,7 +191,7 @@ public sealed class Release
 
     /// <summary>Recompute <see cref="Status"/> from the discs' rip states. Call after any rip update.
     /// "Ripped" normally requires every <em>catalogued</em> disc (see <see cref="DiscCount"/>), so a matched
-    /// multi-disc release stays in progress until the discs the user hasn't inserted are also done — unless
+    /// multi-disc release stays in progress until the discs the user hasn't inserted are also done - unless
     /// <see cref="RipComplete"/> is set, which counts only the discs actually present.</summary>
     public void RecomputeStatus()
     {
@@ -200,7 +200,7 @@ public sealed class Release
             Status = ReleaseStatus.Scanned;
             return;
         }
-        // A disc actively ripping is the only true "Ripping" — check it before deciding done vs. partial.
+        // A disc actively ripping is the only true "Ripping" - check it before deciding done vs. partial.
         if (Discs.Any(d => d.RipState == RipDiscState.Ripping))
         {
             Status = ReleaseStatus.Ripping;
@@ -212,7 +212,7 @@ public sealed class Release
         if (RippedDiscCount >= expected && Discs.All(d => d.RipState == RipDiscState.Ripped))
             Status = ReleaseStatus.Ripped;
         else
-            // Some discs ripped, the rest failed/partial or simply not inserted, and nothing is in flight —
+            // Some discs ripped, the rest failed/partial or simply not inserted, and nothing is in flight -
             // that's a partial rip, not an active one. (This used to fall through to "Ripping", which left a
             // stuck "Ripping…" on a release the user had stopped ripping.)
             Status = ReleaseStatus.Partial;
@@ -240,7 +240,7 @@ public sealed class ReleaseDisc
 
     public string DiscName { get; set; } = "";
 
-    /// <summary>"Blu-ray" / "4K UHD" / "DVD" — the user can refine when contributing.</summary>
+    /// <summary>"Blu-ray" / "4K UHD" / "DVD" - the user can refine when contributing.</summary>
     public string Format { get; set; } = "Blu-ray";
 
     public string Slug { get; set; } = "";
@@ -248,7 +248,7 @@ public sealed class ReleaseDisc
     /// <summary>Local content hash; a re-scan of the same disc resolves back to this disc.</summary>
     public string ContentHash { get; set; } = "";
 
-    /// <summary>The raw <c>makemkvcon --robot info</c> log — the TheDiscDB contribution payload, cached so
+    /// <summary>The raw <c>makemkvcon --robot info</c> log - the TheDiscDB contribution payload, cached so
     /// the disc never needs re-inserting to submit and nothing is written to disk.</summary>
     public string RawLog { get; set; } = "";
 
@@ -256,7 +256,7 @@ public sealed class ReleaseDisc
     public DiscInfo DiscInfo { get; set; } = new();
 
     /// <summary>Naming hints read from the disc's filesystem at scan time (Blu-ray disc-library
-    /// metadata + BD-J strings, DVD menu button map). Rides in the discs JSON — no schema change.</summary>
+    /// metadata + BD-J strings, DVD menu button map). Rides in the discs JSON - no schema change.</summary>
     public DiscHints? Hints { get; set; }
 
     public List<ReleaseTitle> Titles { get; set; } = [];
@@ -275,7 +275,7 @@ public sealed class ReleaseDisc
 
     /// <summary>TheDiscDB contribution (encoded) id created by the automated GraphQL submit, once known.
     /// Persisted so a submit interrupted mid-flow resumes against the same contribution instead of
-    /// creating a duplicate. Rides in the discs JSON — no schema change.</summary>
+    /// creating a duplicate. Rides in the discs JSON - no schema change.</summary>
     public string? ContributionId { get; set; }
 
     /// <summary>TheDiscDB contribution-disc (encoded) id created by the automated submit, once known.
@@ -284,7 +284,7 @@ public sealed class ReleaseDisc
 
     /// <summary>Last-known TheDiscDB review status of the contribution (CONSTANT_CASE, e.g. "PENDING",
     /// "IMPORTED", "REJECTED"), refreshed by polling <c>myContributions</c>; null until first checked.
-    /// Rides in the discs JSON — no schema change.</summary>
+    /// Rides in the discs JSON - no schema change.</summary>
     public string? ContributionStatus { get; set; }
 
     /// <summary>True once TheDiscDB has imported the contribution into the public catalogue (terminal).</summary>
@@ -327,7 +327,7 @@ public sealed class ReleaseTitle
     public int? Episode { get; set; }
 
     /// <summary>Box set (see <see cref="Release.IsBoxset"/>): which movie of the set this title belongs
-    /// to — points at a <see cref="BoxsetMovie.Id"/> in <see cref="Release.Movies"/>. Null for an
+    /// to - points at a <see cref="BoxsetMovie.Id"/> in <see cref="Release.Movies"/>. Null for an
     /// unassigned title (promotes to the set-level folder) or a non-box-set title. Rides in the discs JSON.</summary>
     public Guid? MovieId { get; set; }
 

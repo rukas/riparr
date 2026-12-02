@@ -61,7 +61,7 @@ public class TitleMatcherTests
     public void Tier2_SkipsAmbiguousSegmentMap_FallsThroughToDuration()
     {
         // DVD: every short extra's segment map is cell "1". A DiscDB title with map "1" must not grab the
-        // first local "1" — duration decides instead.
+        // first local "1" - duration decides instead.
         var db = new DiscDbTitle { Index = 3, SegmentMap = "1", Duration = "0:01:06" };
         var locals = new[]
         {

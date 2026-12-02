@@ -8,7 +8,7 @@ namespace Riparr.Web.Endpoints;
 
 /// <summary>
 /// Serves completed rips over HTTP so VLC (on this machine or elsewhere on the LAN) can play them.
-/// Titles are addressed by release id + disc number + title index — the client never supplies a
+/// Titles are addressed by release id + disc number + title index - the client never supplies a
 /// file path, so there is no traversal surface.
 /// </summary>
 public static class MediaEndpoints

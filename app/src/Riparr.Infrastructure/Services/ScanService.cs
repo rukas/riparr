@@ -23,7 +23,7 @@ public sealed class ScanService(
 {
     public async Task<ScanResult> ScanAsync(int driveIndex, string? upc, int discIndex = 0, CancellationToken ct = default)
     {
-        // 1. Content hash from the on-disc structure — the primary DiscDB lookup key.
+        // 1. Content hash from the on-disc structure - the primary DiscDB lookup key.
         var structure = await drives.ReadDiscStructureAsync(driveIndex, ct);
         var contentHash = structure is not null ? DiscContentHasher.ComputeHash(structure.Files) : "";
 
@@ -31,14 +31,14 @@ public sealed class ScanService(
         var scan = await makeMkv.ScanDiscAsync(driveIndex, options.CurrentValue.MakeMkv.MinLengthSeconds, ct);
         var discInfo = scan.DiscInfo;
 
-        // No titles means the disc was never really read — e.g. the tray was opened mid-scan, the disc is
+        // No titles means the disc was never really read - e.g. the tray was opened mid-scan, the disc is
         // blank/unreadable, or MakeMKV has no keys for its copy protection. Fail loudly so the UI shows a scan
         // error instead of dropping into an empty Review screen and persisting a phantom release with no
         // details. MakeMKV's messages say which it was.
         if (discInfo.Titles.Count == 0)
             throw new DiscScanException(DiscScanFailure.FromMakeMkvMessages(discInfo.Errors));
         // Fall back to a structure-derived pseudo-hash when the on-disc structure couldn't be read (empty
-        // hash) but we still parsed titles — so the disc can be located on the Release for rip write-back
+        // hash) but we still parsed titles - so the disc can be located on the Release for rip write-back
         // and a re-scan doesn't append a duplicate disc.
         discInfo.ContentHash = !string.IsNullOrEmpty(contentHash)
             ? contentHash
@@ -54,7 +54,7 @@ public sealed class ScanService(
 
         // For an identified match, probe the destination library folder so the Review screen can warn
         // that this title may already be in the library (a re-rip would otherwise silently merge in with
-        // " (2)" filenames). Only meaningful for Track A — unmatched discs stage under identify and get a
+        // " (2)" filenames). Only meaningful for Track A - unmatched discs stage under identify and get a
         // library folder only at Promote time.
         var (existsInLibrary, libraryFolderPath) =
             ProbeLibraryFolder(result.Identified, result.MediaType, result.MediaFolder);

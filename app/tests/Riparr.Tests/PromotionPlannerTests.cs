@@ -50,7 +50,7 @@ public class PromotionPlannerTests
         var plan = Build(release);
 
         Assert.True(plan.CanPromote);
-        // Folder comes from the user-corrected Title/Year — not the stale volume-label MediaFolder.
+        // Folder comes from the user-corrected Title/Year - not the stale volume-label MediaFolder.
         Assert.Equal("This Is 40 (2012)", plan.MediaFolderName);
         Assert.Equal(Path.Combine(LibraryRoot, "This Is 40 (2012)"), plan.DestinationDirectory);
         Assert.Equal("This Is 40 (2012).mkv", plan.Moves[0].RelativePath);
@@ -138,7 +138,7 @@ public class PromotionPlannerTests
 
         var plan = Build(release);
 
-        // "Disc NN" staging folders collapse into one flat library folder — the second same-named extra
+        // "Disc NN" staging folders collapse into one flat library folder - the second same-named extra
         // must not plan the same destination.
         Assert.Equal("Trailer-trailer.mkv", plan.Moves[0].RelativePath);
         Assert.Equal("Trailer-trailer (2).mkv", plan.Moves[1].RelativePath);

@@ -14,12 +14,12 @@
         }
     </h3>
     <p class="text-muted">
-        With your TheDiscDB session cookie saved, Riparr can submit this disc for you — otherwise follow
-        the guided hand-off (do the create/identify steps in your browser, and Riparr uploads the log).
+        With your TheDiscDB session cookie saved, Riparr can submit this disc for you. Without it, you
+        fill in TheDiscDB's forms in your browser using the values below, and Riparr uploads the log.
         <a href="@plan.ContributeUrl" target="_blank" rel="noopener">Open TheDiscDB contribute ↗</a>
     </p>
 
-    @* Automated path — create the contribution + disc + titles and upload the log via the GraphQL API. *@
+    @* Automated path - create the contribution + disc + titles and upload the log via the GraphQL API. *@
     @if (Session.CanSubmitAutomatically)
     {
         <div class="card mb-3 border-primary">
@@ -29,13 +29,13 @@
                 <p class="text-muted small mb-2">
                     Riparr creates <strong>one</strong> contribution and adds
                     @(releaseDiscs > 1 ? $"all {releaseDiscs} discs" : "this disc") (each with its titles) plus
-                    the MakeMKV log — no browser steps. It ends as a <em>Pending</em> contribution you can review
+                    the MakeMKV log, all from here. It shows up as a <em>Pending</em> contribution you can review
                     and edit on TheDiscDB.
                 </p>
                 @if (string.IsNullOrEmpty(plan.ExternalId))
                 {
                     <div class="alert alert-warning py-2 mb-2">
-                        This release wasn't matched in DiscDB, so it has no TMDB id — which TheDiscDB requires to
+                        This release wasn't matched in DiscDB, so it has no TMDB id, and TheDiscDB needs one to
                         create a contribution. Paste its TMDB id or themoviedb.org link:
                     </div>
                     <div class="input-group mb-2" style="max-width: 34rem;">
@@ -47,7 +47,7 @@
                         </button>
                     </div>
                     <p class="text-muted small mb-0">
-                        Tip: you can also set the id by name from the release editor — start typing in the
+                        You can also set the id by name in the release editor. Start typing in the
                         <strong>Title</strong> field there and pick a TMDB suggestion.
                     </p>
                 }
@@ -78,7 +78,7 @@
                 @if (Session.ContributionUploaded)
                 {
                     <div class="alert alert-success py-2 mb-0 mt-2">
-                        Submitted as a Pending contribution — review it under
+                        Submitted as a Pending contribution. Review it under
                         <a href="@($"{plan.ContributeUrl}/my")" target="_blank" rel="noopener">My Contributions ↗</a>.
                     </div>
                 }
@@ -114,14 +114,14 @@
 
     @if (DiscNumber == 1)
     {
-        @* Step 1 — create the contribution on the site, using these values. *@
+        @* Step 1 - create the contribution on the site, using these values. *@
         <div class="card mb-3">
             <div class="card-header"><strong>1.</strong> Create the contribution on TheDiscDB (signed in)</div>
             <div class="card-body">
                 <p class="text-muted small mb-2">
                     On <a href="@plan.ContributeUrl" target="_blank" rel="noopener">@plan.ContributeUrl</a>,
                     search for the title and enter the release details. Fields are in the site's order;
-                    copy values as needed (Back Image isn't captured — add it on the site if you have one).
+                    copy values as needed. Riparr doesn't have a Back Image, so add one on the site if you have it.
                     Slugs follow the
                     <a href="https://github.com/orgs/TheDiscDb/discussions/59" target="_blank" rel="noopener">community naming conventions ↗</a>:
                 </p>
@@ -141,7 +141,7 @@
     else
     {
         <div class="alert alert-secondary">
-            You're adding <strong>disc @DiscNumber</strong> to the contribution you already created — open it
+            You're adding <strong>disc @DiscNumber</strong> to the contribution you already created. Open it
             from <a href="@($"{plan.ContributeUrl}/my")" target="_blank" rel="noopener">My Contributions</a> and
             <strong>add a disc</strong> (don't start a new contribution).
         </div>
@@ -154,7 +154,7 @@
         @foreach (var (dp, idx) in allPlans.Select((p, i) => (p, i)))
         {
             <div class="card mb-3">
-                <div class="card-header"><strong>Disc @(idx + 1)</strong> — @dp.DiscName (@dp.DiscFormat, <code>@dp.DiscSlug</code>)</div>
+                <div class="card-header"><strong>Disc @(idx + 1)</strong>: @dp.DiscName (@dp.DiscFormat, <code>@dp.DiscSlug</code>)</div>
                 <div class="card-body">
                     @CopyField("Content hash", dp.ContentHash)
                     <div class="d-flex align-items-center mb-2">
@@ -202,7 +202,7 @@
     {
         @* Manual mode: single-disc steps 2–4. *@
 
-        @* Step 2 — add the disc; the content hash is the value the site can't compute without the disc. *@
+        @* Step 2 - add the disc; the content hash is the value the site can't compute without the disc. *@
         <div class="card mb-3">
             <div class="card-header"><strong>2.</strong> Add a disc to the contribution</div>
             <div class="card-body">
@@ -213,13 +213,13 @@
             </div>
         </div>
 
-        @* Step 3 — automated: POST the raw MakeMKV log to the anonymous logs endpoint. *@
+        @* Step 3 - automated: POST the raw MakeMKV log to the anonymous logs endpoint. *@
         <div class="card mb-3">
             <div class="card-header"><strong>3.</strong> Upload the disc log (Riparr does this for you)</div>
             <div class="card-body">
                 <p class="text-muted small mb-2">
                     After you add the disc, TheDiscDB shows an upload page. Copy that page's URL (or the one
-                    ending in <code>/logs</code>) and paste it here — Riparr will POST this scan's MakeMKV log,
+                    ending in <code>/logs</code>) and paste it here. Riparr will upload this scan's MakeMKV log,
                     so you don't need to re-run makemkvcon.
                 </p>
                 <div class="input-group mb-2" style="max-width: 48rem;">
@@ -253,7 +253,7 @@
             </div>
         </div>
 
-        @* Step 4 — identify titles on the site, using the suggested mapping below. *@
+        @* Step 4 - identify titles on the site, using the suggested mapping below. *@
         <div class="card mb-3">
             <div class="card-header"><strong>4.</strong> Identify the titles on TheDiscDB</div>
             <div class="card-body">
@@ -325,7 +325,7 @@
             <label class="col-3 col-form-label col-form-label-sm text-muted">@label</label>
             <div class="col-9">
                 <div class="input-group input-group-sm">
-                    <input class="form-control" readonly value="@value" placeholder="—" />
+                    <input class="form-control" readonly value="@value" placeholder="-" />
                     <button class="btn btn-outline-secondary" @onclick="() => Copy(value)"
                             disabled="@string.IsNullOrEmpty(value)" title="Copy">
                         Copy
@@ -343,7 +343,7 @@
             <label class="col-3 col-form-label col-form-label-sm text-muted">@label</label>
             <div class="col-9">
                 <div class="input-group input-group-sm">
-                    <input class="form-control" readonly value="@value" placeholder="—" />
+                    <input class="form-control" readonly value="@value" placeholder="-" />
                     @if (string.IsNullOrEmpty(value))
                     {
                         <button class="btn btn-outline-secondary" disabled title="Open in new tab">Open</button>
@@ -364,6 +364,6 @@
     {
         if (string.IsNullOrEmpty(text)) return;
         try { await JS.InvokeVoidAsync("navigator.clipboard.writeText", text); }
-        catch { /* clipboard unavailable (non-secure context) — user can select the field manually */ }
+        catch { /* clipboard unavailable (non-secure context) - user can select the field manually */ }
     }
 }

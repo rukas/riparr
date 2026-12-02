@@ -4,8 +4,8 @@ using System.Text.Json.Serialization;
 
 namespace Riparr.Infrastructure.DiscDb;
 
-// DiscDB's GraphQL returns some numeric fields (e.g. a title's season/episode) as strings — often an
-// empty string when absent — rather than JSON numbers. These converters accept number, string, or
+// DiscDB's GraphQL returns some numeric fields (e.g. a title's season/episode) as strings - often an
+// empty string when absent - rather than JSON numbers. These converters accept number, string, or
 // null so deserialization doesn't blow up the whole release on a stringly-typed field.
 
 internal sealed class LenientNullableIntConverter : JsonConverter<int?>

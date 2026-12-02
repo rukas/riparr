@@ -114,7 +114,7 @@ public class ReleaseScanMergerTests
         ripped.OutputPath = @"C:\rips\title00.mkv";
 
         // A fresh identified re-scan whose DiscDB mapping no longer suggests keeping this title must not
-        // "un-include" it — otherwise a fully-ripped disc reads back as not-ripped (files still on disk).
+        // "un-include" it - otherwise a fully-ripped disc reads back as not-ripped (files still on disk).
         ReleaseScanMerger.Merge(release, Scan("H1", identified: true, titles: Title(0, suggestedKeep: false)));
 
         var after = release.Discs[0].Titles[0];
@@ -144,13 +144,13 @@ public class ReleaseScanMergerTests
         release.ApplyRipResults("H1", "/out", [new RipJobTitle
         {
             TitleIndex = 0, OutputFileName = "Movie", Status = RipJobStatus.Completed,
-            TrackSummary = "Audio: TrueHD 7.1 eng — Subs: eng (forced)",
+            TrackSummary = "Audio: TrueHD 7.1 eng - Subs: eng (forced)",
         }]);
-        Assert.Equal("Audio: TrueHD 7.1 eng — Subs: eng (forced)", release.Discs[0].Titles[0].TrackSummary);
+        Assert.Equal("Audio: TrueHD 7.1 eng - Subs: eng (forced)", release.Discs[0].Titles[0].TrackSummary);
 
-        // A re-scan rebuilds the disc's titles — the rip-outcome fields (incl. the track summary) survive.
+        // A re-scan rebuilds the disc's titles - the rip-outcome fields (incl. the track summary) survive.
         ReleaseScanMerger.Merge(release, Scan("H1", titles: Title(0)));
-        Assert.Equal("Audio: TrueHD 7.1 eng — Subs: eng (forced)", release.Discs[0].Titles[0].TrackSummary);
+        Assert.Equal("Audio: TrueHD 7.1 eng - Subs: eng (forced)", release.Discs[0].Titles[0].TrackSummary);
     }
 
     [Fact]
@@ -180,7 +180,7 @@ public class ReleaseScanMergerTests
         // definitive for DVD vs Blu-ray vs 4K UHD, so it corrects the stale value.
         ReleaseScanMerger.Merge(release, Scan("H1", discFormat: "DVD", titles: Title(0)));
         Assert.Equal("DVD", release.Discs[0].Format);
-        // No auto-slug is stamped anymore — blank means "derive the convention default when contributing".
+        // No auto-slug is stamped anymore - blank means "derive the convention default when contributing".
         Assert.Equal("", release.Discs[0].Slug);
     }
 
@@ -246,7 +246,7 @@ public class ReleaseScanMergerTests
         Assert.Equal("Wrong Guess", release.MediaTitle);
         Assert.False(release.Identified);
 
-        // A later matched (DiscDB) re-scan corrects the identity — DiscDB is authoritative.
+        // A later matched (DiscDB) re-scan corrects the identity - DiscDB is authoritative.
         ReleaseScanMerger.Merge(release,
             Scan("H1", identified: true, upc: "123", mediaTitle: "Correct Title", discCount: 1,
                 titles: Title(0, discDbName: "Feature")));
@@ -315,7 +315,7 @@ public class ReleaseScanMergerTests
         ripped.RipStatus = RipJobStatus.Completed;
         ripped.OutputPath = @"C:\rips\title00.mkv";
 
-        // The catalogue has no name for this title (unmapped) — the user's naming survives the re-check.
+        // The catalogue has no name for this title (unmapped) - the user's naming survives the re-check.
         ReleaseScanMerger.Merge(release,
             Scan("H1", identified: true, discCount: 1, titles: Title(0, discDbName: null)),
             ScanMergeMode.DiscDbRecheck);
@@ -328,7 +328,7 @@ public class ReleaseScanMergerTests
     [Fact]
     public void ScanModeStillKeepsRippedTitleNamingOnIdentifiedReScan()
     {
-        // Guard: the recheck exception must not leak into normal scans — a live identified re-scan of
+        // Guard: the recheck exception must not leak into normal scans - a live identified re-scan of
         // an already-ripped title keeps the prior naming exactly as before.
         var release = new Release();
         ReleaseScanMerger.Merge(release, Scan("H1", titles: Title(0)));

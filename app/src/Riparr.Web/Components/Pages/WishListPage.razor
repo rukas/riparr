@@ -93,12 +93,12 @@
                                     </select>
                                     @if (!row.Match.Certain)
                                     {
-                                        <div class="small wish-import-flag">Check this match — tick the box to add it.</div>
+                                        <div class="small wish-import-flag">Check this match, then tick the box to add it.</div>
                                     }
                                     @if (row.Library?.Note is { } owned)
                                     {
                                         <div class="small wish-import-owned @(row.Library.Satisfied ? "covered" : "")">
-                                            @owned@(row.Library.Satisfied ? " — left unticked" : "")
+                                            @owned@(row.Library.Satisfied ? ", left unticked" : "")
                                         </div>
                                     }
                                     @if (row.Match.AlreadyListed)
@@ -159,7 +159,7 @@
         {
             <div class="lib-note">Adding by name searches TMDB, which needs an API token.
                 <button type="button" class="btn btn-sm btn-link p-0 align-baseline" @onclick='() => Ui.OpenSettings("tmdb")'>Add one in Settings</button>
-                — or use <strong>Add to wish list</strong> on a <a href="search">search</a> result.
+                or use <strong>Add to wish list</strong> on a <a href="search">search</a> result.
             </div>
         }
     </section>
@@ -237,7 +237,7 @@
 
         @if (Watchlist.Unmatched is { Count: > 0 } unmatched)
         {
-            <h2 class="wish-section">Not matched <span class="text-secondary fw-normal small">— on your Plex Watchlist without a TMDB id, so Riparr can't check them</span></h2>
+            <h2 class="wish-section">Not matched <span class="text-secondary fw-normal small">(on your Plex Watchlist without a TMDB id, so Riparr can't check them)</span></h2>
             <ul class="wish-unmatched">
                 @foreach (var item in unmatched)
                 {

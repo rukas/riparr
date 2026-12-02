@@ -13,7 +13,7 @@ namespace Riparr.Infrastructure.Releases;
 /// SQLite-backed <see cref="IReleaseStore"/>. One row per release; release identity lives in columns (so
 /// UPC/ASIN lookups are cheap) and the discs (with their cached log + parsed structure + titles) ride in a
 /// JSON column. The DB lives under <see cref="RiparrOptions.DataPath"/> so releases persist across restarts
-/// (map a Docker volume there). Self-contained — no EF Core. Mirrors the old <c>SqliteContributionDraftStore</c>
+/// (map a Docker volume there). Self-contained - no EF Core. Mirrors the old <c>SqliteContributionDraftStore</c>
 /// / <c>SqliteRipHistoryStore</c>, which this replaces.
 /// </summary>
 public sealed class SqliteReleaseStore : IReleaseStore
@@ -22,7 +22,7 @@ public sealed class SqliteReleaseStore : IReleaseStore
     private readonly ILogger<SqliteReleaseStore> _logger;
 
     // Serializes read-modify-write so no owner overwrites another's changes with a stale copy.
-    // A single SemaphoreSlim is sufficient — this is a single-process app.
+    // A single SemaphoreSlim is sufficient - this is a single-process app.
     private readonly SemaphoreSlim _writeLock = new(1, 1);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -76,18 +76,18 @@ public sealed class SqliteReleaseStore : IReleaseStore
             """;
         cmd.ExecuteNonQuery();
 
-        // Additive columns for DBs created before each feature existed (all nullable — safe to add).
+        // Additive columns for DBs created before each feature existed (all nullable - safe to add).
         // ADD COLUMN throws if the column is already there, which is the "schema already current" case.
-        //   MediaType            — media kind
-        //   PromotedAt           — promote-to-library feature
-        //   TmdbId               — automated GraphQL contribution's externalId
-        //   IsBoxset             — user-asserted box set on unmatched releases (NULL reads as false)
-        //   BoxsetContributionId — TheDiscDB boxset draft id (automated submit resume state)
-        //   ReidentifiedAt       — background DiscDB re-check found the release upstream
-        //   RipComplete          — user marked a partly-ripped catalogued release done (NULL reads as false)
-        //   ContributionSkipped  — user opted out of contributing (NULL reads as false)
-        //   MoviesJson           — explicit box-set movie list (NULL reads as empty; legacy sets migrate on read)
-        //   BackCoverUrl         — photo of the back of the box
+        //   MediaType            - media kind
+        //   PromotedAt           - promote-to-library feature
+        //   TmdbId               - automated GraphQL contribution's externalId
+        //   IsBoxset             - user-asserted box set on unmatched releases (NULL reads as false)
+        //   BoxsetContributionId - TheDiscDB boxset draft id (automated submit resume state)
+        //   ReidentifiedAt       - background DiscDB re-check found the release upstream
+        //   RipComplete          - user marked a partly-ripped catalogued release done (NULL reads as false)
+        //   ContributionSkipped  - user opted out of contributing (NULL reads as false)
+        //   MoviesJson           - explicit box-set movie list (NULL reads as empty; legacy sets migrate on read)
+        //   BackCoverUrl         - photo of the back of the box
         string[] additiveColumns =
         [
             "MediaType TEXT",
@@ -106,7 +106,7 @@ public sealed class SqliteReleaseStore : IReleaseStore
             using var alter = conn.CreateCommand();
             alter.CommandText = $"ALTER TABLE releases ADD COLUMN {column};";
             try { alter.ExecuteNonQuery(); }
-            catch (SqliteException) { /* duplicate column name — schema already current */ }
+            catch (SqliteException) { /* duplicate column name - schema already current */ }
         }
     }
 
@@ -278,7 +278,7 @@ public sealed class SqliteReleaseStore : IReleaseStore
     }
 
     // Columns are read by name (see Read), so this order and the physical column order are both free to
-    // change without corrupting reads — only the names must stay in sync with the schema.
+    // change without corrupting reads - only the names must stay in sync with the schema.
     private const string Columns =
         "Id, MediaTitle, Year, Upc, Asin, RegionCode, Locale, ReleaseTitle, ReleaseSlug, ReleaseDate, " +
         "CoverUrl, Source, Identified, MediaFolder, CatalogDiscCount, Status, CreatedAt, UpdatedAt, DiscsJson, " +
@@ -286,7 +286,7 @@ public sealed class SqliteReleaseStore : IReleaseStore
         "BackCoverUrl";
 
     // Read by column name (not ordinal): adding a column or reordering the SELECT list can no longer
-    // silently shift every field and corrupt the mapping — a wrong/missing name throws instead.
+    // silently shift every field and corrupt the mapping - a wrong/missing name throws instead.
     private static Release Read(SqliteDataReader r)
     {
         string? Str(string col) { var i = r.GetOrdinal(col); return r.IsDBNull(i) ? null : r.GetString(i); }
@@ -330,7 +330,7 @@ public sealed class SqliteReleaseStore : IReleaseStore
                 : [],
         };
         // Status is fully derived from the discs (+ RipComplete). Recompute on read so releases stored under
-        // older logic — e.g. a partly-ripped catalogued set frozen at "Ripping" — heal to the correct value
+        // older logic - e.g. a partly-ripped catalogued set frozen at "Ripping" - heal to the correct value
         // without a migration. Never persisted here; the next write records it.
         release.RecomputeStatus();
         // Back-fill the explicit movie list for box sets stored before it existed (from the old per-title

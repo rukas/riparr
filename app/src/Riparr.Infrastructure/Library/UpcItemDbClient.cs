@@ -61,7 +61,7 @@ public sealed class UpcItemDbClient : IUpcLookupClient
 
         var now = _clock.GetUtcNow();
         if (now < _blockedUntil)
-            return UpcLookupResult.Unavailable(_blockedReason ?? "UPCitemdb's lookup limit was reached — try again later.");
+            return UpcLookupResult.Unavailable(_blockedReason ?? "Hit UPCitemdb's lookup limit. Try again later.");
 
         var result = await FetchAsync(code, ct);
         if (result.Status != UpcLookupStatus.Unavailable) WriteCache(core, result);
@@ -89,15 +89,15 @@ public sealed class UpcItemDbClient : IUpcLookupClient
             if (resp.StatusCode == HttpStatusCode.TooManyRequests || apiCode is "TOO_FAST" or "EXCEED_LIMIT")
             {
                 var reason = apiCode == "TOO_FAST"
-                    ? "UPCitemdb asked Riparr to slow down — try again in a minute."
-                    : "UPCitemdb's daily lookup limit was reached — try again tomorrow.";
+                    ? "UPCitemdb asked Riparr to slow down. Try again in a minute."
+                    : "Hit UPCitemdb's daily lookup limit. Try again tomorrow.";
                 _blockedUntil = ResetAt(resp) ?? _clock.GetUtcNow() + (apiCode == "TOO_FAST" ? TimeSpan.FromMinutes(1) : TimeSpan.FromHours(1));
                 _blockedReason = reason;
                 _logger.LogInformation("UPCitemdb rate limit ({Code}); holding lookups until {Until}", apiCode ?? "429", _blockedUntil);
                 return UpcLookupResult.Unavailable(reason);
             }
             if (resp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-                return UpcLookupResult.Unavailable("UPCitemdb rejected the API key — check it in Settings → UPC lookup.");
+                return UpcLookupResult.Unavailable("UPCitemdb rejected the API key. Check it in Settings → UPC lookup.");
             // A malformed code or an unknown one: the catalogue has nothing, and asking again won't change that.
             if (resp.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.BadRequest || apiCode is "INVALID_UPC" or "NOT_FOUND")
                 return UpcLookupResult.NotFound();

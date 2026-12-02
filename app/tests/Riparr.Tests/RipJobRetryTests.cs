@@ -16,7 +16,7 @@ public class RipJobRetryTests
             OutputDirectory = @"C:\media\Movie (2001)",
             ReleaseId = Guid.NewGuid(),
             ReleaseKey = "Movie (2001)",
-            ReleaseTitle = "Movie — Special Edition",
+            ReleaseTitle = "Movie - Special Edition",
             DiscNumber = 2,
             DiscCount = 3,
             Identified = true,

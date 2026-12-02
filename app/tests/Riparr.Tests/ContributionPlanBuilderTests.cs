@@ -81,7 +81,7 @@ public class ContributionPlanBuilderTests
             Titles = [new ReleaseTitle { Index = 0, DiscDbName = "Feature", Type = "MainMovie", Included = true }],
         };
         // A label-tier release stores "LABEL-<name>" / "<name> (Label)" as identity keys, not real
-        // Amazon/DiscDB metadata — the contribution hand-off must not surface them as copy-ready values.
+        // Amazon/DiscDB metadata - the contribution hand-off must not surface them as copy-ready values.
         var release = SampleReleaseWith(disc);
         release.Asin = Riparr.Core.Releases.LabelRelease.SyntheticAsin("Project X");
         release.ReleaseTitle = Riparr.Core.Releases.LabelRelease.SyntheticTitle("Project X");
@@ -178,7 +178,7 @@ public class ContributionPlanBuilderTests
     // ---- Convention slugs (matching TheDiscDb's real catalogue) ----------------------------
 
     [Theory]
-    [InlineData("Blu-ray", "blu-ray")]  // full word — the catalogue's dominant form, not the "bd" code
+    [InlineData("Blu-ray", "blu-ray")]  // full word - the catalogue's dominant form, not the "bd" code
     [InlineData("4K UHD", "4k")]
     [InlineData("DVD", "dvd")]
     [InlineData("HD DVD", "hd-dvd")] // unknown format falls back to the plain slug

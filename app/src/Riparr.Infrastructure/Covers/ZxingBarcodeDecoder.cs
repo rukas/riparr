@@ -6,7 +6,7 @@ namespace Riparr.Infrastructure.Covers;
 
 /// <summary>
 /// Reads retail barcodes with ZXing.Net. The photo is decoded with SkiaSharp (any format a phone produces),
-/// turned upright and reduced to greyscale, then handed to ZXing as raw luminance — so no image binding package
+/// turned upright and reduced to greyscale, then handed to ZXing as raw luminance - so no image binding package
 /// is needed. Tries the photo at a working size first, then smaller and larger (a barcode filling a
 /// 12-megapixel frame often reads better scaled down; a small one in the corner, less so).
 /// </summary>

@@ -7,7 +7,7 @@ namespace Riparr.Infrastructure.Configuration;
 
 /// <summary>
 /// SQLite-backed <see cref="IDriveOrderStore"/>: a <c>drive_order</c> table in <c>riparr-settings.db</c>,
-/// beside <see cref="SqliteDriveAliasStore"/>'s <c>drive_aliases</c>. Cached in memory — the drive board
+/// beside <see cref="SqliteDriveAliasStore"/>'s <c>drive_aliases</c>. Cached in memory - the drive board
 /// and the status API read it on every <c>GetStatuses</c>.
 /// </summary>
 public sealed class SqliteDriveOrderStore : IDriveOrderStore
@@ -16,7 +16,7 @@ public sealed class SqliteDriveOrderStore : IDriveOrderStore
     private readonly object _gate = new();
     private List<string>? _cache;
 
-    /// <summary>DI constructor — resolves the database location from options.</summary>
+    /// <summary>DI constructor - resolves the database location from options.</summary>
     public SqliteDriveOrderStore(IOptionsMonitor<RiparrOptions> options)
         : this(options.CurrentValue.DataPath) { }
 

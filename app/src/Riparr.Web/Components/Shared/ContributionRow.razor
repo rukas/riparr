@@ -42,7 +42,7 @@
 <div class="mb-2" @key="Release.Id">
     @{
         var release = Release;
-        // No editing once it's catalogued in TheDiscDB or the user's own contribution has been imported —
+        // No editing once it's catalogued in TheDiscDB or the user's own contribution has been imported -
         // its metadata is canonical then. A non-editable row can't be expanded either.
         var canEdit = !(release.Identified || release.AllImported);
         // Expandable either way: editable rows open the full editor, finalized rows a read-only breakdown.
@@ -72,23 +72,23 @@
             }
             @if (release.Identified)
             {
-                @* Catalogued in TheDiscDB (re-identified after ripping) — there's nothing to contribute. *@
+                @* Catalogued in TheDiscDB (re-identified after ripping) - there's nothing to contribute. *@
             }
             else if (release.ContributionSkipped)
             {
                 <button class="btn btn-sm btn-outline-secondary" @onclick="() => SetContributionSkippedAsync(release, false)"
-                        title="Reopen this for contributing to TheDiscDB — brings back the submit options.">
+                        title="Contribute this to TheDiscDB after all. Brings back the submit options.">
                     Contribute after all
                 </button>
             }
             else if (!AnySubmitted(release))
             {
                 <button class="btn btn-sm btn-outline-secondary" @onclick="() => SetContributionSkippedAsync(release, true)"
-                        title="You only wanted this in your library — mark it as not being contributed to TheDiscDB. It moves to the Library section and hides the submit options. Reversible.">
+                        title="Use this if you only want it in your library and won't contribute it to TheDiscDB. It moves to the Library section and the submit options are hidden. You can undo this.">
                     Don't contribute
                 </button>
             }
-            @* Delete (text) before promoting, ✕ (icon) after — both confirm and explain first. *@
+            @* Delete (text) before promoting, ✕ (icon) after - both confirm and explain first. *@
             @if (release.PromotedAt is null)
             {
                 <button class="btn btn-sm btn-icon-danger" @onclick="() => ConfirmDeleteAsync(release)">Delete</button>
@@ -113,7 +113,7 @@
                         <div class="fw-semibold small">Not in TheDiscDB's catalogue</div>
                         <div class="form-text mt-0 mb-2">
                             TheDiscDB named the titles it knows. These ripped titles aren't in its catalogue, so they
-                            have no library name — untick them to leave them out, then promote the rest. Files left
+                            have no library name. Untick them to leave them out, then promote the rest. Files left
                             out are deleted from staging when you promote.
                         </div>
                         <table class="table table-sm align-middle mb-0">
@@ -336,7 +336,7 @@
                     <div class="row g-2">
                         <div class="col-md-6">
                             <label class="form-label form-label-sm text-muted mb-1">Title</label>
-                            @* Typing here searches TMDB and suggests matches — pick one to set the release's TMDB id.
+                            @* Typing here searches TMDB and suggests matches - pick one to set the release's TMDB id.
                                Only for single releases (with a token); a box set's ids are per-movie in the panel below. *@
                             @if (Tmdb.IsConfigured && !release.IsBoxset)
                             {
@@ -362,7 +362,7 @@
                         </div>
                         <div class="col-6 col-md-2">
                             <label class="form-label form-label-sm text-muted mb-1"
-                                   title="Movie or TV series. Guessed from the disc metadata — correct it if wrong; it controls the Season/Episode fields and the suggested disc slugs.">
+                                   title="Movie or TV series. Guessed from the disc metadata, so fix it if it's wrong. It decides whether titles get Season/Episode fields and which disc slugs are suggested.">
                                 Type
                             </label>
                             <select class="form-select form-select-sm" @bind="release.MediaType">
@@ -400,7 +400,7 @@
                         {
                             <div class="col-12"><div class="form-text mt-0">UPC lookup unavailable: @down.Error</div></div>
                         }
-                        @* A box set has no single TMDB id — each movie carries its own in the movies panel — so the
+                        @* A box set has no single TMDB id - each movie carries its own in the movies panel - so the
                            release-level field goes once it's marked as a box set (it's ignored on submit anyway). *@
                         @if (!release.IsBoxset)
                         {
@@ -422,7 +422,7 @@
                                            @onchange="e => OnBoxsetToggled(release, (bool)(e.Value ?? false))" />
                                     <label class="form-check-label small" for="boxset-@release.Id"
                                            title="Multiple different movies in one release. Promote gives each movie its own library folder. List the movies in the panel below and assign each title to one.">
-                                        Box set — this release contains multiple different movies
+                                        Box set (this release has several different movies)
                                     </label>
                                 </div>
                                 @if (!release.IsBoxset && LooksLikeBoxset(release))
@@ -437,7 +437,7 @@
                             @if (release.IsBoxset)
                             {
                                 <div class="col-12">
-                                    @* Movies in this set — the single place each movie's name/year/TMDB id is edited.
+                                    @* Movies in this set - the single place each movie's name/year/TMDB id is edited.
                                        Titles are assigned to these movies (via the Movie column and the per-disc
                                        selector); each movie becomes its own library folder + TheDiscDB contribution. *@
                                     <div class="card mb-1">
@@ -490,12 +490,12 @@
                                                                 <td>
                                                                     <input class="form-control form-control-sm" type="number" value="@movie.Year"
                                                                            @onchange="e => movie.Year = ParseNullableInt(e.Value?.ToString())"
-                                                                           placeholder="—" title="Names this movie's library folder, e.g. Daddy's Home (2015). Auto-filled from the TMDB id." />
+                                                                           placeholder="-" title="Names this movie's library folder, e.g. Daddy's Home (2015). Filled in from the TMDB id." />
                                                                 </td>
                                                                 <td>
                                                                     <input class="form-control form-control-sm" value="@movie.TmdbId"
                                                                            @onchange="e => OnMovieTmdbChangedAsync(movie, e.Value?.ToString())"
-                                                                           placeholder="e.g. 68734" title="This movie's TMDB id (or themoviedb.org URL) — each movie is its own contribution and needs its own id. Filling it auto-populates the year." />
+                                                                           placeholder="e.g. 68734" title="This movie's TMDB id or themoviedb.org URL. Each movie is its own contribution and needs its own id. The year is filled in from it." />
                                                                 </td>
                                                                 <td><span class="badge bg-@r.Tone">@r.Text</span></td>
                                                                 <td>
@@ -510,7 +510,7 @@
                                             }
                                             else
                                             {
-                                                <p class="text-muted small fst-italic mb-2">No movies yet — add each film in the set.</p>
+                                                <p class="text-muted small fst-italic mb-2">No movies yet. Add each film in the set.</p>
                                             }
                                             <button class="btn btn-sm btn-outline-secondary" type="button" @onclick="() => AddMovie(release)">
                                                 + Add movie
@@ -550,7 +550,7 @@
                         </div>
                         <div class="col-6 col-md-3">
                             <label class="form-label form-label-sm text-muted mb-1"
-                                   title="Amazon Standard Identification Number — TheDiscDB links a release to its Amazon listing by ASIN. Auto-filled when the disc matched TheDiscDB; set or correct it here.">
+                                   title="Amazon Standard Identification Number. TheDiscDB uses it to link a release to its Amazon listing. Filled in when the disc matched TheDiscDB, and you can set or fix it here.">
                                 ASIN @if (!HasRealAsin(release)) { <span class="fw-normal">· optional</span> }
                             </label>
                             <div class="input-group input-group-sm">
@@ -607,7 +607,7 @@
                         {
                             <div class="col-12">
                                 <div class="form-text text-warning mt-0 mb-0">
-                                    Unusual slug — convention is <code>year-format</code>, e.g. <code>2016-blu-ray</code>
+                                    Unusual slug. The usual form is <code>year-format</code>, e.g. <code>2016-blu-ray</code>
                                 </div>
                             </div>
                         }
@@ -621,7 +621,7 @@
                         }
                         <div class="flex-grow-1">
                             <input class="form-control form-control-sm @Needed(release, "Cover image")" @bind="release.CoverUrl"
-                                   placeholder="https://…jpg — paste a box-cover image URL" />
+                                   placeholder="Paste a box cover image URL" />
                             <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
                                 @* On a phone, Take photo opens the camera; on a computer it's another file picker. Either way a
                                    crop step follows, so the table around the box doesn't go to TheDiscDB. *@
@@ -638,7 +638,7 @@
                                 }
                                 <span class="form-text mb-0">Paste a URL, or photograph or upload your own.</span>
                             </div>
-                            @* Suppress the "couldn't pull a cover" warning once a cover exists — it's only actionable
+                            @* Suppress the "couldn't pull a cover" warning once a cover exists - it's only actionable
                                while there's no image. Success messages still show. *@
                             @if (_coverMessage is not null && !(_coverMessageIsError && !string.IsNullOrWhiteSpace(release.CoverUrl)))
                             {
@@ -647,7 +647,7 @@
                         </div>
                     </div>
 
-                    <div class="details-section">Back cover <span class="fw-normal text-secondary">— optional</span></div>
+                    <div class="details-section">Back cover <span class="fw-normal text-secondary">(optional)</span></div>
                     <div class="d-flex gap-2 align-items-start">
                         @if (!string.IsNullOrWhiteSpace(release.BackCoverUrl))
                         {
@@ -655,7 +655,7 @@
                         }
                         <div class="flex-grow-1">
                             <input class="form-control form-control-sm" @bind="release.BackCoverUrl"
-                                   placeholder="https://…jpg — or upload a photo of the back of the box" />
+                                   placeholder="Image URL, or upload a photo of the back of the box" />
                             <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
                                 <CoverPhotoInput SideName="back" ChooseLabel="@null" TakeCss="btn btn-sm btn-outline-secondary mb-0 text-nowrap"
                                                  WantUncropped OnPhoto="p => OnCoverPhotoAsync(CoverSide.Back, p)" OnError="CoverError" />
@@ -914,7 +914,7 @@
                         <span class="text-muted">Set all titles on this disc to</span>
                         <select class="form-select form-select-sm" style="max-width: 16rem;"
                                 value="@DiscCommonMovieId(disc)" @onchange="e => SetDiscMovie(disc, e.Value?.ToString())">
-                            <option value="">— per title —</option>
+                            <option value="">Per title</option>
                             @foreach (var m in release.Movies)
                             {
                                 <option value="@m.Id">@(string.IsNullOrWhiteSpace(m.Name) ? "(unnamed movie)" : m.Name)</option>
@@ -929,7 +929,7 @@
                         <div class="d-flex"><strong class="small">Naming titles</strong><button class="btn btn-sm btn-link p-0 ms-auto" type="button" @onclick="() => _helpNaming = false">Close</button></div>
                         <ul class="mb-0">
                             <li><strong>Main feature:</strong> the movie's exact title, e.g. <code>Blade Runner</code>. If the disc has more than one cut, append the cut in parentheses: <code>Kingdom of Heaven (Director's Cut)</code>, <code>… (Theatrical)</code>, <code>… (Extended Edition)</code>. This never leaks into your library filenames: Riparr lifts the parenthetical into a Plex <code>{edition-…}</code> tag (e.g. <code>This Is 40 (2012) {edition-Unrated}.mkv</code>).</li>
-                            <li><strong>TV episode:</strong> just the episode's title, e.g. <code>Currahee</code> — no show name or SxxExx prefix; set the season and episode instead.</li>
+                            <li><strong>TV episode:</strong> only the episode's title, e.g. <code>Currahee</code>. Leave out the show name and any SxxExx prefix, and set the season and episode instead.</li>
                             <li><strong>Extras:</strong> the name shown in the disc menu, in Title Case, e.g. <code>Introduction by Ridley Scott</code>, <code>Deleted &amp; Extended Scenes</code>, <code>Trailers &amp; TV Spots</code>.</li>
                             <li>Menus, logos and warning screens aren't listed on TheDiscDB: leave them out (untick Keep).</li>
                         </ul>
@@ -940,12 +940,12 @@
                     <div class="help-panel mb-2">
                         <div class="d-flex"><strong class="small">Title types</strong><button class="btn btn-sm btn-link p-0 ms-auto" type="button" @onclick="() => _helpTypes = false">Close</button></div>
                         <ul class="mb-0">
-                            <li><strong>Main Movie:</strong> the main feature on the disc. A disc can have more than one — several different movies, or several cuts/versions of the same movie (each gets its own Main Movie row).</li>
+                            <li><strong>Main Movie:</strong> the main feature on the disc. A disc can have more than one: several different movies, or several cuts of the same movie (each gets its own Main Movie row).</li>
                             <li><strong>Episode:</strong> a TV show episode. Only Episodes carry season and episode numbers (they appear when the release is a TV series).</li>
                             <li><strong>Trailer:</strong> trailers or promotional TV spots.</li>
                             <li><strong>Deleted Scene:</strong> deleted or extended scenes.</li>
                             <li><strong>Extra:</strong> any supplemental feature that doesn't fit the categories above.</li>
-                            <li><strong>Featurette, Interview, Short, Scene, Music, Other:</strong> more specific labels for extras — a behind-the-scenes/making-of piece (Featurette), a cast or crew interview (Interview), a standalone short film (Short), an isolated scene (Scene), a music video or isolated musical number (Music), or anything else (Other). TheDiscDB treats these as extras.</li>
+                            <li><strong>Featurette, Interview, Short, Scene, Music, Other:</strong> more specific labels for extras: a behind-the-scenes or making-of piece (Featurette), a cast or crew interview (Interview), a standalone short film (Short), an isolated scene (Scene), a music video or isolated musical number (Music), or anything else (Other). TheDiscDB treats these as extras.</li>
                             <li>Definitions: <a href="https://github.com/TheDiscDb/data/wiki/Summary-File-Format" target="_blank" rel="noopener">TheDiscDb summary file format ↗</a></li>
                         </ul>
                     </div>
@@ -975,7 +975,7 @@
                             @if (release.IsBoxset && !isSeries)
                             {
                                 <th style="width:11rem;"
-                                    title="Which movie of the set this title belongs to — pick from the movies listed in Release details. Drives its library folder and contribution.">
+                                    title="Which movie in the set this title belongs to, from the movies listed in Release details. This decides its library folder and which contribution it goes in.">
                                     Movie
                                 </th>
                             }
@@ -1127,7 +1127,7 @@
                 @if (release.ContributionSkipped)
                 {
                     <div class="form-text mt-1 mb-0">
-                        Not being contributed to TheDiscDB — use <strong>Contribute after all</strong> above to reopen it.
+                        Not being contributed to TheDiscDB. Use <strong>Contribute after all</strong> above if you change your mind.
                     </div>
                 }
             }
@@ -1165,11 +1165,11 @@
                 @if (!plan.CanPromote)
                 {
                     @* A re-identified release's titles can't be named here (the catalogue owns naming), so
-                       the planner's "name them" advice would be a dead end — point at the Library choices. *@
+                       the planner's "name them" advice would be a dead end - point at the Library choices. *@
                     var blocking = release.Identified ? UncataloguedTitles(release).Count(x => x.Title.PromoteToLibrary) : 0;
                     <div class="form-text mb-0">
                         @(blocking > 0
-                            ? $"{blocking} ripped title{(blocking == 1 ? " isn't" : "s aren't")} in TheDiscDB's catalogue — untick {(blocking == 1 ? "it" : "them")} above to promote the rest."
+                            ? $"{blocking} ripped title{(blocking == 1 ? " isn't" : "s aren't")} in TheDiscDB's catalogue. Untick {(blocking == 1 ? "it" : "them")} above to promote the rest."
                             : string.Join(" ", plan.Problems))
                     </div>
                 }
@@ -1211,7 +1211,7 @@
     private Task NotifyChangedAsync() => OnChanged.InvokeAsync();
 
     // Save as you go: every second, the fields that changed since the last save are written onto the freshest
-    // stored copy — only those, so a value a background job wrote meanwhile (an AI name, a rip result) isn't
+    // stored copy - only those, so a value a background job wrote meanwhile (an AI name, a rip result) isn't
     // put back by this page's older copy. Actions that work from the store (promote, submit, split, move) save
     // first, then let the host page reload.
     private System.Threading.Timer? _autoSave;
@@ -1335,7 +1335,7 @@
                 yield return new($"{key}/included", title.Included.ToString(), f => { if (T(f) is { } t) t.Included = title.Included; });
                 yield return new($"{key}/library", title.PromoteToLibrary.ToString(), f => { if (T(f) is { } t) t.PromoteToLibrary = title.PromoteToLibrary; });
                 yield return new($"{key}/movie", title.MovieId?.ToString(), f => { if (T(f) is { } t) t.MovieId = title.MovieId; });
-                // Whether a suggestion was used — only onto the same suggestion run, not a newer one.
+                // Whether a suggestion was used - only onto the same suggestion run, not a newer one.
                 if (title.Proposal is { } proposal)
                     yield return new($"{key}/proposal/{proposal.CreatedAt:O}", proposal.Applied.ToString(),
                         f => { if (T(f)?.Proposal is { } fp && fp.CreatedAt == proposal.CreatedAt) fp.Applied = proposal.Applied; });
@@ -1366,7 +1366,7 @@
     private static void SetReleaseTitle(Release release, string? value) =>
         release.ReleaseTitle = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-    // Pure plan (stubbed file probe — no I/O) recomputed each render: gates the Promote button, feeds the
+    // Pure plan (stubbed file probe - no I/O) recomputed each render: gates the Promote button, feeds the
     // disabled-state tooltip, and live-previews the destination folder as the user edits Title/Year/Type.
     private PromotionPlan BuildPlan(Release release)
     {
@@ -1381,7 +1381,7 @@
         _error = null;
         _promoteMessage = null;
 
-        // Persist the grid edits first — the service replans from the store, so unsaved names would
+        // Persist the grid edits first - the service replans from the store, so unsaved names would
         // otherwise be dropped (same rationale as SubmitDiscAsync).
         await SaveReleaseAsync(release);
         if (_error is not null) return;
@@ -1412,7 +1412,7 @@
         await NotifyChangedAsync();
     }
 
-    // Whether a promote for this release is running (on this circuit or another) — the button/spinner read
+    // Whether a promote for this release is running (on this circuit or another) - the button/spinner read
     // this rather than a local flag, so it's correct on a row re-created after the user navigated away.
     private bool Promoting => Promoter.IsPromoting(Release.Id);
 
@@ -1449,7 +1449,7 @@
     private string? _upcLookupFor;
     private UpcLookupResult? _upcLookup;
 
-    // Only for releases TheDiscDB didn't identify — a catalogued release already has its real title.
+    // Only for releases TheDiscDB didn't identify - a catalogued release already has its real title.
     private static bool WantsUpcLookup(Release release) =>
         release.Source != ReleaseSource.DiscDb && !string.IsNullOrWhiteSpace(release.Upc);
 
@@ -1679,7 +1679,7 @@
                                                 }
                                                 <dt>Length</dt><dd>@title.Duration · @title.DisplaySize</dd>
                                                 <dt>Chapters</dt><dd>@title.Chapters</dd>
-                                                <dt>Segments</dt><dd>@(string.IsNullOrWhiteSpace(title.SegmentMap) ? "—" : title.SegmentMap)</dd>
+                                                <dt>Segments</dt><dd>@(string.IsNullOrWhiteSpace(title.SegmentMap) ? "-" : title.SegmentMap)</dd>
                                                 @* A DVD's "comment" is just its internal id (B1, F1); a Blu-ray's is the authoring label. *@
                                                 @if (local is { Comment.Length: > 0 } && disc.Format != "DVD")
                                                 {
@@ -1838,8 +1838,8 @@
                                         {
                                             @* Not an episode: a dash under both the season and the episode. *@
                                             <div class="season-ep" aria-label="No season or episode">
-                                                <span class="se-dash">—</span>
-                                                <span class="se-dash">—</span>
+                                                <span class="se-dash">-</span>
+                                                <span class="se-dash">-</span>
                                             </div>
                                         }
                                     </td>
@@ -1847,7 +1847,7 @@
                                 @if (release.IsBoxset && !isSeries)
                                 {
                                     <td>
-                                        @* Every title — main feature or extra — picks its movie here; the movies panel
+                                        @* Every title - main feature or extra - picks its movie here; the movies panel
                                            defines the options. Unassigned promotes to the set-level folder. *@
                                         <select class="form-select form-select-sm quiet" value="@(title.MovieId?.ToString() ?? "")"
                                                 @onchange="e => SetTitleMovie(title, e.Value?.ToString())"
@@ -2233,7 +2233,7 @@
                                     <div class="text-warning mb-2">
                                         @(gap.Gone >= preview.Titles.Count ? $"None of the {preview.Titles.Count} ripped files are" : $"{gap.Gone} of the {preview.Titles.Count} ripped files {(gap.Gone == 1 ? "is" : "are")}")
                                         on disk any more (moved or deleted), so no contact sheets can be made for
-                                        @(gap.Gone == 1 ? "it" : "them") — the AI only gets lengths and labels. Re-rip the disc for better suggestions.
+                                        @(gap.Gone == 1 ? "it" : "them"). The AI only gets lengths and labels, so re-rip the disc for better suggestions.
                                     </div>
                                 }
                                 @if (offerSheets)
@@ -2249,8 +2249,8 @@
                                 @if (gap.Ripping > 0)
                                 {
                                     <div class="text-muted mb-2">
-                                        @gap.Ripping title@(gap.Ripping == 1 ? " is" : "s are") still ripping and won't be included —
-                                        suggest again once the rip finishes.
+                                        @gap.Ripping title@(gap.Ripping == 1 ? " is" : "s are") still ripping and won't be included.
+                                        Ask again once the rip finishes.
                                     </div>
                                 }
                                 <div class="mb-2">
@@ -2463,7 +2463,7 @@
         _error = null;
         var made = await Sheets.GenerateAsync(release.Id);
         if (made == 0)
-            _error = "No contact sheets were made — check that ffmpeg is installed (see Health) and the ripped files still exist.";
+            _error = "No contact sheets were made. Check that ffmpeg is installed (see Health) and the ripped files still exist.";
     }
 
     // Sheets are generated in the background (after a rip, or the button). When a run for this release
@@ -2524,7 +2524,7 @@
     // Remove the release from Riparr after a confirmation that spells out what happens. Before promoting,
     // the ripped files are only in staging (_identify) with nothing else pointing at them, so discarding
     // the release deletes them too rather than orphaning them. Once promoted, the files live in the library
-    // and are kept — only the Rips-list entry goes.
+    // and are kept - only the Rips-list entry goes.
     private async Task ConfirmDeleteAsync(Release release)
     {
         var promoted = release.PromotedAt is not null;
@@ -2552,13 +2552,13 @@
         catch (Exception ex) { _error = $"Delete failed: {ex.Message}"; }
     }
 
-    // Whether contributing has already started for a disc of this release — once it has, "Don't contribute"
+    // Whether contributing has already started for a disc of this release - once it has, "Don't contribute"
     // no longer makes sense (use Reset submission instead).
     private static bool AnySubmitted(Release release) => release.Discs.Any(d => d.ContributeSubmitted);
 
     // Opt in/out of contributing this release to TheDiscDB. Skipping marks it done (moves to Library, hides
     // the submit prompts); it stays fully editable and promotable, and the choice is reversible.
-    // Ripped, still-staged titles the DiscDB re-check left unnamed (the catalogue didn't list them) — on a
+    // Ripped, still-staged titles the DiscDB re-check left unnamed (the catalogue didn't list them) - on a
     // re-identified release these can't be named, only kept out of (or let into) the library.
     private List<(ReleaseDisc Disc, ReleaseTitle Title)> UncataloguedTitles(Release release)
     {
@@ -2600,7 +2600,7 @@
         catch (Exception ex) { _error = $"Could not update: {ex.Message}"; }
     }
 
-    // Remove one disc from a release and delete its ripped files from disk (confirm first — it's
+    // Remove one disc from a release and delete its ripped files from disk (confirm first - it's
     // irreversible and touches disk). If it was the release's only disc, the whole release goes.
     private async Task RemoveDiscAsync(Release release, ReleaseDisc disc)
     {
@@ -2636,7 +2636,7 @@
         _error = null;
         try
         {
-            // Persist the grid edits first — OpenContributionAsync reloads from the store, so unsaved
+            // Persist the grid edits first - OpenContributionAsync reloads from the store, so unsaved
             // name edits would otherwise be dropped even though the Submit button read the edited copy.
             await SaveReleaseAsync(release);
             // Stay on the page; entering the Contributing phase swaps the list for the hand-off panel.
@@ -2650,7 +2650,7 @@
     private static bool LooksLikeBoxset(Release release) => BoxsetMovies.Movies(release).Count > 1;
 
     // A box-set movie's TMDB id changed (in the Movies panel): normalize (bare id or themoviedb.org URL),
-    // then auto-fill the movie's year from TheDiscDB's TMDB proxy — the year names the movie's library
+    // then auto-fill the movie's year from TheDiscDB's TMDB proxy - the year names the movie's library
     // folder, so pulling it from TMDB beats retyping it. Best-effort: no cookie / bad id just skips.
     private async Task OnMovieTmdbChangedAsync(BoxsetMovie movie, string? raw)
     {
@@ -2670,7 +2670,7 @@
             }
             catch
             {
-                // Cosmetic auto-fill — never let a lookup failure break the grid.
+                // Cosmetic auto-fill - never let a lookup failure break the grid.
             }
         }
     }
@@ -2686,7 +2686,7 @@
     private string? _searchError;
     private CancellationTokenSource? _debounceCts;
 
-    // Minimum query before searching, and the pause after the last keystroke — enough to skip the
+    // Minimum query before searching, and the pause after the last keystroke - enough to skip the
     // intermediate strings while someone types a title, so we don't fire a request per character.
     private const int MinQueryLength = 2;
     private static readonly TimeSpan DebounceDelay = TimeSpan.FromMilliseconds(350);
@@ -2705,7 +2705,7 @@
     }
 
     // Debounced search for the active box. Cancels any pending/in-flight search first, waits out the
-    // debounce, then queries TMDB — surfacing hits (or a real error) under the box without throwing.
+    // debounce, then queries TMDB - surfacing hits (or a real error) under the box without throwing.
     private async Task SearchAsYouTypeAsync(Guid key, string? query, string? mediaType)
     {
         _searchKey = key;
@@ -2737,7 +2737,7 @@
         }
         catch (OperationCanceledException)
         {
-            // Superseded by a newer keystroke — let the newer search own the UI.
+            // Superseded by a newer keystroke - let the newer search own the UI.
         }
         finally
         {
@@ -2848,7 +2848,7 @@
     private static void SetTitleMovie(ReleaseTitle title, string? raw) =>
         title.MovieId = Guid.TryParse(raw, out var g) ? g : null;
 
-    // Disc-level "set all titles to": apply the picked movie to every title on the disc. The "— per title —"
+    // Disc-level "set all titles to": apply the picked movie to every title on the disc. The "Per title"
     // sentinel (empty) is a no-op so it doesn't wipe existing per-title assignments.
     private static void SetDiscMovie(ReleaseDisc disc, string? raw)
     {
@@ -2857,7 +2857,7 @@
     }
 
     // The movie all of a disc's included titles share, for the disc-level selector's current value; empty
-    // when they differ (or none) so the selector reads "— per title —".
+    // when they differ (or none) so the selector reads "Per title".
     private static string DiscCommonMovieId(ReleaseDisc disc)
     {
         var ids = disc.Titles.Where(t => t.Included).Select(t => t.MovieId).Distinct().ToList();
@@ -2899,7 +2899,7 @@
         catch (Exception ex) { _error = $"Could not open release: {ex.Message}"; }
     }
 
-    // Clear submission state for all discs in a release at once — one reset per release.
+    // Clear submission state for all discs in a release at once - one reset per release.
     private async Task ResetReleaseSubmissionAsync(Release release)
     {
         _error = null;
@@ -2947,7 +2947,7 @@
     private static bool HasRealAsin(Release release) =>
         !string.IsNullOrWhiteSpace(release.Asin) && !LabelRelease.IsSyntheticAsin(release.Asin);
 
-    // Amazon search results for the release's UPC — the listing there carries the ASIN.
+    // Amazon search results for the release's UPC - the listing there carries the ASIN.
     private static string AmazonUpcSearchUrl(string upc) =>
         $"https://www.amazon.com/s?k={Uri.EscapeDataString(upc.Trim())}";
 
@@ -2964,7 +2964,7 @@
     private const long MaxCoverBytes = 25 * 1024 * 1024;
 
     // Save the picked image as this release's front or back cover. Written to the store straight away (not via
-    // the 1-second autosave) and announced, so the photo page — or this release open on another device — shows it too.
+    // the 1-second autosave) and announced, so the photo page - or this release open on another device - shows it too.
     private async Task OnCoverFileSelectedAsync(CoverSide side, InputFileChangeEventArgs e)
     {
         var file = e.File;
@@ -2976,7 +2976,7 @@
             if (!file.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
             {
                 _coverMessageIsError = true;
-                _coverMessage = "That's not an image file — pick a JPG or PNG.";
+                _coverMessage = "That's not an image file. Pick a JPG or PNG.";
                 return;
             }
 
@@ -3058,7 +3058,7 @@
         _coverMessage = null;
     }
 
-    // A cover (or the UPC its barcode filled) saved elsewhere — the photo page, or this editor on another
+    // A cover (or the UPC its barcode filled) saved elsewhere - the photo page, or this editor on another
     // device: show it here, unless this editor
     // has its own unsaved change to that field.
     private void OnCoversChanged(Guid releaseId)
@@ -3076,7 +3076,7 @@
     }
 
     // Take a value already in the store as this editor's value and its saved baseline (so the autosave doesn't
-    // write it back) — skipped when the field has an unsaved edit here, unless forced.
+    // write it back) - skipped when the field has an unsaved edit here, unless forced.
     private void Adopt(string key, string? stored, Action<string?> set, bool force = false)
     {
         if (!force && _tracked is { } tracked && ReferenceEquals(tracked, Release)
@@ -3087,19 +3087,19 @@
         _saved[key] = stored;
     }
 
-    // The dropdowns' blank entry: what's submitted when nothing is picked — what the disc or UPC says, or nothing.
+    // The dropdowns' blank entry: what's submitted when nothing is picked - what the disc or UPC says, or nothing.
     private static string DerivedChoiceLabel(DerivedValue? derived) =>
-        derived is null ? "Not set" : $"{derived.Value} — from {derived.Source}";
+        derived is null ? "Not set" : $"{derived.Value} (from {derived.Source})";
 
     // Why a set locale / region code would block a submit, or null when it wouldn't (blank never does).
     private static string? LocaleProblem(Release release) =>
         ContributionPlanBuilder.ResolveLocale(release) is { } locale && !ReleaseRegionChoices.IsValidLocale(locale)
-            ? $"\"{locale}\" isn't a locale TheDiscDB uses — it needs a language and country, e.g. en-us, de-de. Fix it or pick Not set."
+            ? $"\"{locale}\" isn't a locale TheDiscDB uses. It needs a language and a country, e.g. en-us or de-de. Fix it or pick Not set."
             : null;
 
     private static string? RegionProblem(Release release) =>
         ContributionPlanBuilder.ResolveRegionCode(release) is { } region && !ReleaseRegionChoices.IsValidRegionCode(region)
-            ? $"\"{region}\" isn't a region code TheDiscDB uses — e.g. 1, B, A,B or Region free. Fix it or pick Not set."
+            ? $"\"{region}\" isn't a region code TheDiscDB uses. Try something like 1, B, A,B or Region free, or pick Not set."
             : null;
 
     // The stored ReleaseDate (which may be a full ISO datetime from DiscDB) as yyyy-MM-dd for the date input.
@@ -3304,8 +3304,8 @@
     // Title Case disc-menu names for extras.
     private static string NameHint(ReleaseTitle title) => title.Type switch
     {
-        "MainMovie" => "The movie's exact title. If this disc has more than one cut, append the cut in parentheses — e.g. Kingdom of Heaven (Director's Cut), … (Theatrical), … (Extended Edition).",
-        "Episode" => "Just the episode's title — no show name or SxxExx prefix; set the Season and Episode fields instead.",
+        "MainMovie" => "The movie's exact title. If this disc has more than one cut, add the cut in parentheses, e.g. Kingdom of Heaven (Director's Cut), (Theatrical) or (Extended Edition).",
+        "Episode" => "Only the episode's title. Leave out the show name and any SxxExx prefix, and set the Season and Episode fields instead.",
         _ => "The name shown in the disc menu, in Title Case. Name after watching if unsure.",
     };
 }

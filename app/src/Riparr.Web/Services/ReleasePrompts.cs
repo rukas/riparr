@@ -11,7 +11,7 @@ public static class ReleasePrompts
     /// contribution): removing only clears the Rips-list entry.</summary>
     public static string RemoveKeepingLibrary(Release release) =>
         $"Remove \"{release.DisplayName}\" from Riparr?\n\n"
-        + "This only clears it from your Rips list — your library files are kept.";
+        + "This only clears it from your Rips list. Your library files are kept.";
 
     /// <summary>A release whose ripped files are still only in the staging area: discarding it deletes them
     /// too.</summary>

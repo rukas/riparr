@@ -1,6 +1,6 @@
 namespace Riparr.Core.Abstractions;
 
-/// <summary>Transcribes a short window of a ripped title's speech — dialogue evidence for titles with no
+/// <summary>Transcribes a short window of a ripped title's speech - dialogue evidence for titles with no
 /// subtitles (telling TV episodes apart). Runs locally; nothing is uploaded.</summary>
 public interface ISpeechTranscriber
 {

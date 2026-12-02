@@ -34,12 +34,12 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
         CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(Config.AuthCookie))
-            return new(false, "No TheDiscDB session cookie configured — paste it in Settings to submit automatically.");
+            return new(false, "No TheDiscDB session cookie set. Paste it in Settings to submit from Riparr.");
 
         var (result, staleResume) = await TrySubmitAsync(plan, rawLog, existingContributionId, existingDiscId, ct);
 
         // The stored ids pointed at a contribution/disc that no longer exists on the server (deleted) or
-        // isn't ours — discard them and retry once from a fresh contribution.
+        // isn't ours - discard them and retry once from a fresh contribution.
         if (staleResume)
             (result, _) = await TrySubmitAsync(plan, rawLog, null, null, ct);
 
@@ -78,7 +78,7 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
                 cid = r.Id;
             }
 
-            // 2. Add the disc — pass the content hash directly (no hashDisc / folder-picker). The server
+            // 2. Add the disc - pass the content hash directly (no hashDisc / folder-picker). The server
             //    upserts by content hash, so re-running on resume updates rather than duplicating.
             if (string.IsNullOrEmpty(did))
             {
@@ -97,13 +97,13 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
             var upload = await UploadLogsAsync(new ContributionLogTarget(cid!, did!), rawLog, ct);
             if (!upload.Success) return (new(false, upload.Error, ContributionId: cid, DiscId: did), false);
 
-            // 4. Read the server's parsed titles, keyed by MakeMKV title index (stable — same log). Falls
+            // 4. Read the server's parsed titles, keyed by MakeMKV title index (stable - same log). Falls
             //    back to our own values if the read fails, so a submit still goes through.
             var serverTitles = await GetDiscLogTitlesAsync(cid!, did!, ct);
 
             // 5. Add each included title, using the server's match-keys so it binds to the parsed title and
             //    our Name/Type/Season/Episode land on it. NOTE: addItemToDisc isn't idempotent, so a resume
-            //    after a partial add can duplicate items — acceptable for a draft the user reviews.
+            //    after a partial add can duplicate items - acceptable for a draft the user reviews.
             foreach (var item in plan.Items)
             {
                 serverTitles.TryGetValue(item.Index, out var serverTitle);
@@ -131,7 +131,7 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
     public async Task<ContributionStatusesResult> GetMyContributionStatusesAsync(CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(Config.AuthCookie))
-            return new(false, "No TheDiscDB session cookie configured — paste it in Settings to track import status.", null);
+            return new(false, "No TheDiscDB session cookie set. Paste it in Settings to track import status.", null);
 
         var statuses = new Dictionary<string, string>(StringComparer.Ordinal);
         string? after = null;
@@ -151,7 +151,7 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
 
                 using var resp = await http.SendAsync(req, ct);
                 if (resp.StatusCode is HttpStatusCode.Found or HttpStatusCode.Redirect or HttpStatusCode.Unauthorized)
-                    return new(false, "TheDiscDB rejected the session cookie — it's missing or expired. Log in to TheDiscDB and click Sync now in the Riparr extension (or re-paste the cookie in Settings).", null, CookieExpired: true);
+                    return new(false, "TheDiscDB rejected the session cookie, so it's missing or expired. Log in to TheDiscDB and click Sync now in the Riparr extension, or paste the cookie into Settings again.", null, CookieExpired: true);
 
                 var body = await resp.Content.ReadAsStringAsync(ct);
                 if (!resp.IsSuccessStatusCode)
@@ -193,7 +193,7 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
     // ---- GraphQL payload builders ------------------------------------------------------------------
 
     // Each image url is either a remote http(s) URL (server downloads it) or a "{storageId}/front.jpg" /
-    // "{storageId}/back.jpg" path backed by a pre-uploaded blob — both resolved by ResolveCoverAsync with the
+    // "{storageId}/back.jpg" path backed by a pre-uploaded blob - both resolved by ResolveCoverAsync with the
     // storageId the uploads were keyed by, so the server's post-create MoveImages step finds them.
     private static object BuildContributionInput(ContributionPlan plan, string frontImageUrl, string backImageUrl, Guid storageId) => new
     {
@@ -220,7 +220,7 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
     public async Task<BoxsetCreateResult> CreateBoxsetAsync(BoxsetPlan plan, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(Config.AuthCookie))
-            return new(false, "No TheDiscDB session cookie configured — paste it in Settings to submit automatically.");
+            return new(false, "No TheDiscDB session cookie set. Paste it in Settings to submit from Riparr.");
 
         try
         {
@@ -274,7 +274,7 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
 
             using var resp = await http.SendAsync(req, ct);
             if (resp.StatusCode is HttpStatusCode.Found or HttpStatusCode.Redirect or HttpStatusCode.Unauthorized)
-                return new(false, "TheDiscDB rejected the session cookie — it's missing or expired.", CookieExpired: true);
+                return new(false, "TheDiscDB rejected the session cookie, so it's missing or expired.", CookieExpired: true);
 
             var body = await resp.Content.ReadAsStringAsync(ct);
             if (!resp.IsSuccessStatusCode)
@@ -290,7 +290,7 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
             if (payload.TryGetProperty("errors", out var perrs) && perrs.ValueKind == JsonValueKind.Array && perrs.GetArrayLength() > 0)
                 return new(false, $"externalData: {FirstMessage(perrs)}");
             if (!payload.TryGetProperty("externalMetadata", out var meta) || meta.ValueKind != JsonValueKind.Object)
-                return new(false, "externalData: no metadata returned — check the TMDB id.");
+                return new(false, "TheDiscDB returned no metadata for that TMDB id. Check the id.");
 
             return new(
                 true, null,
@@ -306,7 +306,7 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
 
     // Build the addItemToDisc payload. The match-key fields (segmentMap, chapterCount, size=displaySize)
     // and the disc-derived fields (source, duration, segmentCount) come from the server's own parse of the
-    // uploaded log when available — that's what its identify step matches against — while Name/Type/
+    // uploaded log when available - that's what its identify step matches against - while Name/Type/
     // Season/Episode carry the user's identification. Falls back to our parsed values if the server read
     // failed. Size is the human display string (e.g. "32.0 GB"), not the raw byte count.
     private static object BuildItemInput(string cid, string did, ContributionItem item, ServerTitle? server) => new
@@ -327,7 +327,7 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
 
     /// <summary>
     /// Resolve one <c>createContribution</c> image (<paramref name="side"/> "front" or "back"), mirroring the
-    /// site's own flow. A remote http(s) image is passed straight through — the server downloads it. A photo
+    /// site's own flow. A remote http(s) image is passed straight through - the server downloads it. A photo
     /// Riparr holds (a stored cover file, or an older inline <c>data:</c> image) can't be fetched by the server,
     /// so its bytes are uploaded to the authed image endpoint under <paramref name="storageId"/> and referenced as
     /// <c>{storageId}/{side}.jpg</c>; the server's post-create MoveImages step promotes it. If the upload fails
@@ -349,13 +349,13 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
         if (bytes is { Length: > 0 } && await UploadImageAsync(side, storageId, bytes, mediaType, ct))
             return $"{storageId}/{side}.jpg";
 
-        // No image, one we couldn't upload, or a value that isn't an image — omit it.
+        // No image, one we couldn't upload, or a value that isn't an image - omit it.
         return "";
     }
 
     /// <summary>POST image bytes to the authed upload endpoint for <paramref name="side"/> (keyed by storageId),
     /// replaying the session cookie. The handler takes the first file of the multipart body, so the field name
-    /// is arbitrary; returns whether the upload succeeded (best-effort — the caller drops the image on failure).</summary>
+    /// is arbitrary; returns whether the upload succeeded (best-effort - the caller drops the image on failure).</summary>
     private async Task<bool> UploadImageAsync(string side, Guid storageId, byte[] bytes, string mediaType, CancellationToken ct)
     {
         try
@@ -405,7 +405,7 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
     };
 
     // releaseDate is a non-null DateTime! on the server, but only the calendar date matters. Prefer the
-    // parsed release date, fall back to Jan 1 of the release year, then Unix epoch — so createContribution
+    // parsed release date, fall back to Jan 1 of the release year, then Unix epoch - so createContribution
     // never fails on a null date. Use the wall-clock date (d.Date), NOT ToUniversalTime: a date-only value
     // like "2020-03-24" parses at local midnight, and converting that to UTC would shift the day in +offset
     // zones (submitting 2020-03-23).
@@ -436,7 +436,7 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
         using var resp = await http.SendAsync(req, ct);
         // A 302 (redirect to login) or 401 means the cookie is missing/expired.
         if (resp.StatusCode is HttpStatusCode.Found or HttpStatusCode.Redirect or HttpStatusCode.Unauthorized)
-            return new(false, null, "TheDiscDB rejected the session cookie — it's missing or expired. Log in to TheDiscDB and click Sync now in the Riparr extension (or re-paste the cookie in Settings).", CookieExpired: true);
+            return new(false, null, "TheDiscDB rejected the session cookie, so it's missing or expired. Log in to TheDiscDB and click Sync now in the Riparr extension, or paste the cookie into Settings again.", CookieExpired: true);
 
         var body = await resp.Content.ReadAsStringAsync(ct);
         if (!resp.IsSuccessStatusCode)
@@ -478,14 +478,14 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
         return (message, code);
     }
 
-    // Payload error codes (__typename) that mean a resume target no longer exists / isn't ours — the
+    // Payload error codes (__typename) that mean a resume target no longer exists / isn't ours - the
     // stored ids are stale, so the submit should be retried against a fresh contribution.
     private static bool IsStaleResumeCode(string? code) =>
         code is "ContributionNotFoundError" or "InvalidIdError" or "InvalidOwnershipError";
 
     private static string Truncate(string s) => s.Length > 400 ? s[..400] + " …" : s;
 
-    /// <summary>The server's parse of an uploaded disc log title — the values its identify step matches an
+    /// <summary>The server's parse of an uploaded disc log title - the values its identify step matches an
     /// added item against (SegmentMap + ChapterCount + DisplaySize), plus the disc-derived fields.</summary>
     private sealed record ServerTitle(int Index, int ChapterCount, string? Length, string? DisplaySize, string? Playlist, string? SegmentMap, int VideoSegmentCount);
 
@@ -541,7 +541,7 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {
-            // Best-effort — fall back to our own parsed values.
+            // Best-effort - fall back to our own parsed values.
         }
         return result;
 
@@ -605,7 +605,7 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
         }
         catch (JsonException)
         {
-            // Not JSON — fall through to the generic message.
+            // Not JSON - fall through to the generic message.
         }
 
         return fallback;

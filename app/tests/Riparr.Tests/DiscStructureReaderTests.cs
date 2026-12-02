@@ -76,7 +76,7 @@ public class DiscStructureReaderTests : IDisposable
         Assert.Equal(DiscMediaType.Dvd, structure!.MediaType);
     }
 
-    // DiscDB's content hash covers every file in the media folder — for a DVD the IFO/BUP indexes
+    // DiscDB's content hash covers every file in the media folder - for a DVD the IFO/BUP indexes
     // count alongside the VOBs (a VOB-only file list produces a hash that never matches the
     // catalogue). Verified against the live catalogue (Liar Liar 2011 DVD).
     [Fact]
@@ -93,7 +93,7 @@ public class DiscStructureReaderTests : IDisposable
         Assert.Equal(["VIDEO_TS.BUP", "VIDEO_TS.IFO", "VTS_01_1.VOB"], structure!.Files.Select(f => f.Name));
     }
 
-    // Index files alone don't make a DVD — without at least one VOB the structure isn't recognized.
+    // Index files alone don't make a DVD - without at least one VOB the structure isn't recognized.
     [Fact]
     public void VideoTsWithoutAnyVobIsNotADisc()
     {

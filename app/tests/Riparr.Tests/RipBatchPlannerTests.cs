@@ -34,7 +34,7 @@ public class RipBatchPlannerTests
     [Fact]
     public void Greatest_showman_keep_all_merges_its_differing_default_rules_into_one_pass()
     {
-        // Galleries have no subtitles, so their rule strings differ from the feature's — same settings though.
+        // Galleries have no subtitles, so their rule strings differ from the feature's - same settings though.
         var titles = Disc("greatest-showman-bd.min20");
         var rules = DefaultRules(titles);
         Assert.True(rules.Values.Distinct().Count() > 1);

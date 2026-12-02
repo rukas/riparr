@@ -14,7 +14,7 @@ using Riparr.Web.Services;
 //  - Windows service (the MSI install): the app folder for web files; %ProgramData%\Riparr for data, so it
 //    survives upgrades and isn't under Program Files. A service otherwise starts in System32.
 //  - A published build (the release zip/tar.gz, Docker): its own folder, wherever it's started from.
-//  - dotnet run: unchanged — the project folder, with web files from the static web assets manifest.
+//  - dotnet run: unchanged - the project folder, with web files from the static web assets manifest.
 var contentRoot = (string?)null;
 var appDir = AppContext.BaseDirectory;
 if (WindowsServiceHelpers.IsWindowsService())
@@ -41,23 +41,23 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 // User settings live in SQLite (edited on the /settings page, auto-saved per field). The store is built
-// here — before DI — because it also backs a configuration source. Its database sits under DataPath, which
+// here - before DI - because it also backs a configuration source. Its database sits under DataPath, which
 // is itself bootstrap config read from appsettings/env (it can't live in the DB it locates).
 var dataPath = builder.Configuration[$"{RiparrOptions.SectionName}:{nameof(RiparrOptions.DataPath)}"]
     ?? new RiparrOptions().DataPath;
 var settingsStore = SqliteSettingsStore.ForDataPath(dataPath);
 
 // Project the settings table into the Riparr config section, inserted just below the *application*
-// environment-variable source (the last one — the host also adds an early, DOTNET_-prefixed env source
+// environment-variable source (the last one - the host also adds an early, DOTNET_-prefixed env source
 // before appsettings). This puts the DB above appsettings but below env vars: the DB wins over appsettings
-// defaults, but a Riparr__* env var still wins over — and locks — a field in the UI. Reloading (on save)
+// defaults, but a Riparr__* env var still wins over - and locks - a field in the UI. Reloading (on save)
 // re-reads the table so IOptionsMonitor consumers update without a restart. Just below the DB sits an
 // optional {DataPath}/appsettings.json that upgrades never replace (see ConfigurationLayering).
 var settingsSource = new SqliteSettingsConfigurationSource(settingsStore);
 ConfigurationLayering.AddRiparrSources(builder.Configuration.Sources, dataPath, settingsSource);
 
 // Bind app options (appsettings + settings DB + env overrides) and register Riparr services. Mock mode
-// (dev-only flag) swaps in fixture-driven drive/MakeMKV/DiscDB services — read here at startup because
+// (dev-only flag) swaps in fixture-driven drive/MakeMKV/DiscDB services - read here at startup because
 // those services are singletons.
 builder.Services.Configure<RiparrOptions>(builder.Configuration.GetSection(RiparrOptions.SectionName));
 builder.Services.AddRiparrInfrastructure(

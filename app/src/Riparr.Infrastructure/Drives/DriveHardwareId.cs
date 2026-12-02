@@ -11,7 +11,7 @@ namespace Riparr.Infrastructure.Drives;
 /// the drive stays on the same port.
 /// <para>
 /// USB enclosures often report the bridge chip's serial rather than the drive's, and cheap bridges share
-/// one serial across units — so two identical drives in identical enclosures can come out the same.
+/// one serial across units - so two identical drives in identical enclosures can come out the same.
 /// <see cref="Assign"/> catches that: drives whose <c>model#serial</c> collides use their device path.
 /// </para>
 /// </summary>

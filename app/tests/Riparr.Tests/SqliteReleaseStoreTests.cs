@@ -239,7 +239,7 @@ public class SqliteReleaseStoreTests : IDisposable
         release.RecomputeStatus();
         Assert.Equal(ReleaseStatus.Ripping, release.Status);
 
-        // Once that disc finishes and nothing else is in flight, a still-incomplete set reads Partial —
+        // Once that disc finishes and nothing else is in flight, a still-incomplete set reads Partial -
         // not a stuck "Ripping…".
         release.Discs[0].RipState = RipDiscState.Ripped;
         release.RecomputeStatus();

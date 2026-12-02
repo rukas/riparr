@@ -50,7 +50,7 @@ public sealed class PlexAccountClient(HttpClient http)
         }
     }
 
-    /// <summary>The token once the user has approved the PIN; null while still waiting (or on a hiccup —
+    /// <summary>The token once the user has approved the PIN; null while still waiting (or on a hiccup -
     /// the caller just asks again).</summary>
     public async Task<string?> CheckPinAsync(string clientId, long pinId, CancellationToken ct = default)
     {
@@ -114,7 +114,7 @@ public sealed class PlexAccountClient(HttpClient http)
 
     /// <summary>The addresses worth trying for a server, in order: its LAN address over plain HTTP (no
     /// certificate to worry about), its LAN address as Plex's own https name, then any direct remote address.
-    /// Relays are left out — they're slow and capped.</summary>
+    /// Relays are left out - they're slow and capped.</summary>
     public static IReadOnlyList<string> Candidates(PlexServer server) =>
         server.Connections.Where(c => c.Local && !c.Relay && c.Address.Length > 0).Select(c => $"http://{c.Address}:{c.Port}")
             .Concat(server.Connections.Where(c => c.Local && !c.Relay).Select(c => c.Uri))

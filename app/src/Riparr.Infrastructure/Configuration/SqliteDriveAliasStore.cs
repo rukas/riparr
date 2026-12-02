@@ -9,7 +9,7 @@ namespace Riparr.Infrastructure.Configuration;
 /// SQLite-backed <see cref="IDriveAliasStore"/>: a <c>drive_aliases</c> table in the same
 /// <c>riparr-settings.db</c> as <see cref="SqliteSettingsStore"/>. Kept out of the key/value settings
 /// table because hardware ids can contain <c>:</c>, the configuration key separator. The rows are cached
-/// in memory — the drive board reads them on every render.
+/// in memory - the drive board reads them on every render.
 /// </summary>
 public sealed class SqliteDriveAliasStore : IDriveAliasStore
 {
@@ -17,7 +17,7 @@ public sealed class SqliteDriveAliasStore : IDriveAliasStore
     private readonly object _gate = new();
     private Dictionary<string, string>? _cache;
 
-    /// <summary>DI constructor — resolves the database location from options.</summary>
+    /// <summary>DI constructor - resolves the database location from options.</summary>
     public SqliteDriveAliasStore(IOptionsMonitor<RiparrOptions> options)
         : this(options.CurrentValue.DataPath) { }
 

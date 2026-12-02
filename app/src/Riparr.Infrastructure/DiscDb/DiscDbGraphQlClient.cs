@@ -87,7 +87,7 @@ public sealed class DiscDbGraphQlClient(HttpClient http, IOptionsMonitor<RiparrO
 
     private async Task<ReleaseResult?> QueryAsync(object mediaWhere, object releaseWhere, CancellationToken ct)
     {
-        // A box-set release links several media items (one per movie), so keep every node — the
+        // A box-set release links several media items (one per movie), so keep every node - the
         // release filter guarantees they all share the matched release.
         var mediaItems = await FetchAsync(mediaWhere, releaseWhere, ct) ?? [];
         var mediaItem = mediaItems.FirstOrDefault();

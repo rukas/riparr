@@ -224,7 +224,7 @@ public class MultiAspectTests
     [Fact]
     public void BonusSideIsNotASecondAspect()
     {
-        // Practical Magic: Side B is special features — a long 4:3 documentary isn't the movie.
+        // Practical Magic: Side B is special features - a long 4:3 documentary isn't the movie.
         var release = Unmatched(DvdSide(1, "16:9", "1:43:00", "Extra", ""), DvdSide(2, "4:3", "0:52:00", "Extra", ""));
 
         Assert.Null(MultiAspect.SideNames(release));

@@ -7,7 +7,7 @@ namespace Riparr.Core.Naming;
 /// <summary>
 /// A small Sonarr/Radarr-style template engine. Substitutes <c>{Token}</c> (case-insensitive) from a
 /// supplied dictionary, supports <c>{Token:00}</c> numeric zero-padding, and Radarr-style optional
-/// groups — any brace group that itself contains a nested token (e.g. <c>{ - {Episode Title}}</c>)
+/// groups - any brace group that itself contains a nested token (e.g. <c>{ - {Episode Title}}</c>)
 /// renders empty when all of its inner tokens resolve empty, so a missing value never leaves a
 /// dangling separator. This is the one mechanism for optional text: the stock formats wrap the year
 /// as <c>{ ({Release Year})}</c>, so an unknown year drops the whole <c>" (…)"</c> group rather than
@@ -48,7 +48,7 @@ public static partial class NamingTemplateEngine
             var end = FindMatchingBrace(s, i);
             if (end < 0)
             {
-                // Unbalanced brace — treat literally.
+                // Unbalanced brace - treat literally.
                 sb.Append(c);
                 i++;
                 continue;

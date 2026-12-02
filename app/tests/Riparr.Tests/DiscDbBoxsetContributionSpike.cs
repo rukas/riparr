@@ -14,7 +14,7 @@ namespace Riparr.Tests;
 ///      contribution (with its own TMDB externalId) into the boxset draft, and
 ///   3. the boxset draft appears in <c>myBoxsets</c> with the contributions as members.
 ///
-/// It creates and then DELETES a throwaway boxset + two contributions — no residue on completion.
+/// It creates and then DELETES a throwaway boxset + two contributions - no residue on completion.
 ///
 /// How to run (PowerShell):
 ///   $env:RIPARR_DISCDB_COOKIE = '&lt;paste the .AspNetCore.Identity.Application cookie value&gt;'
@@ -38,7 +38,7 @@ public sealed class DiscDbBoxsetContributionSpike(ITestOutputHelper output)
         if (string.IsNullOrWhiteSpace(Cookie))
         {
             output.WriteLine("SKIPPED: set RIPARR_DISCDB_COOKIE to run this live spike.");
-            return; // no-op pass — keeps CI/offline runs green
+            return; // no-op pass - keeps CI/offline runs green
         }
 
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
@@ -46,7 +46,7 @@ public sealed class DiscDbBoxsetContributionSpike(ITestOutputHelper output)
 
         var stamp = DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmss");
 
-        // 1) createBoxset — set-level identity only, no external id.
+        // 1) createBoxset - set-level identity only, no external id.
         var boxsetId = await MutateAsync(http,
             "mutation($input: CreateBoxsetInput!){ createBoxset(input:$input){ userContributionBoxset{ encodedId } errors{ code:__typename ... on Error{ message } } } }",
             new
@@ -118,7 +118,7 @@ public sealed class DiscDbBoxsetContributionSpike(ITestOutputHelper output)
         }
         finally
         {
-            // 4) Clean up: delete the contributions, then the boxset — no residue.
+            // 4) Clean up: delete the contributions, then the boxset - no residue.
             foreach (var cid in cids)
             {
                 var (s, b) = await PostRawAsync(http,

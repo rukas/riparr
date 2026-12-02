@@ -17,7 +17,7 @@ public sealed record SubtitleStream(int Ordinal, string Codec, string Language, 
 public sealed record SubtitleCue(double Start, double Duration);
 
 /// <summary>
-/// Samples a title's dialogue from its subtitles — evidence for telling TV episodes apart, which look
+/// Samples a title's dialogue from its subtitles - evidence for telling TV episodes apart, which look
 /// alike in a contact sheet. Bitmap subtitles are rendered over their frame at a handful of cues spread
 /// across the title, cropped to the bottom third and stacked into one image for the vision model to
 /// read. (Overlaying on the decoded picture is required: ffmpeg's sub2video only renders when driven by

@@ -1,6 +1,6 @@
 /* The page caps itself at the rail-plus-prose pair rather than filling the shell. The header
    lives inside this wrapper, so its rule ends where the content ends instead of running on into
-   empty space — the mismatch that made this page read as unfinished. Left-aligned, like every
+   empty space - the mismatch that made this page read as unfinished. Left-aligned, like every
    other page, so the heading stays on the same vertical line as the brand in the top bar. */
 .docs-page {
     max-width: 66rem;
@@ -14,7 +14,7 @@
 }
 
 /* Wide screens: contents become a pinned rail beside the prose. This page runs to several
-   thousand pixels, so an inline card at the top scrolls out of reach immediately — sticky keeps
+   thousand pixels, so an inline card at the top scrolls out of reach immediately - sticky keeps
    every section one click away wherever you are. 992px matches the home page's rail breakpoint. */
 @media (min-width: 992px) {
     .docs-layout {
@@ -128,7 +128,7 @@
 }
 
 /* The two-paths diagram: insert → identified/unidentified fork → library. One row that never
-   wraps — wrapping strands an arrow at a line edge — with nodes sharing the width; phones switch
+   wraps - wrapping strands an arrow at a line edge - with nodes sharing the width; phones switch
    to an explicit vertical stack (below) with the arrows turned to point down. */
 .disc-flow {
     display: flex;

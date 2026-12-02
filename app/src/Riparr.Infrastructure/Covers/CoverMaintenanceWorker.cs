@@ -6,9 +6,9 @@ using Riparr.Core.Releases;
 namespace Riparr.Infrastructure.Covers;
 
 /// <summary>
-/// Start-up housekeeping for cover photos. Moves covers uploaded before covers were files — inline
+/// Start-up housekeeping for cover photos. Moves covers uploaded before covers were files - inline
 /// <c>data:</c> images on the release row, megabytes each, which also rode along in every status API
-/// response — into the cover store, and deletes stored photos nothing points at any more: the folders of
+/// response - into the cover store, and deletes stored photos nothing points at any more: the folders of
 /// releases that no longer exist, and a photo its release has since replaced (e.g. by TheDiscDB's cover when
 /// the release was identified).
 /// </summary>
@@ -49,7 +49,7 @@ public sealed class CoverMaintenanceWorker(
                     var url = await covers.SaveAsync(release.Id, side, stream, ct);
                     await releases.UpdateAsync(release.Id, r =>
                     {
-                        // Only if it's still the same inline image — never undo a newer edit.
+                        // Only if it's still the same inline image - never undo a newer edit.
                         if (side == CoverSide.Front && r.CoverUrl == value) r.CoverUrl = url;
                         if (side == CoverSide.Back && r.BackCoverUrl == value) r.BackCoverUrl = url;
                     }, ct);

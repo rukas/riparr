@@ -10,7 +10,7 @@ namespace Riparr.Infrastructure.Mock;
 /// <summary>
 /// Mock-mode MakeMKV client. Scans return the fixture's titles instantly; rips stream fake progress
 /// over <see cref="MockOptions.RipSeconds"/> and write a small placeholder <c>*.mkv</c> into the
-/// output dir so <c>RipJobWorker.FinalizeTitle</c> (which renames the newest <c>*.mkv</c>) succeeds —
+/// output dir so <c>RipJobWorker.FinalizeTitle</c> (which renames the newest <c>*.mkv</c>) succeeds -
 /// letting the whole rip → history → contribute flow complete without a real disc.
 /// </summary>
 public sealed class MockMakeMkvClient(

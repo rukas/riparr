@@ -57,13 +57,13 @@ The image doesn't include MakeMKV, because MakeMKV's licence doesn't allow it to
 redistributed. Instead, the container downloads MakeMKV from makemkv.com and builds it the
 first time it starts. This takes a few minutes and only happens again when the MakeMKV
 version changes (a Riparr update, or `MAKEMKV_VERSION` below). You have to accept the [MakeMKV EULA](https://www.makemkv.com/eula/)
-by setting `MAKEMKV_ACCEPT_EULA=yes`; the container won't start without it.
+by setting `MAKEMKV_ACCEPT_EULA=yes`. The container won't start without it.
 
 **On Unraid**, go to the **Docker** tab, add Riparr's template repository
 `https://github.com/rukas/unraid-templates` under **Template repositories** and save.
 Then go to **Docker → Add Container**, pick **riparr** from the template list, check the
 folders, set **Accept MakeMKV EULA** to `yes`, and apply. The **Optical drive** field passes
-`/dev/sr0`; change it if your drive is somewhere else (`ls /dev/sr*`). If the server has no
+`/dev/sr0`. Change it if your drive is somewhere else (`ls /dev/sr*`). If the server has no
 drive because they're all on Riparr Agents, click **Remove** next to that field.
 
 **Anywhere else**, with your optical drive at `/dev/sr0`:
@@ -95,7 +95,7 @@ Then open `http://<your-server>:5193`.
 or to `BETA` to use the free beta key MakeMKV publishes on its forum.
 
 **MakeMKV version:** each image comes with a tested MakeMKV version. To use a different one,
-set `MAKEMKV_VERSION` (for example `1.18.1`) and restart the container; leave it blank to go
+set `MAKEMKV_VERSION` (for example `1.18.1`) and restart the container. Leave it blank to go
 back to the default. On the next start Riparr downloads that version, checks it against
 makemkv.com's published checksums and builds it. If anything goes wrong, the version you already
 had keeps working. Either way, Riparr tells you what happened when you next open it, and
@@ -106,7 +106,7 @@ opens its guide, which covers each setting, phone setup and troubleshooting.
 
 **Settings as environment variables:** most settings can also be set with a variable, like
 `-e PLEX_TOKEN=...` or `-e AI_MODEL=...`. A variable wins over the Settings page and locks that
-field there; one left blank counts as unset.
+field there. A variable left blank counts as unset.
 
 <details>
 <summary>All the variables</summary>
@@ -171,7 +171,7 @@ field there; one left blank counts as unset.
 </details>
 
 **Updating:** pull the new image and recreate the container (on Unraid, **Apply Update**).
-Your settings in `/config` carry over. `:latest` is the newest release; `:edge` follows the
+Your settings in `/config` carry over. `:latest` is the newest release, and `:edge` follows the
 main branch if you want to try changes before they're released.
 
 ## Keep it on your home network

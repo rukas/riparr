@@ -36,7 +36,7 @@ public class SelectionStringBuilderTests
     public void Multiple_languages_joined_with_or()
     {
         var rule = SelectionStringBuilder.Build(Tracks, ["eng", "jpn"], []);
-        // Order within the OR isn't guaranteed (HashSet) — assert both codes appear in an audio clause.
+        // Order within the OR isn't guaranteed (HashSet) - assert both codes appear in an audio clause.
         Assert.Matches(@"\+sel:\(audio&\((eng\|jpn|jpn\|eng)\)\)", rule);
     }
 
@@ -66,13 +66,13 @@ public class SelectionStringBuilderTests
     public void Summarize_lists_languages()
     {
         var summary = SelectionStringBuilder.Summarize(["eng", "jpn"], ["eng"]);
-        Assert.Equal("Audio: eng, jpn — Subtitles: eng", summary);
+        Assert.Equal("Audio: eng, jpn · Subtitles: eng", summary);
     }
 
     [Fact]
     public void Summarize_reports_none_when_empty()
     {
         var summary = SelectionStringBuilder.Summarize([], []);
-        Assert.Equal("Audio: none — Subtitles: none", summary);
+        Assert.Equal("Audio: none · Subtitles: none", summary);
     }
 }

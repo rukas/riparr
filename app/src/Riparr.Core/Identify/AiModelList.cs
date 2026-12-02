@@ -2,8 +2,8 @@ namespace Riparr.Core.Identify;
 
 /// <summary>
 /// Narrows a provider's <c>GET /models</c> list to models that could name titles. The OpenAI-compatible
-/// list carries ids only (no capabilities), and providers list everything a key can reach — speech,
-/// embeddings, image/video generation, realtime audio — so this goes by the id.
+/// list carries ids only (no capabilities), and providers list everything a key can reach - speech,
+/// embeddings, image/video generation, realtime audio - so this goes by the id.
 /// </summary>
 public static class AiModelList
 {

@@ -25,7 +25,7 @@
         position: sticky;
         /* Clears the sticky top bar (3.5rem) plus a little breathing room. */
         top: 4.5rem;
-        /* Many drives shouldn't push the rail past the viewport — it scrolls internally instead. */
+        /* Many drives shouldn't push the rail past the viewport - it scrolls internally instead. */
         max-height: calc(100vh - 5.5rem);
         overflow-y: auto;
         /* Room for the scrollbar so it never sits on top of a card's edge. */

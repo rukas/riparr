@@ -21,7 +21,7 @@ public sealed class MakeMkvCliClient(IOptionsMonitor<RiparrOptions> options) : I
     // Serializes the launch window of rips that need a track-selection rule: the rule lives in the
     // GLOBAL MakeMKV settings.conf (read once at makemkvcon startup), so two parallel rips writing
     // it unguarded would silently keep the wrong tracks. Held from rule-write through process start
-    // until the first stdout line (proof makemkvcon initialized and read its settings — a heuristic,
+    // until the first stdout line (proof makemkvcon initialized and read its settings - a heuristic,
     // but the exposure window is tiny); the multi-hour progress stream runs ungated.
     private static readonly SemaphoreSlim _settingsGate = new(1, 1);
 
@@ -73,7 +73,7 @@ public sealed class MakeMkvCliClient(IOptionsMonitor<RiparrOptions> options) : I
         // Track selection: makemkvcon reads app_DefaultSelectionString at process start (there's no
         // per-track CLI flag and --profile is deprecated), so set the exact per-title rule under the
         // settings gate and restore the previous value once the process has started (first stdout
-        // line) — a MakeMKV GUI on the same box keeps its configured rule, and a parallel rip on
+        // line) - a MakeMKV GUI on the same box keeps its configured rule, and a parallel rip on
         // another drive can't pick up this title's rule. A sidecar backup file is written alongside
         // so that if the process is hard-killed mid-launch (the finally never runs), startup
         // reconciliation restores the previous value instead of leaving our rule stranded in the
@@ -149,7 +149,7 @@ public sealed class MakeMkvCliClient(IOptionsMonitor<RiparrOptions> options) : I
             {
                 if (awaitingStartup)
                 {
-                    // First output: makemkvcon is up and has read its settings — safe to restore.
+                    // First output: makemkvcon is up and has read its settings - safe to restore.
                     awaitingStartup = false;
                     RestoreRuleAndReleaseGate();
                 }
@@ -163,7 +163,7 @@ public sealed class MakeMkvCliClient(IOptionsMonitor<RiparrOptions> options) : I
         finally
         {
             RestoreRuleAndReleaseGate();
-            // HasExited itself throws if Start() never succeeded — keep it inside the guard.
+            // HasExited itself throws if Start() never succeeded - keep it inside the guard.
             try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { /* best effort */ }
         }
 

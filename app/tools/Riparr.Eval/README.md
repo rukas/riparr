@@ -1,15 +1,15 @@
 # riparr-eval
 
-Runs Riparr's disc analysis and AI naming against any disc — the same code the app runs (MakeMKV
+Runs Riparr's disc analysis and AI naming against any disc - the same code the app runs (MakeMKV
 robot parser, disc hints, playlist graph, contact sheets, subtitle/speech sampling, AI identifier,
-TheDiscDB title matching) — without the web UI or its database. Each run writes:
+TheDiscDB title matching) - without the web UI or its database. Each run writes:
 
-- `report.md` — titles with their length, authoring label / DVD menu button, playlist role, the AI's
+- `report.md` - titles with their length, authoring label / DVD menu button, playlist role, the AI's
   proposal and the truth, plus scores.
-- `report.json` — everything above plus the full debug trace: every stage-A observation (what the
+- `report.json` - everything above plus the full debug trace: every stage-A observation (what the
   vision model saw and read, including dialogue) and the exact stage-B input the naming model got.
   Hand this file to an AI (or a person) to work out why a title was named wrong.
-- `sheets/` — the contact sheets and subtitle strips that were sent.
+- `sheets/` - the contact sheets and subtitle strips that were sent.
 
 ## Build
 

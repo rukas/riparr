@@ -113,7 +113,7 @@ public sealed partial class RipJobWorker(
         store.Add(job); // ensure it's tracked even if enqueued without storing
 
         // Canceled while still queued (waiting for its drive): mark it terminal without ever
-        // launching MakeMKV — and don't eject a drive this job never used.
+        // launching MakeMKV - and don't eject a drive this job never used.
         if (ct.IsCancellationRequested)
         {
             job.Status = RipJobStatus.Canceled;
@@ -136,7 +136,7 @@ public sealed partial class RipJobWorker(
             await WriteArtworkAsync(job, ct);
 
             var plan = PlanRip(job);
-            if (plan is not null) logger.LogInformation("Rip plan for '{DiscName}': {Mode} — {Reason}", job.DiscName, plan.Mode, plan.Reason);
+            if (plan is not null) logger.LogInformation("Rip plan for '{DiscName}': {Mode} ({Reason})", job.DiscName, plan.Mode, plan.Reason);
             if (plan is { Mode: RipMode.OnePass })
             {
                 logger.LogInformation("Ripping {Count} titles of '{DiscName}' in one MakeMKV pass: {Reason}",
@@ -402,7 +402,7 @@ public sealed partial class RipJobWorker(
     [System.Text.RegularExpressions.GeneratedRegex(@"_t(\d+)\.mkv$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex TitleSuffix();
 
-    // Best-effort: anything left in staging is a canceled/failed partial — worthless.
+    // Best-effort: anything left in staging is a canceled/failed partial - worthless.
     private void TryCleanupStaging(RipJob job)
     {
         try
@@ -491,7 +491,7 @@ public sealed partial class RipJobWorker(
 
     // Move MakeMKV's freshly-written title*.mkv from this job's private staging folder to the
     // resolved Plex name (collision-safe), after waiting for the file to be unlocked. Staging holds
-    // at most one mkv at a time (moved per-title), and only this job writes there — so parallel
+    // at most one mkv at a time (moved per-title), and only this job writes there - so parallel
     // jobs sharing a final folder can't grab each other's output.
     private async Task FinalizeTitleAsync(string stagingDir, string finalDir, RipJobTitle title)
     {

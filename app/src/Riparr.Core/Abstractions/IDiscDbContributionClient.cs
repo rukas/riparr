@@ -40,7 +40,7 @@ public interface IDiscDbContributionClient
 
     /// <summary>
     /// Look up a title's metadata by external id via TheDiscDB's <c>externalData</c> mutation (its
-    /// own TMDB proxy — no TMDB API key needed). Used to auto-fill a movie's year from its TMDB id.
+    /// own TMDB proxy - no TMDB API key needed). Used to auto-fill a movie's year from its TMDB id.
     /// </summary>
     Task<ExternalMetadataResult> GetExternalMetadataAsync(
         string externalId, string? mediaType = "movie", CancellationToken ct = default);

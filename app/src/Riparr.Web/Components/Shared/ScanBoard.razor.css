@@ -1,4 +1,4 @@
-/* One drive per row — the rail is narrow, and a single column keeps every drive's state
+/* One drive per row - the rail is narrow, and a single column keeps every drive's state
    readable at a glance without the cards reflowing as drives come and go. */
 .drive-stack {
     display: flex;

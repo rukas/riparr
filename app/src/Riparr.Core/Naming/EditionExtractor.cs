@@ -5,7 +5,7 @@ namespace Riparr.Core.Naming;
 /// <summary>
 /// Extracts the cut/edition from a DiscDB main-feature name, per the community naming convention
 /// ("This Is 40 (Unrated)" vs media title "This Is 40" → "Unrated"). This is what turns the
-/// convention's parenthetical into a Plex <c>{edition-X}</c> filename tag — the movie title in
+/// convention's parenthetical into a Plex <c>{edition-X}</c> filename tag - the movie title in
 /// library filenames stays clean and the cut rides in the tag.
 /// </summary>
 public static partial class EditionExtractor

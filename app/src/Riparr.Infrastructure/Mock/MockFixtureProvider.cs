@@ -55,7 +55,7 @@ public sealed class MockFixtureProvider
             // Warning, not Info: editing a fixture at the wrong path silently falls back to the
             // built-in default (which has a DiscDB match), so make the expected path obvious.
             logger.LogWarning(
-                "No mock fixture found at {Path} — using the built-in default (matchEnabled=true). " +
+                "No mock fixture found at {Path}, using the built-in default (matchEnabled=true). " +
                 "Put your edited fixture at exactly this path, or set Riparr:Mock:FixturePath.",
                 path ?? "(unset)");
         }
@@ -93,7 +93,7 @@ public sealed class MockFixtureProvider
         };
 
         // Realistic feature-title track list: lossless main + its embedded core, a commentary, a
-        // foreign dub, and eng/eng-forced/fra subs — exercises every Track-selection toggle in the UI.
+        // foreign dub, and eng/eng-forced/fra subs - exercises every Track-selection toggle in the UI.
         // Flags are the AP_AVStreamFlag bitmask: 1=commentary, 256|2048=core-derived, 1024=has-core,
         // 4096=forced subtitle.
         List<MockTrackFixture> featureTracks =

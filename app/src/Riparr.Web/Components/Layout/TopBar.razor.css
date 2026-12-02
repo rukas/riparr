@@ -21,7 +21,7 @@
     padding: 0 var(--rip-page-pad);
 }
 
-/* Translucent only where the browser can actually blur behind it — otherwise the
+/* Translucent only where the browser can actually blur behind it - otherwise the
    solid fallback above keeps the scrolling content from bleeding through. */
 @supports (backdrop-filter: blur(12px)) {
     .topbar {
@@ -115,7 +115,7 @@
     }
 }
 
-/* Health verdict as a dot on the icon — readable without opening the panel. */
+/* Health verdict as a dot on the icon - readable without opening the panel. */
 .status-dot {
     position: absolute;
     top: 0.4rem;
@@ -195,7 +195,7 @@
 .app-version {
     margin-left: 0.5rem;
     font-size: 0.72rem;
-    /* tertiary-color put this at 4.43:1 — just under AA, and this is 11.5px text. */
+    /* tertiary-color put this at 4.43:1 - just under AA, and this is 11.5px text. */
     color: var(--bs-secondary-color);
     font-variant-numeric: tabular-nums;
 }
@@ -291,7 +291,7 @@
     text-align: right;
 }
 
-/* Catches the click that dismisses the panel. Transparent — the panel itself is the
+/* Catches the click that dismisses the panel. Transparent - the panel itself is the
    only visible chrome, so this must not dim the page behind it. */
 .flyout-scrim {
     position: fixed;

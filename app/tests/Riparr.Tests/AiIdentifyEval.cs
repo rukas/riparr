@@ -70,7 +70,7 @@ public sealed class AiIdentifyEval(ITestOutputHelper output)
             output.WriteLine($"== {release.DisplayName}: {evidence.Titles.Count} titles, {evidence.Payload.Images} sheets");
 
             var result = await identifier.IdentifyAsync(evidence);
-            output.WriteLine($"   {(result.Ok ? "ok" : result.Error)} — {result.Requests} requests, {result.InputTokens:N0} in / {result.OutputTokens:N0} out / {result.TotalTokens:N0} total ({result.Model})");
+            output.WriteLine($"   {(result.Ok ? "ok" : result.Error)} - {result.Requests} requests, {result.InputTokens:N0} in / {result.OutputTokens:N0} out / {result.TotalTokens:N0} total ({result.Model})");
             foreach (var t in evidence.Titles)
             {
                 var p = result.Proposals.FirstOrDefault(x => x.DiscNumber == t.DiscNumber && x.TitleIndex == t.TitleIndex);

@@ -7,9 +7,9 @@
 @* Reference reading, so this stays a real route rather than an overlay: the section links below are
    deep-linkable, and docs are something people keep open in a second tab beside the app. *@
 
-<PageTitle>Riparr — Docs</PageTitle>
+<PageTitle>Docs</PageTitle>
 
-@* The page constrains itself — header included — to the width of the rail-plus-prose pair beneath
+@* The page constrains itself - header included - to the width of the rail-plus-prose pair beneath
    it. Letting the header run the full shell width while the prose sat at reading width left its
    rule overhanging the content by several hundred pixels, which read as a layout bug. *@
 <div class="docs-page">
@@ -18,7 +18,7 @@
 
     <div class="docs-layout">
         @* Contents lead in the DOM so reading and tab order match the visual order in both layouts
-           (rail-left when wide, stacked on top when narrow) — same stance as the home page's drive rail. *@
+           (rail-left when wide, stacked on top when narrow) - same stance as the home page's drive rail. *@
         <nav class="docs-toc" aria-label="On this page">
             <div class="toc-head">On this page</div>
             @* The href stays a real deep link (right-click → copy, open in a new tab), but the click
@@ -35,13 +35,13 @@
             </ul>
         </nav>
 
-@* The prose below is left at its original indentation — it is the bulk of the file, and re-indenting
+@* The prose below is left at its original indentation - it is the bulk of the file, and re-indenting
    it to sit under the wrapper would bury this layout change in hundreds of whitespace-only diff lines. *@
 <div class="docs-prose">
 <p class="text-muted lede">
     Riparr identifies discs against <a href="https://thediscdb.com" target="_blank" rel="noopener">TheDiscDB</a>
-    so titles, extras, and multi-disc sets are recognised automatically — and lets you name and
-    contribute the ones that aren't there yet.
+    so titles, extras, and multi-disc sets are recognised automatically. For discs that aren't in
+    there yet, you name them yourself and can send them back to TheDiscDB.
 </p>
 
 @* ---------------- Before you start ---------------- *@
@@ -56,13 +56,13 @@
             <li><strong>MakeMKV</strong> (Riparr shells out to <code>makemkvcon</code>). The Docker
                 image doesn't bundle it: the container compiles it on first start once you set
                 <code>MAKEMKV_ACCEPT_EULA=yes</code>.</li>
-            <li><strong>Library folders that already exist</strong> for movies and TV — Riparr never
-                creates these roots, so a typo can't silently grow a library Plex never sees.</li>
+            <li><strong>Library folders that already exist</strong> for movies and TV. Riparr won't
+                create these, so a typo in the path can't start a library Plex never sees.</li>
         </ul>
     </div>
     <p class="mb-0">
-        The health icon in the top bar confirms the first two at a glance — its flyout reports your
-        platform, whether MakeMKV was found, and whether an optical drive is accessible
+        The health icon in the top bar checks the first two. Click it to see your platform, whether
+        MakeMKV was found, and whether Riparr can reach an optical drive
         (<a href="health">full page</a>). If it shows <strong>Degraded</strong>, scanning is
         disabled until MakeMKV and a drive are available. Library folders are checked in
         <button type="button" class="linkish" @onclick="() => Ui.OpenSettings()">Settings</button>
@@ -75,8 +75,8 @@
     <h2 id="overview" class="h3 border-bottom pb-1"><span class="kicker">Concepts</span> How Riparr works</h2>
 
     <p>
-        Every disc you insert follows one of two paths, decided by whether TheDiscDB recognises it
-        (by content hash, or by the UPC you type):
+        What happens to a disc depends on whether TheDiscDB knows it (by its content hash, or by the
+        UPC you type in):
     </p>
 
     @* The two paths as a glanceable flow rather than two cards of prose: insert → fork → library. *@
@@ -89,11 +89,11 @@
         <div class="flow-split">
             <div class="flow-node identified">
                 <span class="badge bg-success">Identified</span>
-                <span class="text-secondary">titles known — rips straight to your library</span>
+                <span class="text-secondary">titles known, rips straight to your library</span>
             </div>
             <div class="flow-node unidentified">
                 <span class="badge bg-warning text-dark">Unidentified</span>
-                <span class="text-secondary">rips to staging — you name, then promote</span>
+                <span class="text-secondary">rips to staging, you name it, then promote</span>
             </div>
         </div>
         <span class="flow-arrow" aria-hidden="true">→</span>
@@ -104,9 +104,9 @@
     </div>
 
     <div class="alert alert-secondary small mt-3 mb-0">
-        <strong>Key idea — two ways files reach your library:</strong> an identified rip lands there
-        directly, or you explicitly <em>Promote</em> named rips from staging. Nothing unnamed ever
-        appears in the folders Plex watches.
+        Files only get into your library two ways: an identified rip goes there directly, or you
+        <em>Promote</em> named rips out of staging. Unnamed files never show up in the folders Plex
+        watches.
     </div>
 </section>
 
@@ -114,20 +114,20 @@
 <section class="mb-5">
     <h2 id="scan" class="h3 border-bottom pb-1"><span class="kicker">Workflow · Step 1</span> Insert a disc</h2>
     <ol>
-        <li>Insert a disc — that's it. Riparr notices the tray closing within seconds, identifies the
-            disc from its content hash, and starts the MakeMKV scan automatically. With several drives,
-            each gets its own card on the <a href="">home page</a> and they're handled independently.</li>
+        <li>Insert a disc. Within a few seconds of the tray closing, Riparr looks the disc up by its
+            content hash and starts the MakeMKV scan. If you have more than one drive, each gets its own
+            card on the <a href="">home page</a> and runs on its own.</li>
         <li>When the card shows the scan is done, click <strong>Review &amp; rip</strong>.</li>
         <li>If the disc wasn't in TheDiscDB, type its <strong>UPC</strong> (the barcode number on the box)
-            on the card. TheDiscDB is checked by UPC as soon as the number is complete, with no re-scan —
-            about one in ten of its releases has no disc hash recorded, so this can find a match the scan
-            couldn't. Either way the UPC goes on the release, ready for the Contributions section.</li>
+            on the card. Riparr checks TheDiscDB by UPC as soon as the number is complete, without
+            re-scanning. About one in ten releases there has no disc hash, so the UPC can find a match the
+            scan missed. Either way the UPC is saved on the release for the Contributions section.</li>
     </ol>
     <p class="small text-muted mb-0">
-        Scans run server-side, so they keep going (and start!) with no browser open — the drive board
-        just shows whatever state each drive is in when you look. Auto-scanning can be turned off with
-        <code>AUTO_SCAN=false</code>; detection then still labels the card and scanning
-        becomes a per-drive button.
+        Scans run on the server, so they start and finish without a browser open. The drive board
+        shows where each drive is at when you look. To turn off auto-scanning, set
+        <code>AUTO_SCAN=false</code>. The card still shows which disc is in, and scanning becomes a
+        button on each drive.
     </p>
 </section>
 
@@ -157,9 +157,10 @@
     <p>
         Each title row has a <strong>Tracks</strong> expander for choosing which audio and subtitle
         <strong>languages</strong> to keep; video is always ripped. Selection is by language because
-        that's what the MakeMKV command-line supports — every track of a kept language comes along
-        (commentary, extra mixes, forced subs included), and each language lists its tracks so you can
-        see what's included. Picking one specific track within a language is a MakeMKV-GUI-only feature.
+        that's all the MakeMKV command line can do. Every track in a kept language comes along,
+        including commentary, extra mixes and forced subs, and each language lists its tracks so you
+        can see what you're getting. Picking a single track inside a language only works in the
+        MakeMKV app.
         The languages start from your <button type="button" class="linkish" @onclick='() => Ui.OpenSettings("tracks")'>Track selection</button> defaults and can be adjusted
         per title; on identified discs TheDiscDB's track names are shown alongside each track.
     </p>
@@ -176,11 +177,11 @@
 <section class="mb-5">
     <h2 id="multidisc" class="h3 border-bottom pb-1"><span class="kicker">Workflow · Step 3</span> Multi-disc sets</h2>
     <p>
-        Riparr rips <strong>one disc at a time</strong> — insert a disc, rip it, then insert the next.
-        For an <strong>identified</strong> set, the resolved release is carried over: when the next disc
-        auto-scans mid-set, the home page asks <em>"What's this next disc?"</em> — continue the set (the
-        disc maps against the same release with no re-lookup) or start a different release. The Review
-        screen lists every disc in the set and marks which are ripped.
+        Riparr rips <strong>one disc at a time</strong> per drive: insert a disc, rip it, then insert
+        the next. For an <strong>identified</strong> set, Riparr remembers the release. When the next
+        disc scans, the home page asks <em>"What's this next disc?"</em> You can carry on with the same
+        set (no new lookup needed) or start a different release. The Review screen lists every disc in
+        the set and marks the ones already ripped.
     </p>
     <p class="mb-0">
         For an <strong>unidentified</strong> set, each later disc joins the set automatically when it has the
@@ -198,10 +199,10 @@
         turn raw staged files into a named, library-ready release:
     </p>
     <ol>
-        <li><strong>Watch</strong> the staged titles (the ▶ play icon streams them straight to VLC — see below)
+        <li><strong>Watch</strong> the staged titles (the ▶ play icon streams them to VLC, see below)
             so you know which is the main feature, which are extras, etc.</li>
-        <li><strong>Fill in the release details</strong> — title, year, Movie vs TV series, UPC.</li>
-        <li><strong>Name each title.</strong> The Type-aware placeholders follow TheDiscDB conventions
+        <li><strong>Fill in the release details:</strong> title, year, movie or TV series, and UPC.</li>
+        <li><strong>Name each title.</strong> The placeholders change with the title's type and follow TheDiscDB conventions
             (main feature = the movie title; episodes carry Season/Episode; extras use their disc-menu name).
             Remove titles you don't want with the per-title toggle.</li>
         <li><strong>Split titles that hold several episodes.</strong> Some TV DVDs only carry episodes joined
@@ -214,18 +215,18 @@
             named after its episodes ("Pilot / Metamorphosis").</li>
         <li><strong>Promote to library.</strong> Once every kept title is named, the
             <strong>Promote to library</strong> button moves the files out of staging into your Movies/TV
-            folders with proper Plex/Jellyfin names. It's all-or-nothing and leaves a "Promoted" badge.</li>
+            folders with Plex/Jellyfin names. Either every file moves or none do, and the release gets a "Promoted" badge.</li>
     </ol>
     <p>
         <strong>Contributing to TheDiscDB (optional).</strong> After naming, you can submit the release so
         others' discs identify automatically. With your TheDiscDB session cookie saved in
         <button type="button" class="linkish" @onclick='() => Ui.OpenSettings("discdb")'>Settings</button>,
         <strong>Submit release to TheDiscDB</strong> creates one contribution with every disc, its titles,
-        and the MakeMKV log — no browser steps — leaving it <em>Pending</em> for you to review on
-        TheDiscDB. Without a cookie, a guided hand-off panel gives you copy-ready values to do the
-        create/identify steps in your logged-in browser, one disc at a time, while Riparr uploads the log. The
-        collapsible <em>"TheDiscDB naming conventions"</em> block documents the slug and title
-        rules; unusual slugs get a non-blocking warning.
+        and the MakeMKV log, all from Riparr. It shows up as <em>Pending</em> on TheDiscDB for you to
+        check. Without a cookie, Riparr shows the values to copy into TheDiscDB's own forms in your
+        browser, one disc at a time, and uploads the log for you. The <em>"TheDiscDB naming
+        conventions"</em> section explains the slug and title rules. An unusual slug gets a warning,
+        but you can still submit it.
     </p>
 </section>
 
@@ -235,9 +236,9 @@
     <p>
         Completed rips show a <strong>▶</strong> icon next to the file name in the home page's
         Contributions and Library sections. Clicking it downloads a one-line <code>.m3u</code> playlist
-        that opens the rip in VLC, streamed directly from Riparr with full seeking — local or across
-        your LAN, no copying required. The <strong>⧉</strong> icon copies the stream URL to paste
-        anywhere. Moved or deleted files hide their play links automatically.
+        that opens the rip in VLC, streamed from Riparr, and you can seek anywhere in it. It works on
+        the same machine or across your LAN without copying the file. The <strong>⧉</strong> icon
+        copies the stream URL. If a file has been moved or deleted, its play link goes away.
     </p>
 </section>
 
@@ -246,11 +247,11 @@
 <section class="mb-5">
     <h2 id="rips" class="h3 border-bottom pb-1"><span class="kicker">Reference</span> Rips &amp; the home page</h2>
     <p class="mb-0">
-        The <a href="">home page</a> is the whole workflow on one screen: the drive board up top (one
-        card per drive), then every release grouped by state — <strong>Active</strong> rips with live
-        progress, <strong>Contributions</strong> still needing naming, and the <strong>Library</strong>
-        of finished releases, each expandable to per-title output files, lengths, sizes, and play links.
-        It survives navigation and reconnects, so you can leave a rip running and check back.
+        Everything happens on the <a href="">home page</a>. The drive board is at the top with one card
+        per drive. Below it, releases are grouped into <strong>Active</strong> rips with live progress,
+        <strong>Contributions</strong> that still need naming, and the <strong>Library</strong> of
+        finished releases. Expand a release to see each title's file, length, size and play link. You
+        can leave the page while a rip runs and come back later.
     </p>
 </section>
 
@@ -258,23 +259,23 @@
 <section class="mb-5">
     <h2 id="search" class="h3 border-bottom pb-1"><span class="kicker">Reference</span> Search, barcodes &amp; box photos</h2>
     <p>
-        <a href="search">Search</a> (the magnifier in the top bar) answers “do I already have this?” — handy in a shop
-        full of used discs. Type a title, a UPC or an ASIN, or press <strong>Scan</strong> to read the barcode on the
+        <a href="search">Search</a> (the magnifier in the top bar) tells you whether you already have something,
+        which is useful when you're standing in a shop full of used discs. Type a title, a UPC or an ASIN, or press <strong>Scan</strong> to read the barcode on the
         box. Each result shows what Riparr has (the discs you've scanned or ripped, and their formats) and what Plex
         has (the resolutions of its files, and for TV the seasons and episode counts), with a verdict:
     </p>
     <ul>
-        <li><strong>On your wish list</strong> — wanted, and not yet owned the way the entry asks (see below). It
+        <li><strong>On your wish list:</strong> you want it and don't own it in the format the entry asks for (see below). It
             says when the box in your hand is the wrong format (“On your list, but you wanted 4K”) and which wanted
             seasons a set has (“Has S2–S3 from your list”).</li>
-        <li><strong>You have it</strong> — in Riparr or Plex, in a format at least as good.</li>
-        <li><strong>Upgrade</strong> — a scanned barcode is a better format than what you own (a 4K disc when Plex
+        <li><strong>You have it:</strong> it's in Riparr or Plex, in a format at least as good.</li>
+        <li><strong>Upgrade:</strong> the barcode you scanned is a better format than the one you own (a 4K disc when Plex
             has 1080p, a Blu-ray when you only have the DVD). Plex only knows a file's resolution, so formats are
             compared as SD (DVD), HD (Blu-ray) and 4K.</li>
-        <li><strong>Not in your library</strong> — a barcode TheDiscDB knows, which neither Riparr nor Plex has.</li>
+        <li><strong>Not in your library:</strong> TheDiscDB knows the barcode, but neither Riparr nor Plex has it.</li>
     </ul>
     <p>
-        A barcode is looked up in TheDiscDB to learn what it is. One TheDiscDB doesn't know is looked up on
+        Riparr looks a barcode up in TheDiscDB first. If TheDiscDB doesn't know it, Riparr tries
         <a href="https://www.upcitemdb.com/" target="_blank" rel="noopener">UPCitemdb</a> instead, and searched by the
         product name it gives (shop-listing words like “NEW SEALED” or “Widescreen” are dropped). UPCitemdb's free tier
         allows about 100 lookups a day; each UPC is looked up once and remembered. A paid key goes in
@@ -304,8 +305,8 @@
 
     <h5 class="mt-3">On your phone</h5>
     <p>
-        Open Riparr on the phone and use <strong>Add to Home Screen</strong> — it opens straight to the search, full
-        screen. Away from home, reach it over your VPN (WireGuard on a UniFi gateway, Tailscale, …). Don't open
+        Open Riparr on your phone and use <strong>Add to Home Screen</strong>. The icon opens straight to search,
+        full screen. Away from home, reach it over your VPN (WireGuard on a UniFi gateway, Tailscale, …). Don't open
         Riparr's port to the internet: it has no login.
     </p>
     <p>
@@ -315,19 +316,19 @@
         HTTPS without opening anything to the internet:
     </p>
     <ul class="small">
-        <li>Give Riparr a hostname that points at its <em>LAN</em> address — a free DuckDNS subdomain or a domain you
-            own — and get a Let's Encrypt certificate with a <strong>DNS challenge</strong> (it proves you own the name
+        <li>Give Riparr a hostname that points at its <em>LAN</em> address (a free DuckDNS subdomain or a domain you
+            own) and get a Let's Encrypt certificate with a <strong>DNS challenge</strong> (it proves you own the name
             through DNS, so no port is opened).</li>
         <li>Put a reverse proxy in front of Riparr with that certificate: Nginx Proxy Manager, SWAG or Caddy (all in
-            Unraid's Community Apps). Turn on <strong>WebSocket support</strong> — Riparr's pages need it.</li>
+            Unraid's Community Apps). Turn on <strong>WebSocket support</strong>, because Riparr's pages need it.</li>
         <li>If the name doesn't resolve over the VPN, add it as a local DNS record on the gateway (UniFi: Settings →
             Routing → DNS) and make sure VPN clients use the gateway for DNS.</li>
     </ul>
 
     <h5 class="mt-3">Box photos</h5>
     <p class="mb-0">
-        A release's editor (Contributions) has a front and a back cover, each with <strong>Take photo</strong> — on a
-        phone it opens the camera — and <strong>Upload image</strong>. Search results link to a phone-sized page for
+        A release's editor (Contributions) has a front and a back cover, each with <strong>Take photo</strong> (on a
+        phone it opens the camera) and <strong>Upload image</strong>. Search results link to a phone-sized page for
         the same two photos (<strong>Photos</strong>), and a photo saved on one device shows up on any other that has
         the release open. A new photo opens a crop step first: drag the corners to the edges of the box (pinch or
         scroll to zoom), then <strong>Save</strong>. The crop starts on the box when it stands out from a plain
@@ -341,51 +342,51 @@
 @* ---------------- Settings ---------------- *@
 <section class="mb-5">
     <h2 id="settings" class="h3 border-bottom pb-1"><span class="kicker">Reference</span> Settings</h2>
-    <p><button type="button" class="linkish" @onclick="() => Ui.OpenSettings()">Settings</button> opens as a dialog over whatever you're doing — from the gear in the top bar, or contextual links like that one. Every change saves automatically as you edit (no Save button, no restart) and is stored in Riparr's database under the data directory. A setting fixed by an environment variable (e.g. <code>PLEX_TOKEN</code>) shows as locked; <a href="docs#env">Environment variables</a> lists them.</p>
+    <p><button type="button" class="linkish" @onclick="() => Ui.OpenSettings()">Settings</button> opens as a dialog on top of the current page, from the gear in the top bar or from links like that one. Changes save as you type, with no Save button and no restart, and are stored in Riparr's database in the data folder. A setting fixed by an environment variable (e.g. <code>PLEX_TOKEN</code>) shows as locked; <a href="docs#env">Environment variables</a> lists them.</p>
 
     <div class="table-responsive">
         <table class="table table-sm">
             <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
             <tbody>
                 <tr>
-                    <td><strong>MakeMKV — Executable path</strong></td>
-                    <td>Path to <code>makemkvcon</code>. Blank auto-resolves per platform.</td>
+                    <td><strong>MakeMKV: Executable path</strong></td>
+                    <td>Path to <code>makemkvcon</code>. Leave it blank and Riparr finds it for your platform.</td>
                 </tr>
                 <tr>
-                    <td><strong>MakeMKV — Minimum title length</strong></td>
-                    <td>Titles shorter than this many seconds are ignored (MakeMKV <code>--minlength</code>) — filters out menus and stubs.</td>
+                    <td><strong>MakeMKV: Minimum title length</strong></td>
+                    <td>Titles shorter than this many seconds are skipped (MakeMKV <code>--minlength</code>). This keeps menus and short clips out.</td>
                 </tr>
                 <tr>
-                    <td><strong>MakeMKV — Version</strong></td>
+                    <td><strong>MakeMKV: Version</strong></td>
                     <td>Docker only, and read-only here: the installed version and what the last restart did. Choose the version with <code>MAKEMKV_VERSION</code> (see <a href="docs#deploy">Deployment</a>).</td>
                 </tr>
                 <tr>
-                    <td><strong>Output — Movie library</strong></td>
-                    <td>Folder Plex/Jellyfin watches for movies. Must already exist.</td>
+                    <td><strong>Output: Movie library</strong></td>
+                    <td>The folder Plex/Jellyfin watches for movies. It must already exist.</td>
                 </tr>
                 <tr>
-                    <td><strong>Output — TV library</strong></td>
-                    <td>Folder Plex/Jellyfin watches for TV series. Must already exist.</td>
+                    <td><strong>Output: TV library</strong></td>
+                    <td>The folder Plex/Jellyfin watches for TV series. It must already exist.</td>
                 </tr>
                 <tr>
-                    <td><strong>Output — Identify staging</strong></td>
-                    <td>Temp space for unidentified rips awaiting naming. Created automatically.</td>
+                    <td><strong>Output: Identify staging</strong></td>
+                    <td>Where unidentified rips wait until you name them. Riparr creates it if needed.</td>
                 </tr>
                 <tr>
                     <td><strong>Track selection</strong></td>
-                    <td>Default audio/subtitle languages a rip keeps (select-all-languages, preferred languages, keep-unknown-language audio, subtitle mode). Seeds the per-title language checkboxes on the Review screen.</td>
+                    <td>Which audio and subtitle languages a rip keeps by default (all languages, preferred languages, audio with no language set, subtitle mode). These are the starting checkboxes for each title on the Review screen.</td>
                 </tr>
                 <tr>
                     <td><strong>Naming templates</strong></td>
-                    <td>Sonarr/Radarr-style format tokens for movie/series folders and files, each with a live preview. See tokens below.</td>
+                    <td>Sonarr/Radarr-style tokens for movie and series folders and files, each with a live preview. The tokens are listed below.</td>
                 </tr>
                 <tr>
-                    <td><strong>Plex — Sign in with Plex</strong></td>
-                    <td>Lets <a href="search">Search</a> check what's in Plex: sign in on Plex's own page and Riparr finds your server's address itself. Read-only; not signed in leaves Plex out.</td>
+                    <td><strong>Plex: Sign in with Plex</strong></td>
+                    <td>Lets <a href="search">Search</a> check what's in Plex. You sign in on Plex's own page and Riparr finds your server's address. Riparr only reads from Plex. If you don't sign in, Search leaves Plex out.</td>
                 </tr>
                 <tr>
-                    <td><strong>TheDiscDB — API / Image URLs</strong></td>
-                    <td>Endpoints for identification and cover art. Defaults point at TheDiscDB; change only if self-hosting.</td>
+                    <td><strong>TheDiscDB: API / Image URLs</strong></td>
+                    <td>Where Riparr looks up discs and cover art. The defaults point at TheDiscDB. Only change them if you host your own copy.</td>
                 </tr>
             </tbody>
         </table>
@@ -398,8 +399,8 @@
         <code>{Series Title}</code>, <code>{Series Year}</code>, <code>{Season}</code>,
         <code>{Episode}</code>, <code>{Episode Title}</code>. Add <code>:00</code> to zero-pad a number
         (e.g. <code>{Season:00}</code>), and wrap a separator like <code>{ - {Edition}}</code> so it
-        disappears when the token is empty. <code>{Edition}</code> becomes a Plex/Jellyfin edition tag —
-        it's filled from the cut on a multi-cut disc (e.g. <code>{edition-Unrated}</code>) or the
+        disappears when the token is empty. <code>{Edition}</code> becomes a Plex/Jellyfin edition tag.
+        It's filled from the cut on a multi-cut disc (e.g. <code>{edition-Unrated}</code>) or the
         resolution on a 4K+Blu-ray combo.
     </p>
 </section>
@@ -472,13 +473,13 @@
         <div class="tshoot-card">
             <p class="sym">No optical drive detected</p>
             <p class="fix">The drive board shows "No optical drive detected" and the health flyout reads
-                "Degraded — no optical drive available". Verify the drive is connected and, on Linux/Docker, that it's passed through and the
-                container user has access.</p>
+                "Degraded: no optical drive available". Check the drive is connected. On Linux or Docker, also check it's passed
+                through and the container user can access it.</p>
         </div>
         <div class="tshoot-card">
             <p class="sym">Rip refuses: "library folder not found"</p>
-            <p class="fix">The Movie or TV library path in Settings doesn't exist on disk. Riparr never
-                creates library roots — create the folder (or fix the path) and try again.</p>
+            <p class="fix">The Movie or TV library path in Settings doesn't exist on disk. Riparr won't
+                create library folders itself, so create the folder (or fix the path) and try again.</p>
         </div>
         <div class="tshoot-card">
             <p class="sym">A title failed to rip</p>
@@ -492,7 +493,7 @@
                 Contributions row.</p>
         </div>
         <div class="tshoot-card">
-            <p class="sym">Can't promote — "unnamed" badge</p>
+            <p class="sym">Can't promote: "unnamed" badge</p>
             <p class="fix">Every kept title must have a name (and TV episodes need Season/Episode) before
                 <em>Promote to library</em> is enabled. Name the flagged titles on the release's
                 Contributions row.</p>
