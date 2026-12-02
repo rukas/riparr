@@ -1,0 +1,14 @@
+@namespace Riparr.Web.Components.Settings
+@using Riparr.Core.Configuration
+
+@* The short environment variable that can also set this setting (PLEX_URL), shown quietly beside its label so
+   Docker and Unraid users can find it. Settings with only a long Riparr__ name show nothing. *@
+
+@if (SettingKeys.IsShortName(Name))
+{
+    <code class="env-tag" title="Can also be set with the @Name environment variable">@Name</code>
+}
+
+@code {
+    [Parameter] public string? Name { get; set; }
+}

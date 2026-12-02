@@ -1,9 +1,10 @@
 @namespace Riparr.Web.Components.Settings
 
-@* A single boolean setting with auto-save - the change commits immediately on toggle. *@
+@* A single boolean setting with auto-save: the change commits as soon as it's toggled. *@
 
 <div class="mb-3">
-    <div class="form-check">
+    <div class="d-flex align-items-start gap-2">
+    <div class="form-check mb-0">
         <input class="form-check-input" type="checkbox" id="@_id" @bind="_value" @bind:after="CommitAsync"
                disabled="@Locked" />
         <label class="form-check-label d-inline-flex align-items-center gap-2" for="@_id">
@@ -18,13 +19,15 @@
             }
         </label>
     </div>
+    <EnvTag Name="@(Locked ? null : EnvVar)" />
+    </div>
     @if (Hint is not null)
     {
         <div class="form-text">@Hint</div>
     }
     @if (Locked)
     {
-        <div class="form-text env-note">Set by environment variable <code>@EnvVar</code>. Unset it to edit here.</div>
+        <div class="form-text env-note">Set by the <code>@EnvVar</code> environment variable, so it can't be changed here.</div>
     }
 </div>
 

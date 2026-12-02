@@ -80,6 +80,28 @@
                 }
             };
         })();
+
+        // Copy text, returning whether it worked. The Clipboard API only exists on HTTPS and localhost, and
+        // Riparr is usually opened over plain http on the LAN, so fall back to the older select-and-copy.
+        window.riparrCopy = async text => {
+            try {
+                if (navigator.clipboard && window.isSecureContext) {
+                    await navigator.clipboard.writeText(text);
+                    return true;
+                }
+            } catch { }
+            const area = document.createElement('textarea');
+            area.value = text;
+            area.setAttribute('readonly', '');
+            area.style.position = 'fixed';
+            area.style.opacity = '0';
+            document.body.appendChild(area);
+            area.select();
+            let ok = false;
+            try { ok = document.execCommand('copy'); } catch { }
+            area.remove();
+            return ok;
+        };
     </script>
     <ImportMap />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />

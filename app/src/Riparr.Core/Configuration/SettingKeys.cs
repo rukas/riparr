@@ -74,6 +74,11 @@ public static class SettingKeys
             ["Api:Key"] = "STATUS_API_KEY",
         };
 
+    private static readonly HashSet<string> ShortNameSet = new(ShortNames.Values, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Whether a variable name is one of the short names (<c>PLEX_TOKEN</c>, not <c>Riparr__Plex__Token</c>).</summary>
+    public static bool IsShortName(string? name) => name is not null && ShortNameSet.Contains(name);
+
     /// <summary>The long environment variable name for a settings sub-key, using the default double-underscore
     /// hierarchy separator (e.g. <c>Output:MoviesPath</c> → <c>Riparr__Output__MoviesPath</c>).</summary>
     public static string LongEnvVarName(string subKey) =>

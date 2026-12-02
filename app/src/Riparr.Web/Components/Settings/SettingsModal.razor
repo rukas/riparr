@@ -30,7 +30,7 @@
         <header class="settings-dialog-head">
             <div>
                 <h2 class="settings-dialog-title">Settings</h2>
-                <p class="settings-dialog-sub">Saved in Riparr's database. Changes apply right away, no restart needed.</p>
+                <p class="settings-dialog-sub">Changes take effect right away, without a restart.</p>
             </div>
             <div class="settings-dialog-head-right">
                 <div class="autosave-hint" aria-live="polite">
@@ -59,14 +59,14 @@
     {
         <h3 class="panel-title">Library</h3>
         <p class="text-secondary panel-lede">
-            Where finished rips go, i.e. the folders your media server watches. Riparr won't create these
-            folders, so a typo in the path can't start a library Plex never sees.
+            Where finished rips go: the folders your media server watches. Riparr won't create these folders,
+            so a typo can't start a library Plex never sees.
         </p>
 
         <SettingText Label="Movie library" Value="@_opts.Output.MoviesPath" Mono
                      Locked="@Locked("Output:MoviesPath")" EnvVar="@Env("Output:MoviesPath")"
                      OnCommit='v => Save("Output:MoviesPath", v)'>
-            <Hint>The folder your media server watches for movies. Absolute (e.g. <code>C:\Media\Movies</code>) or relative to the working directory. Must already exist.</Hint>
+            <Hint>The folder your media server watches for movies. A full path like <code>C:\Media\Movies</code>, or one relative to the folder Riparr runs in. The folder must already exist.</Hint>
             <Warning>
                 @if (MissingDir(_opts.Output.MoviesPath) is { } p)
                 {
@@ -90,7 +90,7 @@
         <SettingText Label="Identify staging" Value="@_opts.Output.IdentifyPath" Mono
                      Locked="@Locked("Output:IdentifyPath")" EnvVar="@Env("Output:IdentifyPath")"
                      OnCommit='v => Save("Output:IdentifyPath", v)'>
-            <Hint>Temporary space where unidentified discs are ripped for watching and naming. Created automatically; files move to the library via <em>Promote to library</em> on the Contributions page.</Hint>
+            <Hint>Where discs Riparr can't identify are ripped, so you can watch and name them. Riparr creates this folder. Files move to the library when you press <em>Promote to library</em> on the Contributions page.</Hint>
         </SettingText>
 
         <h4 class="settings-subhead">Rip guardrails</h4>
@@ -104,7 +104,7 @@
                        Value="@_opts.Output.SkipCoverImageCopy"
                        Locked="@Locked("Output:SkipCoverImageCopy")" EnvVar="@Env("Output:SkipCoverImageCopy")"
                        OnCommit='v => SaveBool("Output:SkipCoverImageCopy", v)'>
-            <Hint>Don't download <code>front.jpg</code> alongside the rip.</Hint>
+            <Hint>Don't save <code>front.jpg</code> next to the ripped files.</Hint>
         </SettingToggle>
     }
 
@@ -112,19 +112,19 @@
     else if (_tab == "makemkv")
     {
         <h3 class="panel-title">MakeMKV</h3>
-        <p class="text-secondary panel-lede">How Riparr talks to the MakeMKV command-line ripper.</p>
+        <p class="text-secondary panel-lede">Riparr rips with <code>makemkvcon</code>, MakeMKV's command-line tool.</p>
 
         <SettingText Label="Executable path" Value="@_opts.MakeMkv.ExecutablePath" Mono
-                     Placeholder="blank = platform default (makemkvcon / makemkvcon64.exe)"
+                     Placeholder="Blank finds makemkvcon on its own"
                      Locked="@Locked("MakeMkv:ExecutablePath")" EnvVar="@Env("MakeMkv:ExecutablePath")"
                      OnCommit='v => Save("MakeMkv:ExecutablePath", v)'>
-            <Hint>Leave blank to auto-resolve per platform.</Hint>
+            <Hint>Leave blank and Riparr looks for <code>makemkvcon64.exe</code> on Windows, or <code>makemkvcon</code> elsewhere.</Hint>
         </SettingText>
 
         <SettingText Label="Minimum title length (seconds)" Type="number" Value="@Fmt(_opts.MakeMkv.MinLengthSeconds)"
                      Locked="@Locked("MakeMkv:MinLengthSeconds")" EnvVar="@Env("MakeMkv:MinLengthSeconds")"
                      OnCommit='v => SaveNumber("MakeMkv:MinLengthSeconds", v)'>
-            <Hint>Titles shorter than this are ignored (MakeMKV <code>--minlength</code>). Filters out menu loops and short filler.</Hint>
+            <Hint>Titles shorter than this are skipped (MakeMKV's <code>--minlength</code>), which leaves out menu loops and short clips.</Hint>
         </SettingText>
 
         <h4 class="settings-subhead">Version</h4>
@@ -132,7 +132,7 @@
 
         <h4 class="settings-subhead">Other tools</h4>
         <SettingText Label="ffmpeg path" Value="@_opts.Tools.FfmpegPath" Mono
-                     Placeholder="blank = ffmpeg on PATH"
+                     Placeholder="Blank uses ffmpeg from PATH"
                      Locked="@Locked("Tools:FfmpegPath")" EnvVar="@Env("Tools:FfmpegPath")"
                      OnCommit='v => Save("Tools:FfmpegPath", v)'>
             <Hint>Used for contact sheets of unidentified rips. <code>ffprobe</code> must sit next to it. The Docker image includes both.</Hint>
@@ -160,7 +160,7 @@
         <SettingText Label="Preferred languages" Value="@_opts.Tracks.PreferredAudioLanguages"
                      Locked="@Locked("Tracks:PreferredAudioLanguages")" EnvVar="@Env("Tracks:PreferredAudioLanguages")"
                      OnCommit='v => Save("Tracks:PreferredAudioLanguages", v)'>
-            <Hint>ISO 639-2 codes, comma-separated (e.g. <code>eng, jpn</code>). Blank keeps every language.</Hint>
+            <Hint>ISO 639-2 codes, comma-separated, like <code>eng, jpn</code>. Blank keeps every language.</Hint>
         </SettingText>
         <SettingToggle Label="Keep audio with no language tag"
                        Value="@_opts.Tracks.KeepUnknownLanguageAudio"
@@ -177,6 +177,10 @@
                 {
                     <span class="lock" title="Locked by an environment variable">🔒</span>
                 }
+                else
+                {
+                    <EnvTag Name="@Env("Tracks:SubtitleMode")" />
+                }
             </label>
             <select class="form-select" style="max-width: 20rem" value="@_opts.Tracks.SubtitleMode"
                     disabled="@Locked("Tracks:SubtitleMode")"
@@ -187,7 +191,7 @@
             </select>
             @if (Locked("Tracks:SubtitleMode"))
             {
-                <div class="form-text">Set by environment variable <code>@Env("Tracks:SubtitleMode")</code>. Unset it to edit here.</div>
+                <div class="form-text">Set by the <code>@Env("Tracks:SubtitleMode")</code> environment variable, so it can't be changed here.</div>
             }
         </div>
         <SettingText Label="Preferred languages" Value="@_opts.Tracks.PreferredSubtitleLanguages"
@@ -202,11 +206,11 @@
     {
         <h3 class="panel-title">Naming</h3>
         <p class="text-secondary panel-lede">
-            Sonarr / Radarr-style format tokens for Plex &amp; Jellyfin. Available:
+            Folder and file names for Plex and Jellyfin, built from tokens the way Sonarr and Radarr do it:
             <code>{Movie Title}</code>, <code>{Release Year}</code>, <code>{Edition}</code>,
             <code>{Series Title}</code>, <code>{Series Year}</code>, <code>{Season}</code>,
-            <code>{Episode}</code>, <code>{Episode Title}</code>. Add <code>:00</code> to zero-pad numbers,
-            and <code>{ - {Token}}</code> for a separator that disappears when the token is empty.
+            <code>{Episode}</code> and <code>{Episode Title}</code>. Add <code>:00</code> to pad a number with
+            zeros, and write <code>{ - {Token}}</code> for a separator that's dropped when the token is empty.
         </p>
 
         <h4 class="settings-subhead">Movies</h4>
@@ -242,7 +246,7 @@
     {
         <h3 class="panel-title">TheDiscDB</h3>
         <p class="text-secondary panel-lede">
-            Disc-metadata lookups and, optionally, contributing new discs back to the community catalogue.
+            Riparr looks discs up in TheDiscDB to name their titles, and can help you add the ones it doesn't have.
         </p>
 
         <SettingText Label="GraphQL API URL" Value="@_opts.DiscDb.ApiUrl" Mono
@@ -261,7 +265,7 @@
         <SettingText Label="Re-check interval (hours)" Type="number" Value="@Fmt(_opts.DiscDb.RecheckIntervalHours)"
                      Locked="@Locked("DiscDb:RecheckIntervalHours")" EnvVar="@Env("DiscDb:RecheckIntervalHours")"
                      OnCommit='v => SaveNumber("DiscDb:RecheckIntervalHours", v)'>
-            <Hint>Hours between re-checks (minimum 1). Please don't set this too low, TheDiscDB is a small community-run site.</Hint>
+            <Hint>Hours between re-checks, at least 1. TheDiscDB is a small community site, so please don't set this low.</Hint>
         </SettingText>
 
         <h4 class="settings-subhead">Contributing <span class="fw-normal text-secondary">(optional)</span></h4>
@@ -269,11 +273,16 @@
                      Placeholder="https://thediscdb.com"
                      Locked="@Locked("Contribution:BaseUrl")" EnvVar="@Env("Contribution:BaseUrl")"
                      OnCommit='v => Save("Contribution:BaseUrl", v)'>
-            <Hint>Host used for the contribute hand-off and the contribution GraphQL endpoint.</Hint>
+            <Hint>The TheDiscDB site that contributions are sent to.</Hint>
         </SettingText>
 
         <div class="mb-3">
-            <label class="form-label">Session cookie <span class="text-secondary fw-normal">(for submitting from Riparr)</span></label>
+            <label class="form-label d-flex align-items-center gap-2"><span>Session cookie <span class="text-secondary fw-normal">(for submitting from Riparr)</span></span>
+                @if (!Locked("Contribution:AuthCookie"))
+                {
+                    <EnvTag Name="@Env("Contribution:AuthCookie")" />
+                }
+            </label>
             @* Masked like the keys: a password-style box until Show, then the full value in a textarea. *@
             @if (Locked("Contribution:AuthCookie"))
             {
@@ -281,7 +290,7 @@
                     <input class="form-control" type="@(_showCookie ? "text" : "password")" value="@_opts.Contribution.AuthCookie" readonly aria-label="Session cookie" />
                     @CookieRevealButton
                 </div>
-                <div class="form-text">Set by environment variable <code>@Env("Contribution:AuthCookie")</code>.</div>
+                <div class="form-text">Set by the <code>@Env("Contribution:AuthCookie")</code> environment variable, so it can't be changed here.</div>
             }
             else
             {
@@ -302,10 +311,10 @@
                     @CookieRevealButton
                 </div>
                 <div class="form-text">
-                    Lets Riparr submit contributions for you, so you don't have to fill in TheDiscDB's forms yourself. Log in to TheDiscDB,
-                    open DevTools → Application → Cookies → copy the value of
-                    <code>.AspNetCore.Identity.Application</code>, and paste it here. It expires now and then. If a
-                    submit says the cookie was rejected, paste a new one.
+                    Lets Riparr submit contributions for you, so you don't have to go through them on TheDiscDB.
+                    Sign in to TheDiscDB, open your browser's developer tools, go to Application › Cookies, copy the
+                    value of <code>.AspNetCore.Identity.Application</code> and paste it here. It expires now and then.
+                    If a submit says the cookie was rejected, paste a new one.
                     @if (string.IsNullOrEmpty(_opts.Contribution.AuthCookie))
                     {
                         <span class="text-success fw-semibold">Not set.</span>
@@ -315,13 +324,13 @@
         </div>
 
         <SettingText Label="Cookie-sync token" Value="@_opts.Contribution.CookieSyncToken" Secret
-                     Placeholder="A shared secret you also paste into the extension"
+                     Placeholder="Any hard-to-guess text, also pasted into the extension"
                      Locked="@Locked("Contribution:CookieSyncToken")" EnvVar="@Env("Contribution:CookieSyncToken")"
                      OnCommit='v => Save("Contribution:CookieSyncToken", v)'>
             <Hint>
-                Optional. Lets the companion browser extension push a fresh cookie to <code>@EndpointPath</code>
-                whenever TheDiscDB renews your session, so you skip the manual copy-paste above. Blank keeps the
-                endpoint disabled (it returns 403 without a matching token). Pick any hard-to-guess string.
+                Optional. With this set, the Riparr browser extension sends a new cookie to
+                <code>@EndpointPath</code> whenever TheDiscDB renews your session, so you don't have to paste it
+                above. Leave blank to turn that off.
             </Hint>
         </SettingText>
     }
@@ -331,7 +340,7 @@
     {
         <h3 class="panel-title">TMDB</h3>
         <p class="text-secondary panel-lede">
-            Look up a title's TMDB id by name when assigning a contribution's external id, instead of pasting it.
+            Find a title's TMDB id by typing its name, instead of looking it up on the website and pasting it in.
         </p>
 
         <SettingText Label="API token" Value="@_opts.Tmdb.ApiReadAccessToken" Mono Secret
@@ -339,12 +348,12 @@
                      Locked="@Locked("Tmdb:ApiReadAccessToken")" EnvVar="@Env("Tmdb:ApiReadAccessToken")"
                      OnCommit='v => Save("Tmdb:ApiReadAccessToken", v)'>
             <Hint>
-                With a token set, typing in a release's <strong>Title</strong> box (or a box set's
-                <strong>Movie</strong> boxes) suggests TMDB matches you can pick to fill in the id, so you don't have to look it up.
-                Free to get: sign in at
-                <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">themoviedb.org → Settings → API ↗</a>,
-                then copy the <strong>API Read Access Token</strong> (the long v4 token, not the short v3 key).
-                Leave it blank to turn the suggestions off. You can still paste ids in yourself.
+                With a token, typing in a release's <strong>Title</strong> box (or a box set's
+                <strong>Movie</strong> boxes) suggests TMDB matches, and picking one fills in the id.
+                The token is free: sign in at
+                <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">themoviedb.org › Settings › API ↗</a>
+                and copy the <strong>API Read Access Token</strong> (the long v4 token, not the short v3 key).
+                Leave blank to turn suggestions off; you can still paste ids yourself.
                 @if (string.IsNullOrEmpty(_opts.Tmdb.ApiReadAccessToken))
                 {
                     <span class="text-success fw-semibold">Not set.</span>
@@ -415,7 +424,7 @@
             }
             @if (Locked("Plex:Token"))
             {
-                <div class="form-text">The token is set by environment variable <code>@Env("Plex:Token")</code>.</div>
+                <div class="form-text">The token is set by the <code>@Env("Plex:Token")</code> environment variable.</div>
             }
             else if (!string.IsNullOrEmpty(_opts.Plex.Token))
             {
@@ -434,10 +443,10 @@
                      Placeholder="http://192.168.1.10:32400"
                      Locked="@Locked("Plex:BaseUrl")" EnvVar="@Env("Plex:BaseUrl")"
                      OnCommit='v => Save("Plex:BaseUrl", v)'>
-            <Hint>Filled in when you sign in. Riparr picks the first address your server reports that it can
-                read the library through. Change it only if Riparr can't reach that one (Plex in a Docker container on bridge
-                networking can report an address only the container knows; use the server's LAN address and port
-                <code>32400</code>).</Hint>
+            <Hint>Filled in when you sign in, with the first address your server reports that Riparr can read the library
+                through. Only change it if Riparr can't reach that address. Plex in a Docker container on bridge networking
+                can report an address only the container knows; if so, use the server's LAN address and port
+                <code>32400</code>.</Hint>
         </SettingText>
 
         <SettingText Label="Refresh every (minutes)" Type="number" Min="1" Step="1" Value="@Fmt(_opts.Plex.RefreshMinutes)"
@@ -558,7 +567,7 @@
         <SettingToggle Label="Disc labels and menus" Value="@_opts.Features.DiscHints"
                        Locked="@Locked("Features:DiscHints")" EnvVar="@Env("Features:DiscHints")"
                        OnCommit='v => SaveBool("Features:DiscHints", v)'>
-            <Hint>Shows a Blu-ray's authoring labels (e.g. <code>SF_Trailer_01</code>) and "disc 1 of 2", and which DVD menu
+            <Hint>Shows a Blu-ray's authoring labels (like <code>SF_Trailer_01</code>) and "disc 1 of 2", and which DVD menu
                 button plays each title. Read from the disc at scan time (needs the disc mounted).</Hint>
         </SettingToggle>
 
@@ -622,7 +631,17 @@
         </SettingToggle>
 
         <div class="mb-3">
-            <label class="form-label small fw-semibold mb-1" for="aiProvider">Provider</label>
+            <label class="form-label small fw-semibold mb-1 d-flex align-items-center gap-2" for="aiProvider">
+                <span>Provider</span>
+                @if (Locked("Ai:Provider"))
+                {
+                    <span class="lock" title="Locked by an environment variable">🔒</span>
+                }
+                else
+                {
+                    <EnvTag Name="@Env("Ai:Provider")" />
+                }
+            </label>
             <select id="aiProvider" class="form-select form-select-sm" style="max-width: 16rem;"
                     value="@ai.Provider.Name" disabled="@Locked("Ai:Provider")"
                     @onchange='e => Save("Ai:Provider", e.Value?.ToString())'>
@@ -632,7 +651,11 @@
                 }
             </select>
             <div class="form-text">
-                Fills in the defaults below. <strong>Custom</strong> is any OpenAI-compatible server, e.g. a local
+                @if (Locked("Ai:Provider"))
+                {
+                    <span>Set by the <code>@Env("Ai:Provider")</code> environment variable, so it can't be changed here.</span>
+                }
+                Fills in the defaults below. <strong>Custom</strong> is any OpenAI-compatible server, like a local
                 Ollama (<code>http://host:11434/v1/</code>), llama.cpp or LM Studio.
                 @if (ai.Provider.Name == "Gemini")
                 {
@@ -643,7 +666,7 @@
         </div>
 
         <SettingText Label="API key" Value="@_opts.Ai.ApiKey" Mono Secret
-                     Placeholder="@(ai.Provider.KeyEnvVar is { } v ? $"{v} environment variable" : "optional for local servers")"
+                     Placeholder="@(ai.Provider.KeyEnvVar is { } v ? $"Blank uses {v}" : "Not needed for local servers")"
                      Locked="@Locked("Ai:ApiKey")" EnvVar="@Env("Ai:ApiKey")"
                      OnCommit='v => Save("Ai:ApiKey", v)'>
             <Hint>
@@ -712,7 +735,7 @@
         <SettingText Label="Requests per minute" Type="number" Min="0" Step="1" Value="@Fmt(_opts.Ai.RequestsPerMinute)"
                      Locked="@Locked("Ai:RequestsPerMinute")" EnvVar="@Env("Ai:RequestsPerMinute")"
                      OnCommit='v => SaveNumber("Ai:RequestsPerMinute", v)'>
-            <Hint>0 = the provider default (@ai.Provider.DefaultRequestsPerMinute). Rate-limit errors are retried after the delay the server asks for.</Hint>
+            <Hint>0 uses the provider's default (@ai.Provider.DefaultRequestsPerMinute). If the provider asks Riparr to slow down, it waits as long as asked and tries again.</Hint>
         </SettingText>
 
         <SettingToggle Label="Suggest names automatically" Value="@_opts.Ai.AutoSuggest"
@@ -739,7 +762,17 @@
 
         <h4 class="settings-subhead">TV episodes</h4>
         <div class="mb-3">
-            <label class="form-label small fw-semibold mb-1" for="aiSpeechModel">Speech model</label>
+            <label class="form-label small fw-semibold mb-1 d-flex align-items-center gap-2" for="aiSpeechModel">
+                <span>Speech model</span>
+                @if (Locked("Ai:SpeechModel"))
+                {
+                    <span class="lock" title="Locked by an environment variable">🔒</span>
+                }
+                else
+                {
+                    <EnvTag Name="@Env("Ai:SpeechModel")" />
+                }
+            </label>
             <select id="aiSpeechModel" class="form-select form-select-sm" style="max-width: 20rem;"
                     value="@(_opts.Ai.SpeechModel ?? "")" disabled="@Locked("Ai:SpeechModel")"
                     @onchange='e => Save("Ai:SpeechModel", e.Value?.ToString())'>
@@ -755,7 +788,7 @@
             </select>
             @if (Locked("Ai:SpeechModel"))
             {
-                <div class="form-text">Set by environment variable <code>@Env("Ai:SpeechModel")</code>. Unset it to edit here.</div>
+                <div class="form-text">Set by the <code>@Env("Ai:SpeechModel")</code> environment variable, so it can't be changed here.</div>
             }
             <div class="form-text">
                 For telling episodes apart when a title has <em>no subtitles</em>: a Whisper model transcribes a
@@ -1023,7 +1056,7 @@
         _opts = Options.CurrentValue;
         _plexServers = null;
         _plexMessageIsError = false;
-        _plexMessage = "Signed out. To revoke Riparr's access in Plex too, remove it under Settings → Authorized Devices on plex.tv.";
+        _plexMessage = "Signed out. To revoke Riparr's access in Plex too, remove it under Settings › Authorized Devices on plex.tv.";
     }
 
     private async Task ClosePlexPopupAsync()
