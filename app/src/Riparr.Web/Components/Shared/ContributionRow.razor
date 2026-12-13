@@ -1476,7 +1476,7 @@
     private bool Promoting => Promoter.IsPromoting(Release.Id);
 
     private string PromoteStatus => Promoter.ProgressFor(Release.Id) is { } p
-        ? $"Copying {p.FileName} ({p.Current}/{p.Total}) · {p.Percent}%{CopyRate(p)}…"
+        ? $"Copying {p.FileName} ({p.Current}/{p.Total}) · {p.Percent}%{CopyRate(p)}"
         : "Preparing…";
 
     // " · 112 MB/s, 6 min left" once a cross-volume copy has a rate; nothing for a same-volume rename.
