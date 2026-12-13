@@ -60,6 +60,37 @@ public class SplitChapterNamesTests
     }
 
     [Fact]
+    public void Short_chapters_after_the_last_episode_run_on_from_it_when_the_segment_map_shows_them()
+    {
+        // Like Pokémon Season 7 disc 1: the disc counts two tiny chapters after the last episode that the
+        // ripped file doesn't (so there are no starts to place by), and the segment map shows them apart.
+        var title = SplitTitle(chapters: 11, chapterStarts: [.. Starts]);
+        title.SegmentMap = "1-3,4-6,7-9,10,11";
+
+        var names = TitleSplit.ChapterNames(title)!;
+
+        Assert.Equal(11, names.Count);
+        Assert.Equal("S01E06 The Battle of the Badge", names[3]);
+        Assert.Equal("S01E07 It's Mr. Mime Time", names[6]);
+        Assert.Equal("S01E07 It's Mr. Mime Time (continued)", names[9]);
+        Assert.Equal("S01E07 It's Mr. Mime Time (continued)", names[10]);
+    }
+
+    [Theory]
+    [InlineData("")]                   // no map: the extra chapters could be anywhere
+    [InlineData("1-11")]               // one segment: nothing shows an episode starts where the split says
+    [InlineData("1-3,4-7,8-9,10,11")]  // the third episode doesn't start a segment
+    [InlineData("1-3,4-6,7-10,11")]    // the last episode runs into the extra chapters
+    [InlineData("1-3,4-6,7-9,10")]     // the map doesn't count every chapter
+    public void Extra_chapters_get_no_names_unless_the_segment_map_puts_them_after_the_last_episode(string segmentMap)
+    {
+        var title = SplitTitle(chapters: 11);
+        title.SegmentMap = segmentMap;
+
+        Assert.Null(TitleSplit.ChapterNames(title));
+    }
+
+    [Fact]
     public void Unnamed_episodes_still_mark_their_start()
     {
         var title = SplitTitle();

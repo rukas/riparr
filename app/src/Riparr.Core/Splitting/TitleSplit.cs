@@ -52,11 +52,15 @@ public static class TitleSplit
                 return i < 0 ? 0 : i;
             }).ToArray();
         }
-        else if (parts[0].FirstChapter == 1 && parts[^1].LastChapter == title.Chapters
-            && parts.Zip(parts.Skip(1)).All(x => x.Second.FirstChapter == x.First.LastChapter + 1))
+        else if (parts[0].FirstChapter == 1
+            && parts.Zip(parts.Skip(1)).All(x => x.Second.FirstChapter == x.First.LastChapter + 1)
+            && (parts[^1].LastChapter == title.Chapters || TrailsAfterLastPart(title, parts)))
         {
+            // Chapters past the last part are short pieces after the last episode (see TrailsAfterLastPart):
+            // they run on from it.
             owner = Enumerable.Range(1, title.Chapters)
-                .Select(c => parts.FindIndex(p => c >= p.FirstChapter && c <= p.LastChapter)).ToArray();
+                .Select(c => c > parts[^1].LastChapter ? parts.Count - 1
+                    : parts.FindIndex(p => c >= p.FirstChapter && c <= p.LastChapter)).ToArray();
         }
         else return null;
 
@@ -66,6 +70,33 @@ public static class TitleSplit
         return owner.Select((o, i) => i == 0 || owner[i - 1] != o
             ? Label(parts[o])
             : $"{Label(parts[o])} (continued)").ToList();
+    }
+
+    /// <summary>
+    /// Whether the disc's chapters past the split's last one are pieces after the last episode, so the
+    /// split's chapter numbers are the disc's for every episode. A DVD play-all often ends in one or two
+    /// near-empty chapters that the ripped file drops or the split's cleaned list leaves out (Pokémon
+    /// Season 7 disc 1: 42 chapters, segments "1-5,…,36-40,41,42", eight episodes over chapters 1–40).
+    /// The segment map, numbered in the disc's chapters, has to show it: a segment starts at every
+    /// episode's first chapter and right after the last episode, and the map counts all the chapters.
+    /// </summary>
+    private static bool TrailsAfterLastPart(ReleaseTitle title, IReadOnlyList<TitlePart> parts)
+    {
+        if (parts[^1].LastChapter >= title.Chapters) return false;
+        var segmentStarts = new HashSet<int>();
+        var last = 0;
+        foreach (var segment in title.SegmentMap.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var bounds = segment.Split('-');
+            if (bounds.Length > 2 || !int.TryParse(bounds[0], out var first)
+                || !int.TryParse(bounds[^1], out var end) || first != last + 1 || end < first)
+                return false; // not a run of chapters in order: can't tell where the disc's chapters are
+            segmentStarts.Add(first);
+            last = end;
+        }
+        return last == title.Chapters
+            && parts.All(p => segmentStarts.Contains(p.FirstChapter))
+            && segmentStarts.Contains(parts[^1].LastChapter + 1);
     }
 
     private static string Label(TitlePart part)
