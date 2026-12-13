@@ -17,28 +17,36 @@ It works in Chrome, Edge, Brave and other Chromium browsers. Firefox isn't suppo
 
 1. **In Riparr:** open **Settings → TheDiscDB**, enter a **Cookie-sync token** (any long, hard-to-guess
    text) and save. Until a token is set, Riparr ignores the extension.
-2. **Add the extension to your browser:** open `chrome://extensions` (or `edge://extensions`), turn on
-   **Developer mode**, click **Load unpacked**, and choose this `extension` folder.
-3. **Fill in the extension's settings:** click its toolbar icon and enter:
+2. **Get the extension:** in the same Settings tab, click **Download the extension** and unzip it to a folder
+   you'll keep. (It's also attached to each GitHub release, and it's the `extension` folder of this repository.)
+3. **Add it to your browser:** open `chrome://extensions` (or `edge://extensions`), turn on
+   **Developer mode**, click **Load unpacked**, and choose the `riparr-extension` folder.
+4. **Fill in the extension's settings:** click its toolbar icon and enter:
    - **Riparr URL**: the address you open Riparr at in this browser, such as
-     `http://your-server:5193` for Docker or `http://localhost:5193` when Riparr runs on this PC.
+     `http://your-server:5193` for Docker or `http://localhost:5193` when Riparr runs on this PC. A copy
+     downloaded from Riparr fills this in for you.
    - **Token**: the same text you entered in step 1.
 
    Click **Save**, and allow the browser to reach your Riparr address when it asks.
-4. **Sync:** sign in to TheDiscDB, then click **Sync now** in the extension. Riparr's TheDiscDB settings
+5. **Sync:** sign in to TheDiscDB, then click **Sync now** in the extension. Riparr's TheDiscDB settings
    now show that it has your login. From then on the extension updates it by itself whenever TheDiscDB
    renews your sign-in.
 
 ### Updating from an older copy
 
-If you loaded the extension before, open `chrome://extensions` and click the reload arrow on its card (or
-remove it and load this folder again). That picks up the Riparr icon and the Amazon helper. Your Riparr URL
-and token are kept.
+Unzip the new download over the same folder (or update your copy of the repository), then open
+`chrome://extensions` and click the reload arrow on the extension's card. Your Riparr URL, token and options
+are kept. Loading a different folder instead installs it as a separate extension, with its settings blank.
 
 ## The Amazon helper
 
-Turn it on with **Amazon helper** in the extension's popup. The browser asks to let the extension read
-Amazon's store pages; it reads only those, and only to show its bar.
+The extension's popup has two options under **Amazon helper**:
+
+- **Send a listing's ASIN, release date and box images to a Riparr release** turns the helper on. The browser
+  asks to let the extension read Amazon's store pages; turning it off takes that access back, and the
+  extension stops running on Amazon altogether.
+- **Also show a Riparr button on other DVD and Blu-ray listings** (on by default) adds the small button
+  described below. Turn it off to see the helper only on listings you open from Riparr.
 
 1. In Riparr's Contributions, open a release and click the search button next to **ASIN**. Amazon opens
    with the release's UPC searched.
@@ -52,8 +60,8 @@ Amazon's store pages; it reads only those, and only to show its bar.
 3. Click **Send to Riparr**. Riparr downloads the chosen images from Amazon itself and stores them like an
    uploaded cover. An open Contributions page shows the new values straight away.
 
-On any other DVD, Blu-ray or 4K listing, a small **Riparr** button sits in the corner. Click it to pick a
-release from the ones in Contributions and send to that instead.
+On any other DVD, Blu-ray or 4K listing, a small **Riparr** button sits in the corner (unless you turned it
+off). Click it to pick a release from the ones in Contributions and send to that instead.
 
 You can also skip the extension: paste the listing's link into the ASIN box and Riparr keeps just the ASIN.
 

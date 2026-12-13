@@ -3,8 +3,8 @@
 // - On a search page opened from Riparr's UPC search button, the address ends in #riparr-release=<id>: remember
 //   that release for this tab (Amazon never sees that part of the address).
 // - On a product page, show a bar that sends the listing's ASIN, release date and the box images the user picks
-//   to that release. With no release remembered, a disc's product page gets a small "Riparr" button instead,
-//   which opens the same bar with a list of releases to pick from.
+//   to that release. With no release remembered, a disc's product page gets a small "Riparr" button instead
+//   (unless the user turned that off in the popup), which opens the same bar with a list of releases to pick from.
 //
 // Everything Riparr-bound goes through the background worker, which holds the Riparr URL and token.
 (() => {
@@ -359,7 +359,7 @@
         return;
       }
     }
-    if (looksLikeDisc(pairs)) showPill();
+    if (context.showButton && looksLikeDisc(pairs)) showPill();
   }
 
   // Product details and the gallery are in the page's HTML, so they're there once it has loaded.

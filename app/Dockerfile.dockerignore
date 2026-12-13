@@ -1,0 +1,11 @@
+# The build context is the repository root (see the Dockerfile). Send only what the image is built from,
+# and force a clean restore/publish inside the image.
+*
+!app/Directory.Build.props
+!app/src/
+!app/makemkv.sha256
+!app/docker-entrypoint.sh
+!extension/
+**/bin/
+**/obj/
+**/.vs/

@@ -5,10 +5,12 @@ on:
     branches: [main]
     paths:
       - 'app/**'
+      - 'extension/**'
       - '.github/workflows/dotnet.yml'
   pull_request:
     paths:
       - 'app/**'
+      - 'extension/**'
       - '.github/workflows/dotnet.yml'
 
 jobs:

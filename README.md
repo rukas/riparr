@@ -346,7 +346,7 @@ dotnet build app/Riparr.slnx
 dotnet test  app/Riparr.slnx
 ```
 
-To build the Docker image yourself: `docker build -t riparr -f app/Dockerfile app`.
+To build the Docker image yourself: `docker build -t riparr -f app/Dockerfile .`.
 
 To build the Riparr Agent as one `RiparrAgent.exe` (no .NET install needed on the PC):
 

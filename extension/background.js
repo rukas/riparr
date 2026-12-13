@@ -159,10 +159,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           await chrome.storage.session.set({ [tabKey(tabId)]: msg.releaseId });
         }
         return { ok: true };
-      // amazon.js on a product page: which release (if any) this tab is for, and whether Riparr is set up.
+      // amazon.js on a product page: which release (if any) this tab is for, whether Riparr is set up, and whether
+      // to offer the Riparr button on other disc listings (the popup's second Amazon option).
       case "amazon:context": {
-        const { riparrUrl, token } = await chrome.storage.local.get(["riparrUrl", "token"]);
-        return { configured: Boolean(riparrUrl && token), releaseId: tabId === undefined ? null : await releaseForTab(tabId) };
+        const { riparrUrl, token, amazonButton } = await chrome.storage.local.get(["riparrUrl", "token", "amazonButton"]);
+        return {
+          configured: Boolean(riparrUrl && token),
+          releaseId: tabId === undefined ? null : await releaseForTab(tabId),
+          showButton: amazonButton !== false,
+        };
       }
       case "amazon:forget":
         if (tabId !== undefined) await chrome.storage.session.remove(tabKey(tabId));

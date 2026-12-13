@@ -5,6 +5,8 @@ name: Release
 #   - RiparrAgent.exe (the remote drive agent, win-x64)
 #   - riparr-<version>-win-x64.zip and riparr-<version>-linux-x64.tar.gz: self-contained builds of
 #     the web app, so people running Riparr without Docker don't need .NET installed.
+#   - riparr-extension-<version>.zip: the browser extension (also downloadable from Riparr's
+#     Settings -> TheDiscDB), for people who'd rather not take it from the running app.
 #   - riparr-<version>-win-x64.msi: installs that Windows build as the "Riparr" service
 #     (app/installer). MSI versions must be plain numbers, so tags like v1.2.3-beta fail this step.
 # The release is created once, up front, so the parallel upload jobs never race to create it.
@@ -183,14 +185,20 @@ jobs:
           # tar keeps the executable bit on Riparr.Web; a zip would lose it.
           tar -czf "$name.tar.gz" -C out "$name"
           echo "ARCHIVE=$name.tar.gz" >> "$GITHUB_ENV"
+          # The browser extension on its own, unpacking to one riparr-extension folder like the app's download.
+          cp -r extension out/riparr-extension
+          (cd out && zip -qr "../riparr-extension-$version.zip" riparr-extension)
+          echo "EXTENSION_ZIP=riparr-extension-$version.zip" >> "$GITHUB_ENV"
 
       - name: Attest
         uses: actions/attest@v4
         with:
-          subject-path: ${{ env.ARCHIVE }}
+          subject-path: |
+            ${{ env.ARCHIVE }}
+            ${{ env.EXTENSION_ZIP }}
 
       - name: Attach to the release
-        run: gh release upload "$TAG" "$ARCHIVE" --clobber
+        run: gh release upload "$TAG" "$ARCHIVE" "$EXTENSION_ZIP" --clobber
 
   # One checksum file for everything the jobs above attached, for people who'd rather compare a
   # hash than install the GitHub CLI. Built from the uploaded files, so it matches what users get.

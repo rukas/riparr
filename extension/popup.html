@@ -18,6 +18,7 @@
     .check input { width: auto; margin: 2px 0 0; }
     #amazonStatus { margin-top: 6px; font-size: 12px; min-height: 1.2em; }
     #amazonStatus.err { color: #b3261e; }
+    .check input:disabled + span { color: #999; }
   </style>
 </head>
 <body>
@@ -41,9 +42,14 @@
   <h2>Amazon helper</h2>
   <label class="check">
     <input id="amazon" type="checkbox" />
-    <span>On an Amazon disc listing, offer to send its ASIN, release date and box images to a Riparr release.</span>
+    <span>Send a listing's ASIN, release date and box images to a Riparr release</span>
   </label>
-  <div class="hint">Open a listing with the search button next to a release's ASIN in Riparr, and the helper already knows which release it's for.</div>
+  <div class="hint">Open a listing with the search button next to a release's ASIN in Riparr, and a bar on the listing already knows which release it's for.</div>
+  <label class="check">
+    <input id="amazonButton" type="checkbox" />
+    <span>Also show a Riparr button on other DVD and Blu-ray listings</span>
+  </label>
+  <div class="hint">The button lets you pick a release from Riparr's Contributions.</div>
   <div id="amazonStatus"></div>
 
   <script src="popup.js"></script>

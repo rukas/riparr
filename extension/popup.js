@@ -10,7 +10,20 @@ function showStatus(message, ok) {
 // Load saved config + last sync result.
 (async function init() {
   const { riparrUrl, token, lastSync } = await chrome.storage.local.get(["riparrUrl", "token", "lastSync"]);
-  if (riparrUrl) urlInput.value = riparrUrl;
+  if (riparrUrl) {
+    urlInput.value = riparrUrl;
+  } else {
+    // Downloaded from Riparr's Settings: the zip names the server it came from.
+    try {
+      const server = await (await fetch(chrome.runtime.getURL("riparr-server.json"))).json();
+      if (server?.riparrUrl) {
+        urlInput.value = server.riparrUrl;
+        showStatus("Riparr URL filled in from your download. Enter the token and click Save.", true);
+      }
+    } catch {
+      // Loaded from a copy of the repository: no file, nothing to fill in.
+    }
+  }
   if (token) tokenInput.value = token;
   if (lastSync) {
     const when = new Date(lastSync.at).toLocaleString();
@@ -61,6 +74,7 @@ const AMAZON_ORIGINS = [
   "amazon.com.au", "amazon.co.jp", "amazon.in",
 ].map((site) => `https://www.${site}/*`);
 const amazonBox = document.getElementById("amazon");
+const amazonButtonBox = document.getElementById("amazonButton");
 const amazonStatus = document.getElementById("amazonStatus");
 
 function showAmazonStatus(message, ok) {
@@ -70,16 +84,28 @@ function showAmazonStatus(message, ok) {
 
 (async function initAmazon() {
   amazonBox.checked = await chrome.permissions.contains({ origins: AMAZON_ORIGINS });
+  const { amazonButton } = await chrome.storage.local.get("amazonButton");
+  amazonButtonBox.checked = amazonButton !== false; // on unless turned off
+  amazonButtonBox.disabled = !amazonBox.checked;
 })();
+
+amazonButtonBox.addEventListener("change", async () => {
+  await chrome.storage.local.set({ amazonButton: amazonButtonBox.checked });
+  showAmazonStatus(amazonButtonBox.checked
+    ? "The Riparr button shows on DVD and Blu-ray listings."
+    : "The Riparr button is off. The bar still shows on listings opened from Riparr.", true);
+});
 
 amazonBox.addEventListener("change", async () => {
   if (amazonBox.checked) {
     // Must be asked from the click itself, so nothing is awaited before it.
     const granted = await chrome.permissions.request({ origins: AMAZON_ORIGINS });
     amazonBox.checked = granted;
+    amazonButtonBox.disabled = !granted;
     showAmazonStatus(granted ? "On. Reload any Amazon tabs that are already open." : "The browser didn't allow access to Amazon.", granted);
   } else {
     await chrome.permissions.remove({ origins: AMAZON_ORIGINS });
+    amazonButtonBox.disabled = true;
     showAmazonStatus("Off.", true);
   }
   await chrome.runtime.sendMessage({ type: "amazon:refresh" });

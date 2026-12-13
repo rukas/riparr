@@ -334,6 +334,32 @@
                 images to a release. Leave blank to turn both off.
             </Hint>
         </SettingText>
+
+        <h4 class="settings-subhead">Browser extension <span class="fw-normal text-secondary">(optional)</span></h4>
+        <p class="form-text mt-0">
+            The Riparr extension for Chrome, Edge and other Chromium browsers keeps the cookie above up to date, and its
+            Amazon helper sends a listing's ASIN, release date and box images to a release.
+        </p>
+        @if (Riparr.Web.Endpoints.ExtensionEndpoints.IsAvailable)
+        {
+            <a class="btn btn-sm btn-outline-secondary" href="@Riparr.Web.Endpoints.ExtensionEndpoints.DownloadPath.TrimStart('/')"
+               download="@Riparr.Web.Endpoints.ExtensionEndpoints.FileName" data-enhance-nav="false">
+                Download the extension (@Riparr.Web.Endpoints.ExtensionEndpoints.FileName)
+            </a>
+            <ol class="form-text mt-2 mb-0 ps-3">
+                <li>Unzip it to a folder you'll keep. The browser runs the extension from there.</li>
+                <li>Open <code>chrome://extensions</code> (or <code>edge://extensions</code>), turn on <strong>Developer mode</strong>,
+                    click <strong>Load unpacked</strong> and choose the <code>riparr-extension</code> folder. To update, unzip
+                    the new download over the same folder and click the extension's reload arrow.</li>
+                <li>Click the extension's icon. Its Riparr URL is already filled in; enter the cookie-sync token from above,
+                    click <strong>Save</strong>, and turn on the <strong>Amazon helper</strong> if you want it.</li>
+            </ol>
+        }
+        else
+        {
+            <p class="form-text mb-0">This copy of Riparr was built without the extension. Get it from the <code>extension</code>
+                folder of Riparr's GitHub repository.</p>
+        }
     }
 
     @* ─────────────── TMDB ─────────────── *@

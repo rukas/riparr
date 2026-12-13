@@ -1,7 +1,0 @@
-# Keep the build context small and force a clean restore/publish inside the image.
-**/bin/
-**/obj/
-**/.vs/
-tests/
-PLAN.md
-PROGRESS.md
