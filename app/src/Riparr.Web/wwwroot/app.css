@@ -251,6 +251,13 @@ h1:focus {
     border-radius: 2px;
 }
 
+/* Install as an app: the top-bar button and the docs' button show only while the browser offers to install
+   (App.razor sets html.pwa-installable). The docs' "already installed" line shows in the installed app. */
+html:not(.pwa-installable) .pwa-install-btn,
+html:not(.pwa-standalone) .pwa-standalone-only {
+    display: none !important;
+}
+
 /* Contact sheet thumbnail in the naming grid (3x3 frames; opens full size in a new tab). */
 .contact-sheet-thumb {
   width: 6.5rem;

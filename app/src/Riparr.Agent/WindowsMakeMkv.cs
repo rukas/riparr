@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.Win32;
 using Riparr.Agent.Core;
+using Riparr.Core.Agents;
 
 namespace Riparr.Agent;
 
@@ -77,7 +78,40 @@ public static class StartWithWindows
     public static void Set(bool on)
     {
         using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-        if (on) key.SetValue(ValueName, $"\"{Environment.ProcessPath}\" --tray");
+        if (on) key.SetValue(ValueName, Command(Environment.ProcessPath!));
         else key.DeleteValue(ValueName, throwOnMissingValue: false);
+    }
+
+    /// <summary>
+    /// When Start with Windows launches another copy of the agent that's gone or an older release (a newer
+    /// download was run from somewhere else, usually Downloads), launch this copy instead. Returns the copy it
+    /// replaced, or null when nothing changed. A dev build ("0.1.0") never takes over from a release.
+    /// </summary>
+    public static string? AdoptIfNewer()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
+        if (key?.GetValue(ValueName) is not string command || Environment.ProcessPath is not { } self) return null;
+        var target = ExePath(command);
+        if (target is null || string.Equals(target, self, StringComparison.OrdinalIgnoreCase)) return null;
+        if (File.Exists(target) && !AgentVersions.IsOutdated(ProductVersion(target), ProductVersion(self))) return null;
+        key.SetValue(ValueName, Command(self));
+        return target;
+    }
+
+    private static string Command(string exe) => $"\"{exe}\" --tray";
+
+    // The exe in a Run command: "C:\path\RiparrAgent.exe" --tray.
+    internal static string? ExePath(string command)
+    {
+        command = command.Trim();
+        if (!command.StartsWith('"')) return command.Split(' ', 2)[0] is { Length: > 0 } bare ? bare : null;
+        var end = command.IndexOf('"', 1);
+        return end > 1 ? command[1..end] : null;
+    }
+
+    private static string? ProductVersion(string exe)
+    {
+        try { return FileVersionInfo.GetVersionInfo(exe).ProductVersion; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 }

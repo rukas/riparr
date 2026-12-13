@@ -6,8 +6,9 @@ using Riparr.Core.Agents;
 namespace Riparr.Agent;
 
 /// <summary>
-/// The agent's window. A header with the Riparr logo, what the agent is doing, the server and an Open Riparr
-/// button sits over two tabs. <b>Status</b>: each drive with what's in it and a bar for its rip or upload, and
+/// The agent's window. A header with the Riparr logo, what the agent is doing, the server, the agent's version
+/// (with a link to download the server's version of the agent when this one is older) and an Open Riparr button
+/// sits over two tabs. <b>Status</b>: each drive with what's in it and a bar for its rip or upload, and
 /// this PC's staging space as a bar. It's read-only: discs are reviewed and ripped in Riparr itself.
 /// <b>Settings</b>: Connection (server address and token), This PC (name, staging folder, minimum free space),
 /// MakeMKV (this PC's path and licence key) and Startup, with Save pinned at the bottom. Sizes are laid out at
@@ -22,6 +23,9 @@ public sealed class MainForm : Form
     private readonly Label _dot = new() { AutoSize = true, Text = "●", Margin = new Padding(0, 1, 4, 0) };
     private readonly Label _server = new() { AutoSize = true, Margin = new Padding(0) };
     private readonly Label _serverDetail = new() { AutoSize = true, Margin = new Padding(0, 2, 0, 0) };
+    private readonly LinkLabel _version = new() { AutoSize = true, Margin = new Padding(0, 4, 0, 0), LinkBehavior = LinkBehavior.HoverUnderline };
+    private readonly ToolTip _versionTip = new();
+    private string? _versionShown;
     private readonly Button _openRiparr = new() { AutoSize = true, Text = "Open Riparr", Anchor = AnchorStyles.Right };
 
     // Status
@@ -120,6 +124,13 @@ public sealed class MainForm : Form
         };
         text.Controls.Add(title);
         text.Controls.Add(_serverDetail);
+        _version.ForeColor = Theme.Muted;
+        _version.LinkColor = _version.ActiveLinkColor = _version.VisitedLinkColor = Theme.AccentText;
+        _version.LinkClicked += (_, _) =>
+        {
+            if (_controller.Runtime?.Status.UpdateVersion is { } update) TrayContext.OpenUrl(AgentVersions.DownloadUrl(update));
+        };
+        text.Controls.Add(_version);
         header.Controls.Add(text);
 
         _openRiparr.Padding = new Padding(8, 2, 8, 2);
@@ -198,6 +209,8 @@ public sealed class MainForm : Form
             AgentConnectionState.Connected when ripping + uploading > 0 => $"Connected to {serverName} · {s.ServerUrl}",
             _ => $"{s.ServerUrl} · this PC is called {_controller.Settings.Name}",
         };
+
+        ShowVersion(s);
 
         _drives.SetRows(DriveRows(s));
         var uploads = UploadRows(s);
@@ -293,6 +306,29 @@ public sealed class MainForm : Form
             _uploads.Bounds = new Rectangle(inner.Left, top, inner.Width, Math.Max(0, Math.Min(_uploads.ContentHeight, inner.Bottom - top)));
         }
         _driveBox.Invalidate();
+    }
+
+    // "Riparr Agent 0.1.3", and when the server is a newer release, a link to download the agent that matches it.
+    private void ShowVersion(AgentStatus s)
+    {
+        var shown = $"{s.AgentVersion}|{s.UpdateVersion}";
+        if (shown == _versionShown) return;
+        _versionShown = shown;
+        var current = $"Riparr Agent {s.AgentVersion}";
+        if (s.UpdateVersion is { } update)
+        {
+            var link = $"Download agent {update}";
+            _version.Text = $"{current} · Riparr is on {update}: {link}";
+            _version.LinkArea = new LinkArea(_version.Text.Length - link.Length, link.Length);
+            _versionTip.SetToolTip(_version,
+                $"Downloads RiparrAgent.exe {update} from GitHub. Quit this agent from the tray, then run the new one; it keeps these settings.");
+        }
+        else
+        {
+            _version.Text = current;
+            _version.LinkArea = new LinkArea(0, 0);
+            _versionTip.SetToolTip(_version, null);
+        }
     }
 
     private static string Busy(int ripping, int uploading)

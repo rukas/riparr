@@ -74,13 +74,13 @@ public sealed class AgentRegistry
     }
 
     /// <summary>An agent said hello on a new connection. A newer connection replaces an older one.</summary>
-    public AgentWelcome Hello(string agentId, string connectionId, AgentHello hello, string serverName)
+    public AgentWelcome Hello(string agentId, string connectionId, AgentHello hello, string serverName, string? serverVersion = null)
     {
         if (hello.ProtocolVersion != AgentProtocol.Version)
         {
             return new AgentWelcome(false,
                 $"This agent speaks protocol {hello.ProtocolVersion}, the server {AgentProtocol.Version}. Update the "
-                + (hello.ProtocolVersion < AgentProtocol.Version ? "agent." : "server."), serverName);
+                + (hello.ProtocolVersion < AgentProtocol.Version ? "agent." : "server."), serverName, serverVersion);
         }
 
         var source = Source(agentId, hello.Name);
@@ -97,8 +97,13 @@ public sealed class AgentRegistry
         _catalog.AddOrReplace(new DriveSource(agentId, hello.Name, source, source));
         _store.Seen(agentId, hello.Name);
         _logger.LogInformation("Agent {Name} connected (agent {Version})", hello.Name, hello.AgentVersion);
+        if (AgentVersions.IsOutdated(hello.AgentVersion, serverVersion))
+        {
+            _logger.LogInformation("Agent {Name} is {Version}, older than this server's {ServerVersion}; it's offered the update",
+                hello.Name, hello.AgentVersion, serverVersion);
+        }
         Notify();
-        return new AgentWelcome(true, null, serverName);
+        return new AgentWelcome(true, null, serverName, serverVersion);
     }
 
     /// <summary>Remember how to close a live connection (the hub calls this as one opens).</summary>

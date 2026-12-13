@@ -47,6 +47,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     private AgentConnectionState _state = AgentConnectionState.Stopped;
     private string? _error;
     private string? _serverName;
+    private string? _serverVersion;
     private IReadOnlyList<OpticalDrive> _lastDrives = [];
     private IReadOnlyList<AgentDriveSummary> _summaries = [];
     private AgentSpace? _lastSpace;
@@ -99,7 +100,9 @@ public sealed partial class AgentRuntime : IAsyncDisposable
                     [.. _lastDrives.Select(d => new AgentDriveView(d.Index, d.Name, d.Description, d.HasMedia,
                         summaries.GetValueOrDefault(d.Index)))],
                     _lastSpace,
-                    [.. _ops.Values.Select(o => o.View())]);
+                    [.. _ops.Values.Select(o => o.View())],
+                    _agentVersion,
+                    AgentVersions.IsOutdated(_agentVersion, _serverVersion) ? AgentVersions.Clean(_serverVersion!) : null);
             }
         }
     }
@@ -199,6 +202,8 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         var hello = new AgentHello(AgentProtocol.Version, _settings.Name, _agentVersion,
             install.Present, install.Version, install.KeySet, space, _settings.OverlapUploads);
         var welcome = await connection.InvokeAsync<AgentWelcome>(AgentProtocol.ToServer.Hello, hello);
+        // Kept even when refused: an agent too old for the server's protocol still offers the download.
+        lock (_gate) _serverVersion = welcome.ServerVersion;
         if (!welcome.Accepted)
         {
             SetState(AgentConnectionState.Refused, welcome.Error);

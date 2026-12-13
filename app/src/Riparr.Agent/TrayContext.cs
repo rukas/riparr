@@ -1,11 +1,13 @@
 using System.Diagnostics;
 using Riparr.Agent.Core;
+using Riparr.Core.Agents;
 
 namespace Riparr.Agent;
 
 /// <summary>
 /// The agent's tray icon: the Riparr logo tile coloured by state (grey offline or not set up, violet connected,
-/// green busy, amber refused), a tooltip with what's happening, and a menu: Open, Open Riparr, Start with Windows, Quit.
+/// green busy, amber refused), a tooltip with what's happening, and a menu: Open, Open Riparr, Download agent (only
+/// while the server is a newer release than this agent), Start with Windows, Quit.
 /// Closing the window leaves the agent running here.
 /// </summary>
 public sealed class TrayContext : ApplicationContext
@@ -13,6 +15,7 @@ public sealed class TrayContext : ApplicationContext
     private readonly AgentController _controller;
     private readonly NotifyIcon _icon;
     private readonly ToolStripMenuItem _startWithWindows;
+    private readonly ToolStripMenuItem _download;
     private readonly System.Windows.Forms.Timer _refresh;
     private readonly Dictionary<Color, Icon> _icons = [];
     private MainForm? _window;
@@ -24,9 +27,17 @@ public sealed class TrayContext : ApplicationContext
         {
             Checked = StartWithWindows.IsOn,
         };
+        _download = new ToolStripMenuItem("Download agent", null, (_, _) =>
+        {
+            if (_controller.Runtime?.Status.UpdateVersion is { } update) OpenUrl(AgentVersions.DownloadUrl(update));
+        })
+        {
+            Visible = false,
+        };
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open", null, (_, _) => ShowWindow());
         menu.Items.Add("Open Riparr", null, (_, _) => OpenRiparr(_controller.Settings.ServerUrl));
+        menu.Items.Add(_download);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(_startWithWindows);
         menu.Items.Add(new ToolStripSeparator());
@@ -53,9 +64,12 @@ public sealed class TrayContext : ApplicationContext
         if (showWindow) ShowWindow();
     }
 
-    public static void OpenRiparr(string serverUrl)
+    public static void OpenRiparr(string serverUrl) => OpenUrl(serverUrl);
+
+    /// <summary>Open a web address in the default browser (for a download, the browser saves the file).</summary>
+    public static void OpenUrl(string address)
     {
-        if (!Uri.TryCreate(serverUrl, UriKind.Absolute, out var url)) return;
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var url)) return;
         Process.Start(new ProcessStartInfo(url.ToString()) { UseShellExecute = true });
     }
 
@@ -95,6 +109,8 @@ public sealed class TrayContext : ApplicationContext
         // The tray's tooltip is capped at 127 characters.
         _icon.Text = text.Length > 127 ? text[..124] + "..." : text;
         _startWithWindows.Checked = StartWithWindows.IsOn;
+        _download.Visible = status.UpdateVersion is not null;
+        if (status.UpdateVersion is { } update) _download.Text = $"Download agent {update}";
     }
 
     internal static (Color Color, string Text) Describe(AgentStatus status)
