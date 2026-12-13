@@ -580,6 +580,16 @@
                             </label>
                             <input class="form-control form-control-sm @Needed(release, "Release date")" type="date" value="@ReleaseDateInput(release)"
                                    @onchange="e => release.ReleaseDate = string.IsNullOrWhiteSpace(e.Value?.ToString()) ? null : e.Value!.ToString()" />
+                            @if (TmdbDiscDateSuggestion(release) is { } discDate)
+                            {
+                                @* TMDB's first disc release in this country: right for a first pressing, too early for a re-release. *@
+                                <div class="form-text mt-1"
+                                     title="TMDB's earliest disc release of this movie in @discDate.Country. A later edition of the same movie came out after this, so check the box.">
+                                    TMDB: first on disc @discDate.Date.ToString("MMM d, yyyy", System.Globalization.CultureInfo.InvariantCulture) (@discDate.Country@(discDate.Note is { } note ? $", {note}" : "")).
+                                    <button type="button" class="btn btn-sm btn-link p-0 align-baseline"
+                                            @onclick='() => release.ReleaseDate = discDate.Date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)'>Use it</button>
+                                </div>
+                            }
                         </div>
                         <div class="col-6 col-md-3">
                             <label class="form-label form-label-sm text-muted mb-1">UPC</label>
@@ -1518,6 +1528,12 @@
     // Looked up once the details are on screen, and again when the UPC changes. Cached per UPC by the client.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        await LookUpUpcAsync();
+        await LookUpTmdbDiscDateAsync();
+    }
+
+    private async Task LookUpUpcAsync()
+    {
         if (!_open || !WantsUpcLookup(Release) || Release.Upc == _upcLookupFor) return;
         var upc = Release.Upc;
         _upcLookupFor = upc;
@@ -1526,6 +1542,34 @@
         if (_upcLookupFor != upc) return;
         _upcLookup = result;
         StateHasChanged();
+    }
+
+    // ---- TMDB: a release date for a movie release that has none ----
+    // TMDB lists physical (disc) releases per country, not per edition, so this is offered, not filled in:
+    // a later re-release (an anniversary edition, a steelbook) would get the first disc release's date.
+    private string? _tmdbDateFor;
+    private TmdbPhysicalRelease? _tmdbDate;
+
+    private bool WantsTmdbDiscDate(Release release) =>
+        Tmdb.IsConfigured && !release.IsSeries && !release.IsBoxset
+        && !string.IsNullOrWhiteSpace(release.TmdbId) && string.IsNullOrWhiteSpace(release.ReleaseDate);
+
+    private TmdbPhysicalRelease? TmdbDiscDateSuggestion(Release release) =>
+        WantsTmdbDiscDate(release) && _tmdbDateFor == TmdbDateKey(release) ? _tmdbDate : null;
+
+    // The movie and the country picked for decide the suggestion, so a change to either asks again.
+    private static string TmdbDateKey(Release release) => $"{release.TmdbId?.Trim()}|{release.Locale}";
+
+    private async Task LookUpTmdbDiscDateAsync()
+    {
+        if (!_open || !WantsTmdbDiscDate(Release) || TmdbDateKey(Release) == _tmdbDateFor) return;
+        var key = TmdbDateKey(Release);
+        _tmdbDateFor = key;
+        _tmdbDate = null;
+        var releases = await Tmdb.GetPhysicalReleasesAsync(Release.TmdbId!.Trim());
+        if (_tmdbDateFor != key) return;
+        _tmdbDate = releases is null ? null : TmdbPhysicalReleases.Pick(releases, Release.Locale);
+        if (_tmdbDate is not null) StateHasChanged();
     }
 
     // Put UPCitemdb's cleaned title in a blank Title box, and show TMDB's matches for it under the box.
