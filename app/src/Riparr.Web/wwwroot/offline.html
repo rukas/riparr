@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#7c5cff" />
+    <title>Riparr - can't connect</title>
+    <!-- Shown by the service worker (sw.js) when Riparr can't be reached. Everything it needs is inline or
+         cached, because the server it would load from is the thing that's missing. -->
+    <style>
+        :root { color-scheme: light dark; }
+        body {
+            margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            background: #f6f6fa; color: #1d1f26;
+        }
+        @media (prefers-color-scheme: dark) { body { background: #12141a; color: #e6e7ec; } }
+        main { max-width: 22rem; padding: 2rem 1.5rem; text-align: center; }
+        img { width: 64px; height: 64px; }
+        h1 { font-size: 1.35rem; margin: 1rem 0 .5rem; }
+        p { line-height: 1.5; opacity: .8; margin: 0 0 1.5rem; }
+        button {
+            font: inherit; font-weight: 600; color: #fff; background: #7c5cff; border: 0; border-radius: .5rem;
+            padding: .6rem 1.4rem; cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <main>
+        <img src="icons/icon-192.png" alt="" />
+        <h1>Can't reach Riparr</h1>
+        <p>Check that you're on your home network or connected to your VPN, and that Riparr is running.</p>
+        <button type="button" onclick="location.reload()">Try again</button>
+    </main>
+    <script>
+        // Back on a network: try again without waiting for a tap.
+        window.addEventListener('online', () => location.reload());
+    </script>
+</body>
+</html>

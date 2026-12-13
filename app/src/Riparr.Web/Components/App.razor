@@ -106,12 +106,52 @@
     <ImportMap />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link rel="icon" type="image/png" href="favicon.png" />
-    @* "Add to Home Screen" opens the library search full-screen - the page you want in a shop. *@
+    @* Installed (or added to the home screen), Riparr opens the library search full-screen - the page you want
+       in a shop. iOS ignores the manifest's icons and uses apple-touch-icon: square, no transparency (iOS rounds
+       the corners itself and fills transparent pixels with black). *@
     <link rel="manifest" href="manifest.webmanifest" />
-    <link rel="apple-touch-icon" href="favicon.png" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Riparr" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#7c5cff" />
+    <script>
+        // Installing as an app. Browsers only allow it on a secure (https://) page, where navigator.serviceWorker
+        // exists; on a plain http:// LAN address this does nothing and Add to Home Screen makes a bookmark.
+        (function () {
+            const root = document.documentElement;
+            const standalone = () => window.matchMedia('(display-mode: standalone)').matches
+                || navigator.standalone === true;
+            if (standalone()) root.classList.add('pwa-standalone');
+            if ('serviceWorker' in navigator) {
+                window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => { }));
+            }
+            // Chrome and Edge (Android and desktop) offer installing through this event. Keep it, and show the
+            // Install buttons (html.pwa-installable in app.css) until it's used or the app is installed.
+            let deferred = null;
+            window.addEventListener('beforeinstallprompt', e => {
+                e.preventDefault();
+                deferred = e;
+                root.classList.add('pwa-installable');
+            });
+            window.addEventListener('appinstalled', () => {
+                deferred = null;
+                root.classList.remove('pwa-installable');
+            });
+            window.riparrInstall = {
+                prompt: async () => {
+                    if (!deferred) return false;
+                    const e = deferred;
+                    deferred = null;
+                    root.classList.remove('pwa-installable');
+                    await e.prompt();
+                    const choice = await e.userChoice;
+                    // Dismissed: the browser fires beforeinstallprompt again later, which brings the button back.
+                    return choice.outcome === 'accepted';
+                }
+            };
+        })();
+    </script>
     <HeadOutlet @rendermode="InteractiveServer" />
 </head>
 
