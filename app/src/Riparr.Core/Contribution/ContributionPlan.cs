@@ -57,7 +57,9 @@ public sealed record BoxsetPlan(
     string? RegionCode,
     string? CoverUrl);
 
-/// <summary>One title to be identified on the contributed disc, with its disc-summary "Type".</summary>
+/// <summary>One title to be identified on the contributed disc, with its disc-summary "Type".
+/// <see cref="ChapterNames"/> names every chapter (chapter 1 first) of a title split into episodes, so
+/// the submission records where each episode starts; null for any other title.</summary>
 public sealed record ContributionItem(
     int Index,
     string Name,
@@ -70,7 +72,8 @@ public sealed record ContributionItem(
     int SegmentCount,
     string SegmentMap,
     int? Season,
-    int? Episode);
+    int? Episode,
+    IReadOnlyList<string>? ChapterNames = null);
 
 /// <summary>Builds a <see cref="ContributionPlan"/> hand-off view model from a persisted release.</summary>
 public static partial class ContributionPlanBuilder
@@ -98,7 +101,8 @@ public static partial class ContributionPlanBuilder
                 SegmentCount: SegmentCount(t.SegmentMap),
                 SegmentMap: t.SegmentMap,
                 Season: t.Season,
-                Episode: t.Episode))
+                Episode: t.Episode,
+                ChapterNames: Splitting.TitleSplit.ChapterNames(t)))
             .ToList();
 
         return new ContributionPlan(

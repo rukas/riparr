@@ -13,7 +13,7 @@ namespace Riparr.Infrastructure.DiscDb;
 
 /// <summary>
 /// Talks to TheDiscDB's contribution flow. <see cref="SubmitContributionAsync"/> drives the
-/// authenticated GraphQL mutations (createContribution → createDisc → addItemToDisc) by replaying the
+/// authenticated GraphQL mutations (createContribution → createDisc → addItemToDisc, then addChapterToItem for a title split into episodes) by replaying the
 /// user's captured session cookie, then uploads the raw MakeMKV log via the anonymous log endpoint.
 /// The server re-parses the uploaded log and recomputes the disc hash, so the mutations only carry
 /// identity + the per-title summary, not the log itself.
@@ -112,6 +112,21 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
                     new { input = BuildItemInput(cid!, did!, item, serverTitle) },
                     "addItemToDisc", "userContributionDiscItem", ct);
                 if (!r.Ok) return (new(false, r.Error, ContributionId: cid, DiscId: did, CookieExpired: r.CookieExpired), resuming && IsStaleResumeCode(r.Code));
+
+                // 6. A title split into episodes names its chapters, so the next person ripping the disc
+                //    sees where each episode starts. Only when the names line up with the server's own
+                //    chapter count; addChapterToItem upserts by (1-based) index, so a re-run is harmless.
+                if (ChaptersToName(item, serverTitle) is { } names)
+                {
+                    for (var i = 0; i < names.Count; i++)
+                    {
+                        var c = await MutateAsync(
+                            "mutation($input: AddChapterToItemInput!){ addChapterToItem(input:$input){ userContributionChapter{ encodedId } errors{ code:__typename ... on Error{ message } } } }",
+                            new { input = new { contributionId = cid, discId = did, itemId = r.Id, chapterIndex = i + 1, chapterName = names[i] } },
+                            "addChapterToItem", "userContributionChapter", ct);
+                        if (!c.Ok) return (new(false, c.Error, ContributionId: cid, DiscId: did, CookieExpired: c.CookieExpired), false);
+                    }
+                }
             }
 
             return (new(true, null, cid, did), false);
@@ -324,6 +339,11 @@ public sealed class DiscDbContributionClient(HttpClient http, IOptionsMonitor<Ri
         season = item.Season?.ToString(),
         episode = item.Episode?.ToString(),
     };
+
+    // The chapter names to send for an item: a split title's, when there's one per chapter of the title as
+    // the server parsed it (a mismatch would put episode starts on the wrong chapters, so none are sent).
+    private static IReadOnlyList<string>? ChaptersToName(ContributionItem item, ServerTitle? server) =>
+        item.ChapterNames is { Count: > 0 } names && names.Count == (server?.ChapterCount ?? item.Chapters) ? names : null;
 
     /// <summary>
     /// Resolve one <c>createContribution</c> image (<paramref name="side"/> "front" or "back"), mirroring the
