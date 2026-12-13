@@ -20,6 +20,8 @@ namespace Riparr.Infrastructure.Jobs;
 /// For each job it writes the metadata files, rips each selected title via
 /// <see cref="IMakeMkvClient"/> into a per-job staging folder (moving MakeMKV's
 /// <c>title*.mkv</c> output to the resolved Plex name with file-unlock polling), then ejects.
+/// A job lets go of its drive as soon as the disc is out: when a Riparr Agent is still uploading the last titles
+/// after ejecting, the next job on that drive starts ripping while those uploads finish.
 /// </summary>
 public sealed partial class RipJobWorker(
     IRipJobQueue queue,
@@ -37,8 +39,11 @@ public sealed partial class RipJobWorker(
     RipQueuePause? pause = null,
     ICoverStore? covers = null) : BackgroundService
 {
-    // Tail of the processing chain per drive index; touched only from the dispatcher loop.
+    // Per drive index, when the last job queued for it lets go of the drive; touched only from the dispatcher loop.
     private readonly Dictionary<int, Task> _driveTails = [];
+
+    // Every job not yet finished, uploads included (a job can outlive its hold on the drive); dispatcher loop only.
+    private readonly List<Task> _running = [];
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -55,14 +60,33 @@ public sealed partial class RipJobWorker(
             }
 
             var tail = _driveTails.GetValueOrDefault(job.DriveIndex, Task.CompletedTask);
-            _driveTails[job.DriveIndex] = RunAfterAsync(tail, job, stoppingToken);
+            var driveFree = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _running.RemoveAll(t => t.IsCompleted);
+            _running.Add(RunAfterAsync(tail, job, driveFree, stoppingToken));
+            _driveTails[job.DriveIndex] = driveFree.Task;
         }
 
         // Drain in-flight rips on shutdown (bounded: stoppingToken flows into every rip).
-        await Task.WhenAll(_driveTails.Values);
+        await Task.WhenAll(_running);
     }
 
-    private async Task RunAfterAsync(Task previous, RipJob job, CancellationToken stoppingToken)
+    /// <summary>
+    /// Run <paramref name="job"/> once the job before it on the drive has let go of the drive. <paramref name="driveFree"/>
+    /// completes when this one does: as soon as its disc is out (an agent still uploading), else when it ends.
+    /// </summary>
+    private async Task RunAfterAsync(Task previous, RipJob job, TaskCompletionSource driveFree, CancellationToken stoppingToken)
+    {
+        try
+        {
+            await RunJobAsync(previous, job, driveFree, stoppingToken);
+        }
+        finally
+        {
+            driveFree.TrySetResult();
+        }
+    }
+
+    private async Task RunJobAsync(Task previous, RipJob job, TaskCompletionSource driveFree, CancellationToken stoppingToken)
     {
         // The drive's chain must never break: a job that faulted is already recorded (below), and the next
         // one still gets its turn.
@@ -82,7 +106,7 @@ public sealed partial class RipJobWorker(
 
         try
         {
-            await ProcessJobAsync(job, linked.Token);
+            await ProcessJobAsync(job, driveFree, linked.Token);
         }
         catch (Exception ex)
         {
@@ -108,7 +132,7 @@ public sealed partial class RipJobWorker(
         }
     }
 
-    private async Task ProcessJobAsync(RipJob job, CancellationToken ct)
+    private async Task ProcessJobAsync(RipJob job, TaskCompletionSource driveFree, CancellationToken ct)
     {
         store.Add(job); // ensure it's tracked even if enqueued without storing
 
@@ -194,13 +218,14 @@ public sealed partial class RipJobWorker(
 
                 if (arriving.Count > 0)
                 {
-                    // Every title has been read: the disc can come out (and the next one go in) while the last
-                    // files upload. A failed title keeps the disc in, as below, for "Retry failed".
+                    // Every title has been read: the disc can come out and the next one go in and rip while the
+                    // last files upload. A failed title keeps the disc in, as below, for "Retry failed".
                     if (!anyFailed)
                     {
                         await TryEjectAsync(job.DriveIndex);
                         ejected = true;
                         job.DiscReleased = true;
+                        driveFree.TrySetResult();
                     }
                     if ((await Task.WhenAll(arriving)).Contains(false)) anyFailed = true;
                 }

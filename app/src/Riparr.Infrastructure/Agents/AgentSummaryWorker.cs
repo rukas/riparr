@@ -64,8 +64,9 @@ public sealed class AgentSummaryWorker(
             .Where(x => x.Local is not null)
             .Select(x =>
             {
-                var job = active.FirstOrDefault(j => j.DriveIndex == x.Drive.Index && j.Status == RipJobStatus.Running)
-                    ?? active.FirstOrDefault(j => j.DriveIndex == x.Drive.Index);
+                // Like the drive's card in Riparr: a job that has ejected its disc and is only uploading isn't the
+                // drive's any more (the agent lists those uploads itself).
+                var job = StatusComposer.ActiveJobFor(active.Where(j => j.HoldsDrive), x.Drive.Index);
                 var label = job is not null ? StatusComposer.ReleaseName(job) : x.Drive.MatchLabel ?? x.Drive.Scan?.DiscName;
                 return new AgentDriveSummary(x.Local!.Value, label, State(x.Drive, job), job is null ? null : RipJobProgress.Percent(job));
             })

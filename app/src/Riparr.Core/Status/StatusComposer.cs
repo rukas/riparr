@@ -165,11 +165,15 @@ public static class StatusComposer
         d.Source,
         d.SourceName);
 
-    // The running job on a drive, else the next one queued for it.
-    private static RipJob? ActiveJobFor(IEnumerable<RipJob> active, int driveIndex)
+    /// <summary>
+    /// The job a drive shows: the one ripping on it, else the next one queued for it, else one that has ejected its
+    /// disc and is only finishing uploads from a Riparr Agent (the next disc's rip can be running alongside it).
+    /// </summary>
+    public static RipJob? ActiveJobFor(IEnumerable<RipJob> active, int driveIndex)
     {
         var forDrive = active.Where(j => j.DriveIndex == driveIndex).ToList();
-        return forDrive.FirstOrDefault(j => j.Status == RipJobStatus.Running)
-            ?? forDrive.OrderBy(j => j.CreatedAt).FirstOrDefault();
+        return forDrive.FirstOrDefault(j => j.Status == RipJobStatus.Running && !j.DiscReleased)
+            ?? forDrive.Where(j => j.Status == RipJobStatus.Queued).OrderBy(j => j.CreatedAt).FirstOrDefault()
+            ?? forDrive.FirstOrDefault(j => j.Status == RipJobStatus.Running);
     }
 }

@@ -89,11 +89,11 @@ public sealed class RipJob
     public bool OnePass { get; set; }
 
     /// <summary>Every title has been read and the disc ejected, while the job finishes uploading from a Riparr
-    /// Agent: the drive is free for the next disc to be scanned (a rip of it still waits for this job).</summary>
+    /// Agent: the drive is free for the next disc to be scanned and ripped while those uploads finish.</summary>
     public bool DiscReleased { get; set; }
 
     /// <summary>The job has the drive: queued or running, and not just finishing uploads after ejecting. A drive
-    /// held by a job can't be scanned, ejected or given another rip; a released one can (that rip waits its turn).</summary>
+    /// held by a job can't be scanned, ejected or given another rip; a released one can, and that rip starts at once.</summary>
     public bool HoldsDrive => Status is RipJobStatus.Queued or RipJobStatus.Running && !DiscReleased;
 
     public DateTimeOffset CreatedAt { get; } = DateTimeOffset.UtcNow;
