@@ -158,6 +158,53 @@ public sealed class TmdbClient(HttpClient http, IOptionsMonitor<RiparrOptions> o
         }
     }
 
+    // TMDB's release types: 5 is "Physical" (DVD, Blu-ray, 4K).
+    private const int PhysicalReleaseType = 5;
+
+    public async Task<IReadOnlyList<TmdbPhysicalRelease>?> GetPhysicalReleasesAsync(string movieId, CancellationToken ct = default)
+    {
+        if (!IsConfigured || !long.TryParse(movieId?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var number) || number <= 0)
+            return null;
+        var url = $"{Config.ApiBaseUrl.TrimEnd('/')}/movie/{number}/release_dates";
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Config.ApiReadAccessToken.Trim());
+            req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            using var resp = await http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+
+            await using var stream = await resp.Content.ReadAsStreamAsync(ct);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+            if (!doc.RootElement.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Array)
+                return [];
+
+            var found = new List<TmdbPhysicalRelease>();
+            foreach (var country in results.EnumerateArray())
+            {
+                if (Str(country, "iso_3166_1") is not { Length: > 0 } code
+                    || !country.TryGetProperty("release_dates", out var dates) || dates.ValueKind != JsonValueKind.Array)
+                    continue;
+                foreach (var d in dates.EnumerateArray())
+                {
+                    if (!d.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.Number || type.GetInt32() != PhysicalReleaseType)
+                        continue;
+                    // "2011-12-02T00:00:00.000Z": the date part is the release day.
+                    if (Str(d, "release_date") is not { Length: >= 10 } raw
+                        || !DateOnly.TryParseExact(raw[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+                        continue;
+                    var note = Str(d, "note")?.Trim();
+                    found.Add(new TmdbPhysicalRelease(code, date, string.IsNullOrEmpty(note) ? null : note));
+                }
+            }
+            return found;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            return null;
+        }
+    }
+
     // Map one result element to a hit. The endpoint fixes the kind for the typed searches; /search/multi
     // carries a per-result "media_type" and we drop anything that isn't a movie or tv show (e.g. person).
     private TmdbHit? Map(JsonElement r, string endpoint)

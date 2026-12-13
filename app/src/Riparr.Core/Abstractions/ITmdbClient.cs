@@ -33,6 +33,12 @@ public interface ITmdbClient
     /// couldn't be asked (no token, network failure).</summary>
     Task<TmdbSearchResult> GetAsync(string id, string mediaType, CancellationToken ct = default) =>
         Task.FromResult(TmdbSearchResult.Fail("TMDB lookup by id isn't available."));
+
+    /// <summary>The physical (disc) releases TMDB lists for a movie, by country; empty when it lists none, null
+    /// when it couldn't be asked (no token, bad id, network failure). Movies only: TMDB keeps no release dates
+    /// for shows.</summary>
+    Task<IReadOnlyList<TmdbPhysicalRelease>?> GetPhysicalReleasesAsync(string movieId, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<TmdbPhysicalRelease>?>(null);
 }
 
 /// <summary>One TV season from TMDB.</summary>
@@ -55,3 +61,34 @@ public sealed record TmdbSearchResult(bool Ok, string? Error, IReadOnlyList<Tmdb
 /// no poster).
 /// </summary>
 public sealed record TmdbHit(string Id, string Title, int? Year, string MediaType, string? PosterUrl);
+
+/// <summary>One physical (disc) release TMDB lists for a movie: type 5 in <c>/movie/{id}/release_dates</c>.
+/// <see cref="Country"/> is the ISO 3166-1 code; <see cref="Note"/> is TMDB's free-text note, often the format
+/// or edition ("Blu-ray", "Holiday Edition"), or null.</summary>
+public sealed record TmdbPhysicalRelease(string Country, DateOnly Date, string? Note);
+
+/// <summary>Picks the date to suggest for a release from TMDB's physical releases.</summary>
+public static class TmdbPhysicalReleases
+{
+    /// <summary>
+    /// The earliest physical release in the country of <paramref name="locale"/> (its region part, e.g. the
+    /// <c>US</c> of <c>en-us</c>), else the earliest in the US, else the earliest anywhere. TMDB has one entry
+    /// per country and edition at best, so this is the first disc release there, not necessarily this edition's.
+    /// </summary>
+    public static TmdbPhysicalRelease? Pick(IReadOnlyList<TmdbPhysicalRelease> releases, string? locale)
+    {
+        if (releases.Count == 0) return null;
+        var country = Country(locale);
+        return Earliest(releases, country) ?? Earliest(releases, "US") ?? releases.MinBy(r => r.Date);
+    }
+
+    private static TmdbPhysicalRelease? Earliest(IReadOnlyList<TmdbPhysicalRelease> releases, string? country) =>
+        country is null ? null : releases.Where(r => r.Country.Equals(country, StringComparison.OrdinalIgnoreCase)).MinBy(r => r.Date);
+
+    private static string? Country(string? locale)
+    {
+        var dash = locale?.LastIndexOfAny(['-', '_']) ?? -1;
+        var region = dash >= 0 ? locale![(dash + 1)..].Trim() : "";
+        return region.Length == 2 ? region.ToUpperInvariant() : null;
+    }
+}
