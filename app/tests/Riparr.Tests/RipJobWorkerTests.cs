@@ -608,8 +608,9 @@ public class RipJobWorkerTests : IDisposable
         await WorkerHarness.WaitUntilAsync(() => job.DiscReleased);
         Assert.Equal([0, 1, 2], makeMkv.Ripped);
         Assert.Equal([0], h.Drives.Ejected);
-        // ...while the job still waits for its files.
+        // ...while the job still waits for its files, and says so rather than show MakeMKV's last "100%".
         Assert.Equal(RipJobStatus.Running, job.Status);
+        Assert.Equal("Waiting for the agent to upload", job.Progress?.CurrentOp);
 
         makeMkv.ReleaseAll();
         await WorkerHarness.WaitForTerminalAsync(job);

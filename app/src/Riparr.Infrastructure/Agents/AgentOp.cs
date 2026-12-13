@@ -144,6 +144,11 @@ public sealed class AgentOp(Guid id, string agentId, string agentName, string ou
             _finished = true;
             // Overlapping: the rip is done as far as the worker's loop is concerned; uploads finish behind it.
             if (Overlap) _progress.Writer.TryComplete();
+            // Otherwise the upload is the progress from here: until its bytes arrive (this agent sends one file
+            // at a time, so it may wait behind another rip's), say so rather than leave MakeMKV's "100%" up.
+            else if (_ready.Keys.Any(f => !_uploaded.Contains(f)))
+                _progress.Writer.TryWrite(new RipProgress(0, _last?.OverallPercent ?? 100,
+                    $"Waiting for {agentName} to upload", "Waiting to upload"));
             CompleteIfDoneLocked();
         }
     }
