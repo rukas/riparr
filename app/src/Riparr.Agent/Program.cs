@@ -54,6 +54,8 @@ internal static class Program
             }
 
             ApplicationConfiguration.Initialize();
+            // Light or dark, as Windows is set.
+            Application.SetColorMode(SystemColorMode.System);
             Application.Run(new TrayContext(controller, showWindow: !args.Contains("--tray") || !settings.IsPaired));
             return 0;
         }

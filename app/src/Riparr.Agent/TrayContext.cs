@@ -1,13 +1,11 @@
 using System.Diagnostics;
-using System.Drawing.Drawing2D;
-using System.Runtime.InteropServices;
 using Riparr.Agent.Core;
 
 namespace Riparr.Agent;
 
 /// <summary>
-/// The agent's tray icon: a disc coloured by state (grey offline or not set up, violet connected, green busy,
-/// amber refused), a tooltip with what's happening, and a menu: Open, Open Riparr, Start with Windows, Quit.
+/// The agent's tray icon: the Riparr logo tile coloured by state (grey offline or not set up, violet connected,
+/// green busy, amber refused), a tooltip with what's happening, and a menu: Open, Open Riparr, Start with Windows, Quit.
 /// Closing the window leaves the agent running here.
 /// </summary>
 public sealed class TrayContext : ApplicationContext
@@ -101,13 +99,18 @@ public sealed class TrayContext : ApplicationContext
 
     internal static (Color Color, string Text) Describe(AgentStatus status)
     {
-        if (status.Ops.FirstOrDefault() is { } op)
+        // A rip first, then the upload going now, then one waiting its turn.
+        if (status.Ops.OrderBy(o => o.Ripping ? 0 : o.UploadingFile is not null ? 1 : 2).FirstOrDefault() is { } op)
         {
             var drive = status.Drives.FirstOrDefault(d => d.Index == op.DriveIndex)?.Name ?? $"drive {op.DriveIndex}";
-            var label = status.Drives.FirstOrDefault(d => d.Index == op.DriveIndex)?.Summary?.Label;
-            var what = op.Ripping
-                ? $"{op.RipPercent}%"
-                : op.UploadingFile is not null ? $"uploading {op.UploadPercent}% at {op.UploadBytesPerSecond / 1e6:0} MB/s" : "finishing";
+            var label = op.Label ?? status.Drives.FirstOrDefault(d => d.Index == op.DriveIndex)?.Summary?.Label;
+            var what = op switch
+            {
+                { Ripping: true } => $"{op.RipPercent}%",
+                { UploadingFile: not null } => $"uploading {op.UploadPercent}% at {op.UploadBytesPerSecond / 1e6:0} MB/s",
+                { FilesWaiting: > 0 } => "waiting to upload",
+                _ => "finishing",
+            };
             return (Palette.Busy, $"Riparr Agent: {drive} {label} {what}".Replace("  ", " "));
         }
         return status.State switch
@@ -127,32 +130,14 @@ public sealed class TrayContext : ApplicationContext
         public static readonly Color Problem = Color.FromArgb(230, 160, 20);
     }
 
-    // A disc: a filled circle with a hole, in the state's colour.
+    // The Riparr tile in the state's colour, drawn at the tray's size for this screen.
     private Icon IconFor(Color color)
     {
         if (_icons.TryGetValue(color, out var cached)) return cached;
-        using var bitmap = new Bitmap(32, 32);
-        using (var g = Graphics.FromImage(bitmap))
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Color.Transparent);
-            using var fill = new SolidBrush(color);
-            g.FillEllipse(fill, 1, 1, 30, 30);
-            using var shine = new Pen(Color.FromArgb(110, Color.White), 2);
-            g.DrawArc(shine, 6, 6, 20, 20, 200, 70);
-            g.CompositingMode = CompositingMode.SourceCopy;
-            using var hole = new SolidBrush(Color.Transparent);
-            g.FillEllipse(hole, 12, 12, 8, 8);
-        }
-        var handle = bitmap.GetHicon();
-        var icon = (Icon)Icon.FromHandle(handle).Clone();
-        DestroyIcon(handle);
+        var icon = RiparrMark.TileIcon(Math.Max(16, SystemInformation.SmallIconSize.Width), color);
         _icons[color] = icon;
         return icon;
     }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool DestroyIcon(IntPtr handle);
 
     protected override void Dispose(bool disposing)
     {
