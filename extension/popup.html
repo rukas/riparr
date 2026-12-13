@@ -13,16 +13,21 @@
     #status { margin-top: 10px; font-size: 12px; min-height: 1.2em; }
     #status.ok { color: #1a7f37; }
     #status.err { color: #b3261e; }
+    h2 { font-size: 13px; margin: 16px 0 4px; padding-top: 10px; border-top: 1px solid #ddd; }
+    .check { display: flex; gap: 6px; align-items: flex-start; font-weight: normal; margin: 6px 0 0; cursor: pointer; }
+    .check input { width: auto; margin: 2px 0 0; }
+    #amazonStatus { margin-top: 6px; font-size: 12px; min-height: 1.2em; }
+    #amazonStatus.err { color: #b3261e; }
   </style>
 </head>
 <body>
-  <h1>Riparr cookie sync</h1>
+  <h1><img src="icons/icon-16.png" alt="" style="vertical-align: -3px; margin-right: 6px;" />Riparr</h1>
 
   <label for="riparrUrl">Riparr URL</label>
   <input id="riparrUrl" type="text" placeholder="http://your-server:5193" />
   <div class="hint">Enter the same URL you use to open Riparr in this browser.</div>
 
-  <label for="token">Cookie-sync token</label>
+  <label for="token">Token</label>
   <input id="token" type="password" placeholder="Matches the token in Riparr Settings" />
   <div class="hint">Set the same value under Settings → TheDiscDB in Riparr.</div>
 
@@ -32,6 +37,14 @@
   </div>
 
   <div id="status"></div>
+
+  <h2>Amazon helper</h2>
+  <label class="check">
+    <input id="amazon" type="checkbox" />
+    <span>On an Amazon disc listing, offer to send its ASIN, release date and box images to a Riparr release.</span>
+  </label>
+  <div class="hint">Open a listing with the search button next to a release's ASIN in Riparr, and the helper already knows which release it's for.</div>
+  <div id="amazonStatus"></div>
 
   <script src="popup.js"></script>
 </body>

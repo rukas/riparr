@@ -52,3 +52,35 @@ document.getElementById("sync").addEventListener("click", async () => {
   const result = await chrome.runtime.sendMessage({ type: "sync" });
   showStatus(result.message, result.ok);
 });
+
+// Amazon helper: on while the browser lets the extension read Amazon's store pages. The sites list matches
+// AMAZON_ORIGINS in background.js.
+const AMAZON_ORIGINS = [
+  "amazon.com", "amazon.ca", "amazon.com.mx", "amazon.com.br", "amazon.co.uk", "amazon.ie", "amazon.de",
+  "amazon.fr", "amazon.it", "amazon.es", "amazon.nl", "amazon.se", "amazon.pl", "amazon.com.be",
+  "amazon.com.au", "amazon.co.jp", "amazon.in",
+].map((site) => `https://www.${site}/*`);
+const amazonBox = document.getElementById("amazon");
+const amazonStatus = document.getElementById("amazonStatus");
+
+function showAmazonStatus(message, ok) {
+  amazonStatus.textContent = message;
+  amazonStatus.className = ok ? "" : "err";
+}
+
+(async function initAmazon() {
+  amazonBox.checked = await chrome.permissions.contains({ origins: AMAZON_ORIGINS });
+})();
+
+amazonBox.addEventListener("change", async () => {
+  if (amazonBox.checked) {
+    // Must be asked from the click itself, so nothing is awaited before it.
+    const granted = await chrome.permissions.request({ origins: AMAZON_ORIGINS });
+    amazonBox.checked = granted;
+    showAmazonStatus(granted ? "On. Reload any Amazon tabs that are already open." : "The browser didn't allow access to Amazon.", granted);
+  } else {
+    await chrome.permissions.remove({ origins: AMAZON_ORIGINS });
+    showAmazonStatus("Off.", true);
+  }
+  await chrome.runtime.sendMessage({ type: "amazon:refresh" });
+});

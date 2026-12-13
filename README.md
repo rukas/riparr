@@ -337,7 +337,7 @@ app/tools/Riparr.Migrate/       move a data folder to a new host (riparr-migrate
 custom_components/riparr/       Home Assistant integration
 ha_tests/                       Home Assistant integration tests
 blueprints/                     Home Assistant blueprints
-extension/                      TheDiscDB cookie-sync browser extension
+extension/                      Browser extension: TheDiscDB cookie sync, Amazon helper
 docs/images/                    README screenshots
 ```
 
