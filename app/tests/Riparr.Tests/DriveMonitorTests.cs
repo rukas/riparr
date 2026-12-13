@@ -90,6 +90,7 @@ public class DriveMonitorTests
             NullLogger<DriveMonitor>.Instance, aliases)
         {
             SettleDelay = TimeSpan.Zero,
+            StuckAfter = TimeSpan.Zero,
         };
         return new Harness(monitor, tray, jobs);
     }
@@ -174,6 +175,26 @@ public class DriveMonitorTests
         await h.Monitor.PollOnceAsync();
         Assert.Equal(DriveDiscState.NotResponding, h.Monitor.GetStatuses()[0].State);
 
+        h.Tray.Responding = true;
+        await h.Monitor.PollOnceAsync();
+        Assert.NotNull(await WaitForStateAsync(h.Monitor, DriveDiscState.Scanned));
+    }
+
+    [Fact]
+    public async Task A_drive_spinning_up_a_new_disc_is_not_called_stuck()
+    {
+        var h = Build();
+        h.Monitor.StuckAfter = TimeSpan.FromHours(1);
+        await h.Monitor.PollOnceAsync();
+
+        // Disc goes in: Windows waits on the drive while it spins up.
+        h.Tray.HasMedia = true;
+        h.Tray.Responding = false;
+        await h.Monitor.PollOnceAsync();
+        await h.Monitor.PollOnceAsync();
+        Assert.Equal(DriveDiscState.NoDisc, h.Monitor.GetStatuses()[0].State);
+
+        // Spun up: it answers, and the disc is scanned as a fresh insertion.
         h.Tray.Responding = true;
         await h.Monitor.PollOnceAsync();
         Assert.NotNull(await WaitForStateAsync(h.Monitor, DriveDiscState.Scanned));
