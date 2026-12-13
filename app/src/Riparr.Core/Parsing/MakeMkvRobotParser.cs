@@ -57,9 +57,14 @@ public static partial class MakeMkvRobotParser
             }
             else if (line.StartsWith("CINFO:", StringComparison.Ordinal))
             {
-                // CINFO:attrCode,flags,"value" - disc-level fields; we only need the name (code 2).
+                // CINFO:attrCode,msgCode,"value" - disc-level fields; we keep the type (code 1) and name (code 2).
                 var m = CinfoLine().Match(line);
-                if (m.Success && m.Groups[1].Value == "2") discInfo.Name = m.Groups[2].Value;
+                if (!m.Success) continue;
+                switch (m.Groups[1].Value)
+                {
+                    case "1": discInfo.Type = DiscTypeOf(int.Parse(m.Groups[2].Value), m.Groups[3].Value); break;
+                    case "2": discInfo.Name = m.Groups[3].Value; break;
+                }
             }
             else if (line.StartsWith("MSG:", StringComparison.Ordinal))
             {
@@ -148,8 +153,20 @@ public static partial class MakeMkvRobotParser
     [GeneratedRegex(@"^TINFO:(\d+),(\d+),\d+,""(.*)""")]
     private static partial Regex TinfoLine();
 
-    // attrCode, "value".
-    [GeneratedRegex(@"^CINFO:(\d+),\d+,""(.*)""")]
+    // MakeMKV's disc type (CINFO code 1) in the "DVD" / "Blu-ray" vocabulary the rest of the app uses.
+    // The message code is language-independent (6206 "DVD disc", 6209 "Blu-ray disc"); the text is the
+    // fallback for a code we haven't seen. Blu-ray here can still be 4K UHD - MakeMKV doesn't say.
+    private static string DiscTypeOf(int msgCode, string text) => msgCode switch
+    {
+        6206 => "DVD",
+        6209 => "Blu-ray",
+        _ when text.Contains("DVD", StringComparison.OrdinalIgnoreCase) => "DVD",
+        _ when text.Contains("Blu-ray", StringComparison.OrdinalIgnoreCase) => "Blu-ray",
+        _ => text,
+    };
+
+    // attrCode, msgCode, "value".
+    [GeneratedRegex(@"^CINFO:(\d+),(\d+),""(.*)""")]
     private static partial Regex CinfoLine();
 
     // titleIdx, streamIdx, attrCode, "value" (msgCode field ignored).

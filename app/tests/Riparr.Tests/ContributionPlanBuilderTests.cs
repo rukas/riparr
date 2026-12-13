@@ -168,6 +168,25 @@ public class ContributionPlanBuilderTests
         Assert.Equal("DVD", ContributionPlanBuilder.GuessFormat(disc));
     }
 
+    [Fact]
+    public void GuessFormatTrustsMakeMkvsDiscType()
+    {
+        // A DVD's titles usually carry no source file, which used to fall through to "Blu-ray".
+        var disc = new DiscInfo { Type = "DVD", Titles = [new LocalTitle { Index = 0 }] };
+        Assert.Equal("DVD", ContributionPlanBuilder.GuessFormat(disc));
+    }
+
+    [Theory]
+    [InlineData("720x480", "DVD")]
+    [InlineData("720x576", "DVD")]
+    [InlineData("1920x1080", "Blu-ray")]
+    public void GuessFormatFallsBackToTheVideoResolution(string videoSize, string expected)
+    {
+        var video = new LocalTrack { Index = 0, Type = TrackType.Video, VideoSize = videoSize };
+        var disc = new DiscInfo { Titles = [new LocalTitle { Index = 0, Tracks = [video] }] };
+        Assert.Equal(expected, ContributionPlanBuilder.GuessFormat(disc));
+    }
+
     [Theory]
     [InlineData("4K UHD", "4k-uhd")]
     [InlineData("Blu-ray", "blu-ray")]
