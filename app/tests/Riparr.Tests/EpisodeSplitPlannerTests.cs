@@ -42,8 +42,7 @@ public class EpisodeSplitPlannerTests
         Assert.Equal(2703.834, plan.Parts[1].Start, 3);
         Assert.Equal(Duration, plan.Parts[1].End, 3);
         Assert.True(plan.Confidence >= 0.7, $"confidence {plan.Confidence}");
-        Assert.StartsWith("Chapter 7 (45:04): after a 42 s closing chapter", plan.Reason);
-        Assert.Contains("closing chapter", plan.Reason);
+        Assert.Equal("The break comes right after a 42-second closing chapter, with 4.5 s of black and 4.1 s of silence.", plan.Reason);
     }
 
     [Fact]
@@ -52,7 +51,7 @@ public class EpisodeSplitPlannerTests
         var plan = EpisodeSplitPlanner.Plan(new SplitInput(Duration, Starts, EpisodeSeconds: 44 * 60, Signals: Measured));
 
         Assert.Equal([1, 7], plan!.StartChapters);
-        Assert.Contains("Episodes of this show run about 44:00.", plan.Reason);
+        Assert.EndsWith(" Episodes of this show run about 44 minutes.", plan.Reason);
     }
 
     [Fact]
@@ -139,7 +138,7 @@ public class EpisodeSplitPlannerTests
 
         Assert.Equal([1, 7], plan!.StartChapters);
         Assert.Equal("ai", plan.Source);
-        Assert.Contains("AI saw an ending and a new start", plan.Reason);
+        Assert.Contains("the AI saw one episode end and the next begin", plan.Reason);
     }
 
     [Fact]
@@ -252,6 +251,8 @@ public class EpisodeSplitPlannerTests
 
         Assert.Equal(PokemonEpisodeStarts, plan!.StartChapters);
         Assert.Equal("ai", plan.Source);
+        Assert.Equal("Every break comes right after a 30-second closing chapter, and the AI saw one episode end and the next begin.",
+            plan.Reason);
     }
 
     [Fact]

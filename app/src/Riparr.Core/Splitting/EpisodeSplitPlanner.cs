@@ -364,26 +364,71 @@ public static class EpisodeSplitPlanner
         return clean;
     }
 
-    // What backs each chosen mark, e.g. "Chapter 7 (45:04): after a 42 s closing chapter, 4.5 s of black,
-    // 4.1 s of silence." The part lengths are shown next to it, so they aren't repeated here.
+    // Why the chosen marks look like episode changes, in a sentence or two. The chapters and part lengths
+    // are shown next to it, so they aren't repeated; marks that look alike share a sentence, so eight
+    // episodes with the same cues read "Every break comes right after a 30-second closing chapter, and the
+    // AI saw one episode end and the next begin." rather than the same clause seven times.
     private static string Reason(IReadOnlyList<SplitPart> parts, Candidate best, List<BoundarySignal?> signals, bool lengthKnown)
     {
-        var marks = parts.Skip(1).Zip(signals).Select(x =>
+        var cues = parts.Skip(1).Zip(signals).Select(x =>
         {
             var (part, s) = x;
-            var notes = new List<string>();
             var previous = parts.First(p => p.LastChapter == part.FirstChapter - 1);
-            var creditsLength = part.Start - previous.LastChapterStart;
-            if (creditsLength is > 0 and <= CreditsChapterSeconds) notes.Add($"after a {creditsLength:0} s closing chapter");
-            if (s?.AiEnding is double e && s.AiBeginning is double b)
-                notes.Add(e >= 0.5 && b >= 0.5 ? "AI saw an ending and a new start"
-                    : e >= 0.5 ? "AI saw an ending" : b >= 0.5 ? "AI saw a new start" : "AI saw no episode change");
-            if (s is { BlackSeconds: > 0.2 }) notes.Add($"{s.BlackSeconds:0.#} s of black");
-            if (s is { SilenceSeconds: > 0.2 }) notes.Add($"{s.SilenceSeconds:0.#} s of silence");
-            return $"Chapter {part.FirstChapter} ({Clock(part.Start)}){(notes.Count > 0 ? ": " + string.Join(", ", notes) : "")}.";
-        });
-        var expected = lengthKnown ? $" Episodes of this show run about {Clock(best.Expected)}." : "";
-        return string.Join(" ", marks) + expected;
+            var closing = part.Start - previous.LastChapterStart;
+            return new MarkCues(
+                part.FirstChapter,
+                closing is > 0 and <= CreditsChapterSeconds ? (int)Math.Round(closing) : null,
+                s?.AiEnding is double e && s.AiBeginning is double b ? (e >= 0.5, b >= 0.5) : null,
+                s is { } f && ((f.BlackSeconds is >= 2 and < CreditsBlackSeconds) || f.SilenceSeconds >= 2) ? f : null);
+        }).ToList();
+
+        var groups = cues.GroupBy(c => (c.Closing is not null, c.Ai, c.Fade is not null)).ToList();
+        var sentences = groups.Select(g => Sentence([.. g], whole: groups.Count == 1));
+        var length = lengthKnown ? $" Episodes of this show run about {Math.Round(best.Expected / 60)} minutes." : "";
+        return string.Join(" ", sentences) + length;
+    }
+
+    private sealed record MarkCues(int Chapter, int? Closing, (bool Ending, bool Beginning)? Ai, BoundarySignal? Fade);
+
+    private static string Sentence(IReadOnlyList<MarkCues> marks, bool whole)
+    {
+        var one = marks.Count == 1;
+        var plural = !whole && !one;
+        var subject = whole ? (one ? "the break" : "every break")
+            : one ? $"chapter {marks[0].Chapter}"
+            : $"chapters {string.Join(", ", marks.SkipLast(1).Select(m => m.Chapter))} and {marks[^1].Chapter}";
+
+        string? fade = marks[0].Fade is null ? null
+            : one ? $"{marks[0].Fade!.BlackSeconds:0.#} s of black and {marks[0].Fade!.SilenceSeconds:0.#} s of silence"
+            : "a long fade to black and silence";
+
+        string? predicate = null;
+        if (marks[0].Closing is not null)
+        {
+            // Lengths a second or two apart are the same chapter rounded differently.
+            var (shortest, longest) = (marks.Min(m => m.Closing!.Value), marks.Max(m => m.Closing!.Value));
+            var closing = longest - shortest <= 2
+                ? $"a {shortest}-second closing chapter"
+                : $"a short closing chapter ({shortest}–{longest} s)";
+            predicate = $"{(plural ? "come" : "comes")} right after {closing}{(fade is null ? "" : $", with {fade}")}";
+        }
+        else if (fade is not null)
+            predicate = $"{(plural ? "have" : "has")} {fade}";
+
+        string? ai = marks[0].Ai switch
+        {
+            (true, true) => "the AI saw one episode end and the next begin",
+            (true, false) => "the AI saw an episode end but no new one start",
+            (false, true) => "the AI saw a new episode start but no ending",
+            (false, false) => "the AI saw no change of episode",
+            null => null,
+        };
+
+        var sentence = predicate is not null
+            ? $"{subject} {predicate}{(ai is null ? "" : marks[0].Ai is (false, false) ? $", but {ai}" : $", and {ai}")}"
+            : ai is not null ? $"at {subject}, {ai}"
+            : $"{subject} {(plural ? "fit" : "fits")} the episode lengths";
+        return char.ToUpperInvariant(sentence[0]) + sentence[1..] + ".";
     }
 
     private static string Join(IEnumerable<int> chapters) => string.Join(", ", chapters);
