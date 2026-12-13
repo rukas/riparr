@@ -31,6 +31,9 @@ public sealed class EpisodeSplitService(
 {
     private readonly ConcurrentDictionary<Guid, string> _running = new();
 
+    /// <summary>Most chapter marks one title's check shows the AI (one request each).</summary>
+    public const int MaxAiMarks = 24;
+
     /// <summary>Raised when a release's check or split starts, progresses or ends (UI refresh).</summary>
     public event Action<Guid>? Changed;
 
@@ -57,9 +60,12 @@ public sealed class EpisodeSplitService(
     /// Check a release's ripped titles for several episodes each and record what's found. Titles already
     /// split or already checked are left alone unless <paramref name="recheck"/>. With
     /// <paramref name="askAi"/> (and AI on), pictures of the likeliest marks go to the AI provider: the
-    /// caller decides, since that sends frames off the machine. Returns how many titles now carry a proposal.
+    /// caller decides, since that sends frames off the machine. With <paramref name="only"/>, just that title
+    /// is checked, even if it looks like a play-all or isn't a whole number of episodes long: the user picked
+    /// it. Returns how many titles now carry a proposal.
     /// </summary>
-    public async Task<int> DetectAsync(Guid releaseId, bool recheck = false, bool askAi = false, CancellationToken ct = default)
+    public async Task<int> DetectAsync(
+        Guid releaseId, bool recheck = false, bool askAi = false, (int Disc, int Title)? only = null, CancellationToken ct = default)
     {
         if (!Enabled || !_running.TryAdd(releaseId, "Looking for episodes joined together")) return 0;
         Changed?.Invoke(releaseId);
@@ -78,13 +84,14 @@ public sealed class EpisodeSplitService(
                 foreach (var title in disc.Titles.Where(t => t.RipStatus == RipJobStatus.Completed && !t.IsSplit))
                 {
                     ct.ThrowIfCancellationRequested();
+                    if (only is { } o && (disc.DiscNumber != o.Disc || title.Index != o.Title)) continue;
                     if (!recheck && title.ChapterStarts is not null) continue;
                     if (title.OutputPath is not { Length: > 0 } path || !File.Exists(path)) continue;
                     var seconds = DurationParser.ToSeconds(title.Duration) ?? 0;
                     // A play-all or duplicate of titles that exist on their own isn't split: its episodes
                     // are already there.
-                    if (roles.GetValueOrDefault(title.Index)?.Redundant == true) continue;
-                    if (!EpisodeSplitPlanner.IsCandidate(seconds, episodeSeconds)) continue;
+                    if (only is null && roles.GetValueOrDefault(title.Index)?.Redundant == true) continue;
+                    if (only is null && !EpisodeSplitPlanner.IsCandidate(seconds, episodeSeconds)) continue;
 
                     Report(releaseId, $"Checking title {title.Index} for joined episodes");
                     var lt = disc.DiscInfo.Titles.FirstOrDefault(t => t.Index == title.Index);
@@ -177,11 +184,13 @@ public sealed class EpisodeSplitService(
         var starts = input.ChapterStarts;
         var scores = EpisodeSplitPlanner.MarkScores(starts, seconds, input.Signals);
         var chosen = plan?.StartChapters.Skip(1).ToList() ?? [];
-        // The chosen marks plus as many runners-up (four when the fades and lengths chose nothing).
-        var runnersUp = chosen.Count == 0 ? 4 : 2 * chosen.Count;
-        var ask = chosen.Concat(scores.OrderByDescending(kv => kv.Value).Select(kv => kv.Key))
+        // The chosen marks, then the ones any plausible episode count would use (and their neighbours), then
+        // the strongest of the rest: at least twice as many runners-up as chosen marks, at most MaxAiMarks.
+        var worth = EpisodeSplitPlanner.MarksWorthAsking(input, MaxAiMarks);
+        var limit = Math.Min(MaxAiMarks, Math.Max(Math.Max(4, 3 * chosen.Count), chosen.Union(worth).Count()));
+        var ask = chosen.Concat(worth).Concat(scores.OrderByDescending(kv => kv.Value).Select(kv => kv.Key))
             .Distinct()
-            .Take(chosen.Count + runnersUp)
+            .Take(limit)
             .ToList();
 
         var signals = input.Signals?.ToDictionary(kv => kv.Key, kv => kv.Value) ?? [];

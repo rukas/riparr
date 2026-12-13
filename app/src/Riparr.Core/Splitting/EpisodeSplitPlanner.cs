@@ -142,17 +142,9 @@ public static class EpisodeSplitPlanner
                 $"The disc's episode menu starts {menuParts.Count} episodes at chapters {Join(menu)}.");
         }
 
-        var counts = input.EpisodeCount is int known
-            ? [known]
-            : input.EpisodeSeconds is double ep && LikelyEpisodeCount(input.Duration, ep) is int likely
-                ? [likely]
-                : Enumerable.Range(2, MaxEpisodes - 1)
-                    .Where(k => input.Duration / k is >= MinEpisodeSeconds and <= MaxEpisodeSeconds)
-                    .ToList();
-
         var marks = MarkScores(starts, input.Duration, input.Signals);
         Candidate? best = null;
-        foreach (var k in counts.Where(k => k >= 2 && k <= starts.Count))
+        foreach (var k in Counts(input, starts.Count))
         {
             var expected = input.EpisodeSeconds ?? input.Duration / k;
             if (Best(starts, input.Duration, k, expected, marks) is { } c
@@ -179,6 +171,50 @@ public static class EpisodeSplitPlanner
         return new SplitPlan(parts, Math.Round(confidence, 2), usedAi ? "ai" : "signals",
             Reason(parts, best, signals, input.EpisodeSeconds is not null));
     }
+
+    /// <summary>
+    /// The chapter marks worth showing the AI, most promising first: the marks the best split uses for every
+    /// plausible episode count, and the marks either side of each (a short closing or preview chapter puts
+    /// the real change one mark away). Asking only about one count's marks lets that count win by default:
+    /// a title of eight episodes, asked only about every other change, comes back as four.
+    /// </summary>
+    public static IReadOnlyList<int> MarksWorthAsking(SplitInput input, int max)
+    {
+        var starts = CleanStarts(input.ChapterStarts, input.Duration);
+        if (starts.Count < 2 || max <= 0) return [];
+        var marks = MarkScores(starts, input.Duration, input.Signals);
+        var votes = new Dictionary<int, int>();
+        foreach (var k in Counts(input, starts.Count))
+        {
+            var expected = input.EpisodeSeconds ?? input.Duration / k;
+            if (Best(starts, input.Duration, k, expected, marks) is not { } c) continue;
+            foreach (var chapter in c.Starts.Skip(1))
+                foreach (var near in (int[])[chapter, chapter - 1, chapter + 1])
+                    if (near >= 2 && near <= starts.Count)
+                        votes[near] = votes.GetValueOrDefault(near) + (near == chapter ? 2 : 1);
+        }
+        return votes
+            .OrderByDescending(v => v.Value)
+            .ThenByDescending(v => marks.GetValueOrDefault(v.Key))
+            .ThenBy(v => v.Key)
+            .Take(max)
+            .Select(v => v.Key)
+            .Order()
+            .ToList();
+    }
+
+    // The episode counts worth trying: the known count, the one the episode length gives, or every count
+    // whose parts would be episode length.
+    private static IReadOnlyList<int> Counts(SplitInput input, int chapterCount) =>
+        (input.EpisodeCount is int known
+            ? [known]
+            : input.EpisodeSeconds is double ep && LikelyEpisodeCount(input.Duration, ep) is int likely
+                ? [likely]
+                : Enumerable.Range(2, MaxEpisodes - 1)
+                    .Where(k => input.Duration / k is >= MinEpisodeSeconds and <= MaxEpisodeSeconds)
+                    .ToList())
+        .Where(k => k >= 2 && k <= chapterCount)
+        .ToList();
 
     private sealed record Candidate(IReadOnlyList<int> Starts, double Score, double Expected);
 

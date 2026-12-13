@@ -221,6 +221,53 @@ public class EpisodeSplitPlannerTests
         Assert.Equal([1, .. changes], plan!.StartChapters);
     }
 
+    // What the real check saw on this disc: every mark fades and goes quiet for about a second, so only
+    // the AI tells the episode changes apart. Each episode starts right after a 30-second chapter.
+    private static readonly int[] PokemonEpisodeStarts = [1, 6, 11, 16, 21, 26, 31, 36];
+
+    private static Dictionary<int, BoundarySignal> PokemonFlatSignals() =>
+        Enumerable.Range(2, PokemonStarts.Length - 1).ToDictionary(c => c, c => new BoundarySignal(c, 1.1, 1.1));
+
+    [Fact]
+    public void Every_episode_change_of_an_eight_episode_title_is_worth_asking_the_AI_about()
+    {
+        var ask = EpisodeSplitPlanner.MarksWorthAsking(new SplitInput(PokemonDuration, PokemonStarts, Signals: PokemonFlatSignals()), 24);
+
+        Assert.True(ask.Count <= 24, $"{ask.Count} marks");
+        foreach (var start in PokemonEpisodeStarts.Skip(1))
+            Assert.Contains(start, ask);
+    }
+
+    [Fact]
+    public void AI_answers_on_every_episode_change_split_eight_episodes_not_four()
+    {
+        var input = new SplitInput(PokemonDuration, PokemonStarts, Signals: PokemonFlatSignals());
+        var signals = PokemonFlatSignals();
+        foreach (var c in EpisodeSplitPlanner.MarksWorthAsking(input, 24))
+            signals[c] = PokemonEpisodeStarts.Contains(c) ? signals[c] with { AiEnding = 0.9, AiBeginning = 0.9 }
+                : PokemonEpisodeStarts.Contains(c + 1) ? signals[c] with { AiEnding = 0.7, AiBeginning = 0.1 }
+                : signals[c] with { AiEnding = 0.05, AiBeginning = 0.05 };
+
+        var plan = EpisodeSplitPlanner.Plan(input with { Signals = signals });
+
+        Assert.Equal(PokemonEpisodeStarts, plan!.StartChapters);
+        Assert.Equal("ai", plan.Source);
+    }
+
+    [Fact]
+    public void AI_answers_on_only_every_other_change_give_four_episodes()
+    {
+        // What happened before the AI was shown every plausible change: it confirmed 11, 21 and 31 and never
+        // saw the others, so four 43-minute parts won.
+        var signals = PokemonFlatSignals();
+        foreach (var c in new[] { 11, 21, 31 })
+            signals[c] = signals[c] with { AiEnding = 0.9, AiBeginning = 0.9 };
+
+        var plan = EpisodeSplitPlanner.Plan(new SplitInput(PokemonDuration, PokemonStarts, Signals: signals));
+
+        Assert.Equal([1, 11, 21, 31], plan!.StartChapters);
+    }
+
     [Theory]
     [InlineData(10294, 1320, 8)]
     [InlineData(13 * 1320, 1320, null)] // more than a title is assumed to hold

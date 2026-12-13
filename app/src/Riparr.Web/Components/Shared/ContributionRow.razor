@@ -195,10 +195,31 @@
                             </button>
                         }
                     }
-                    @if (_aiMessage is not null)
-                    {
-                        <span class="small @(_aiMessageIsError ? "text-danger" : "text-success")">@_aiMessage</span>
-                    }
+                }
+                @if (Splits.Enabled && isSeries && release.PromotedAt is null
+                     && discs.SelectMany(d => d.Titles).Where(t => t.RipStatus == RipJobStatus.Completed && !t.IsSplit && t.OutputPath is not null).ToList() is { Count: > 0 } splittable)
+                {
+                    // Once every title has been checked, offer the check again (a new Riparr, or AI switched on
+                    // since), replacing earlier proposals and "Not episodes" answers.
+                    var recheck = splittable.All(t => t.ChapterStarts is not null);
+                    var splitBusy = Splits.ProgressFor(release.Id) is not null;
+                    <button class="btn btn-sm btn-outline-primary" type="button" disabled="@splitBusy"
+                            title="@((recheck ? "Check the long titles again for several episodes joined together, replacing earlier proposals" : "Check the long titles for several episodes joined together, and propose where to split them") + (Ai.Enabled ? ". Pictures of the likeliest chapter marks go to the AI provider." : ""))"
+                            @onclick="() => FindJoinedEpisodesAsync(release, recheck)">
+                        @if (splitBusy)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                        }
+                        else if (Ai.Enabled)
+                        {
+                            <WandIcon />
+                        }
+                        @(recheck ? "Check again for joined episodes" : "Find joined episodes")
+                    </button>
+                }
+                @if (Ai.Enabled && _aiMessage is not null)
+                {
+                    <span class="small @(_aiMessageIsError ? "text-danger" : "text-success")">@_aiMessage</span>
                 }
             </div>
             @if (_check is { } check)
@@ -784,17 +805,6 @@
                             @if (_discMenu == disc.ContentHash)
                             {
                                 <div class="dropdown-menu dropdown-menu-end show disc-menu">
-                                    @if (Splits.ProgressFor(release.Id) is null && Splits.Enabled && isSeries && release.PromotedAt is null
-                                         && disc.Titles.Where(t => t.RipStatus == RipJobStatus.Completed && !t.IsSplit && t.OutputPath is not null).ToList() is { Count: > 0 } splittable)
-                                    {
-                                        // Once every title has been checked, offer the check again (a new Riparr, or AI
-                                        // switched on since), replacing earlier proposals and "Not episodes" answers.
-                                        var recheck = splittable.All(t => t.ChapterStarts is not null);
-                                        <button class="dropdown-item" type="button" @onclick="() => { _discMenu = null; return FindJoinedEpisodesAsync(release, recheck); }"
-                                                title="@((recheck ? "Check the long titles again for several episodes joined together, replacing earlier proposals" : "Check the long titles for several episodes joined together, and propose where to split them") + (Ai.Enabled ? ". Pictures of the likeliest chapter marks go to the AI provider." : ""))">
-                                            @(recheck ? "Check again for joined episodes" : "Find joined episodes")
-                                        </button>
-                                    }
                                     @if (Sheets.ProgressFor(release.Id) is null && Opts.CurrentValue.Features.ContactSheets && release.PromotedAt is null
                                          && disc.Titles.Any(t => t.RipStatus == RipJobStatus.Completed && !t.HasContactSheet && t.OutputPath is not null))
                                     {
@@ -1995,6 +2005,7 @@
     private (string Disc, int Title)? _splitEditor;
     private string _splitChapters = "";
     private string? _splitError;
+    private string? _splitNote;
     private bool _splitting;
 
     private static string SplitKey(ReleaseTitle title) => $"split-{title.Index}";
@@ -2030,6 +2041,7 @@
         _splitEditor = (disc.ContentHash, title.Index);
         _splitChapters = string.Join(", ", title.SplitProposal?.StartChapters ?? [1]);
         _splitError = null;
+        _splitNote = null;
     }
 
     private void SetPartNumber(ReleaseTitle title, TitlePart part, string? season = null, string? episode = null)
@@ -2089,8 +2101,25 @@
                                            @bind="_splitChapters" placeholder="1, 7" />
                                     <button class="btn btn-sm btn-primary" disabled="@_splitting"
                                             @onclick="() => SplitAsync(release, disc, title, ParseChapters(_splitChapters))">Split</button>
-                                    <button class="btn btn-sm btn-link" @onclick="() => { _splitEditor = null; _splitError = null; }">Cancel</button>
+                                    <button class="btn btn-sm btn-outline-primary" type="button" disabled="@(Splits.ProgressFor(release.Id) is not null)"
+                                            title="@("Look for where the episodes start in this title and propose the chapters" + (Ai.Enabled ? ". Pictures of the likeliest chapter marks go to the AI provider." : ""))"
+                                            @onclick="() => FindEpisodesInTitleAsync(release, disc, title)">
+                                        @if (Splits.ProgressFor(release.Id) is not null)
+                                        {
+                                            <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                                        }
+                                        else if (Ai.Enabled)
+                                        {
+                                            <WandIcon />
+                                        }
+                                        Find the episodes
+                                    </button>
+                                    <button class="btn btn-sm btn-link" @onclick="() => { _splitEditor = null; _splitError = null; _splitNote = null; }">Cancel</button>
                                 </div>
+                                @if (_splitNote is { } splitNote)
+                                {
+                                    <div class="text-muted small mt-1">@splitNote</div>
+                                }
                                 @if (starts is { Count: > 1 })
                                 {
                                     <div class="text-muted small mt-1">
@@ -2161,6 +2190,18 @@
     {
         await Splits.DismissAsync(release.Id, disc.DiscNumber, title.Index);
         if (title.SplitProposal is { } p) p.Dismissed = true;
+    }
+
+    // From the split editor: check just this title, whatever the release-wide filters think of it. A proposal
+    // replaces the editor; otherwise the editor stays open with a note.
+    private async Task FindEpisodesInTitleAsync(Release release, ReleaseDisc disc, ReleaseTitle title)
+    {
+        _splitError = null;
+        _splitNote = null;
+        var found = await Splits.DetectAsync(release.Id, recheck: true, askAi: true, only: (disc.DiscNumber, title.Index));
+        await RefreshSplitsAsync(release);
+        if (found > 0 && title.SplitProposal is { Dismissed: false }) _splitEditor = null;
+        else _splitNote = "Riparr couldn't tell where the episodes start. Type the chapters yourself.";
     }
 
     private async Task FindJoinedEpisodesAsync(Release release, bool recheck)
