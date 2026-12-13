@@ -19,7 +19,7 @@
 
   <ItemGroup>
     <!-- Lets the MSI install run Riparr as a Windows service; does nothing otherwise. -->
-    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.9" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.15" />
   </ItemGroup>
 
   <ItemGroup>
