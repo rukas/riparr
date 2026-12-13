@@ -305,9 +305,29 @@
 
     <h5 class="mt-3">On your phone</h5>
     <p>
-        Open Riparr on your phone and use <strong>Add to Home Screen</strong>. The icon opens straight to search,
-        full screen. Away from home, reach it over your VPN (WireGuard on a UniFi gateway, Tailscale, …). Don't open
-        Riparr's port to the internet: it has no login.
+        Riparr installs on your phone like an app: its own icon, opening straight to search, full screen. Away from
+        home, reach it over your VPN (WireGuard on a UniFi gateway, Tailscale, …). Don't open Riparr's port to the
+        internet: it has no login.
+    </p>
+    <p class="pwa-standalone-only"><strong>You're using the installed app.</strong></p>
+    @* Shown only while this browser offers to install (see .pwa-install-btn in app.css). *@
+    <p class="pwa-install-btn">
+        <button type="button" class="btn btn-sm btn-primary" onclick="window.riparrInstall.prompt()">Install Riparr</button>
+    </p>
+    <ul class="small">
+        <li><strong>Android (Chrome, Edge, Samsung Internet):</strong> open Riparr and use the browser's menu
+            (⋮ → <strong>Install app</strong> or <strong>Add to Home screen</strong>), or the install button in
+            Riparr's top bar when the browser offers it.</li>
+        <li><strong>iPhone and iPad (Safari):</strong> tap Share, then <strong>Add to Home Screen</strong>.</li>
+        <li><strong>Computer (Chrome, Edge):</strong> the install icon at the right of the address bar, or the top
+            bar's install button.</li>
+    </ul>
+    <p>
+        Installing needs Riparr on a secure (<code>https://</code>) address; see <em>Scanning</em> below for how to
+        get one without opening anything to the internet. On a plain <code>http://</code> address you can still
+        use <strong>Add to Home Screen</strong>. On iPhone it opens full screen just the same; on Android it's a
+        shortcut that opens in the browser. Installed, Riparr shows a <em>Can't reach Riparr</em> page with a
+        <strong>Try again</strong> button when you're off your network, instead of the browser's error.
     </p>
     <p>
         <strong>Scanning.</strong> On a plain <code>http://</code> address, <strong>Scan</strong> opens the camera to

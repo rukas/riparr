@@ -27,7 +27,8 @@ server (there's an Unraid template), or straight on Windows or Linux.
 - Keeps only the audio and subtitle languages you want
 - Helps you name discs TheDiscDB doesn't know yet, with screenshots, menu text, a TMDB
   search and optional AI suggestions, and lets you add them to TheDiscDB afterwards
-- Works on your phone: scan a barcode in a shop to see if you already own something
+- Works on your phone, and installs there like an app: scan a barcode in a shop to see if
+  you already own something
 - Keeps a wish list of discs you want, and can sync it from your Plex Watchlist and check it
   against your Plex library
 - Connects to [Home Assistant](custom_components/riparr/README.md) for progress and

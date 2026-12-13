@@ -170,6 +170,14 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" /></svg>
         </a>
 
+        @* Only shown while the browser offers to install Riparr as an app (html.pwa-installable, set in App.razor),
+           so it's absent on http://, in Safari and once installed. Plain onclick: no circuit round trip, and the
+           browser only opens its install dialog from a direct tap. *@
+        <button type="button" class="iconbtn pwa-install-btn" title="Install Riparr as an app"
+                aria-label="Install Riparr as an app" onclick="window.riparrInstall.prompt()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12" /><path d="M7 10l5 5 5-5" /><path d="M5 21h14" /></svg>
+        </button>
+
         <span class="sep" aria-hidden="true"></span>
 
         <button type="button" class="iconbtn" title="Toggle light / dark theme"
