@@ -223,6 +223,19 @@
                         @(recheck ? "Check again for joined episodes" : "Find joined episodes")
                     </button>
                 }
+                @if (_prepStatus is { } prepStatus)
+                {
+                    <span class="text-muted small"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> @prepStatus</span>
+                }
+                else if (PrepWork(release) is { Any: true } prep)
+                {
+                    <button class="btn btn-sm btn-outline-primary" type="button"
+                            disabled="@(Ai.StatusFor(release.Id) is not null || Splits.ProgressFor(release.Id) is not null)"
+                            title="@PrepTooltip(prep)" @onclick="() => PrepAllDiscsAsync(release)">
+                        <WandIcon /> @(prep.CheckDiscs.Count + prep.SplitDiscs.Count == 0 ? "Name" : Ai.Enabled ? "Split & name" : "Split")
+                        @(discs.Count > 1 ? "all discs" : "the disc")
+                    </button>
+                }
                 @if (Ai.Enabled && _aiMessage is not null)
                 {
                     <span class="small @(_aiMessageIsError ? "text-danger" : "text-success")">@_aiMessage</span>
@@ -2257,6 +2270,150 @@
         if (found == 0) _promoteMessage = "No titles look like several episodes joined together.";
     }
 
+    // ---- Check, split & name all discs ----
+
+    // What the set-wide button would still do, disc by disc: the split check where no check has looked,
+    // the split where a proposal waits, and AI names where titles have neither a name nor a suggestion.
+    private sealed record PrepPlan(List<int> CheckDiscs, List<int> SplitDiscs, List<int> NameDiscs)
+    {
+        public bool Any => CheckDiscs.Count + SplitDiscs.Count + NameDiscs.Count > 0;
+    }
+
+    private string? _prepStatus;
+
+    private PrepPlan PrepWork(Release release)
+    {
+        if (release.PromotedAt is not null) return new([], [], []);
+        var discs = release.Discs.OrderBy(d => d.DiscNumber).ToList();
+        var splits = Splits.Enabled && release.IsSeries;
+        return new(
+            splits ? [.. discs.Where(DiscPrep.NeedsSplitCheck).Select(d => d.DiscNumber)] : [],
+            splits ? [.. discs.Where(d => DiscPrep.PendingSplits(d).Any()).Select(d => d.DiscNumber)] : [],
+            Ai.Enabled ? [.. discs.Where(DiscPrep.NeedsNames).Select(d => d.DiscNumber)] : []);
+    }
+
+    private static string DiscList(List<int> discs) => discs.Count == 1 ? $"disc {discs[0]}" : $"discs {string.Join(", ", discs)}";
+
+    private string PrepTooltip(PrepPlan plan)
+    {
+        var steps = new List<string>();
+        if (plan.CheckDiscs.Count > 0) steps.Add($"check {DiscList(plan.CheckDiscs)} for episodes joined together");
+        if (plan.CheckDiscs.Count > 0 || plan.SplitDiscs.Count > 0) steps.Add("split every title Riparr proposes splitting (Undo split puts one back)");
+        if (Ai.Enabled) steps.Add(plan.NameDiscs.Count > 0
+            ? $"suggest names for {DiscList(plan.NameDiscs)} and any newly split episodes"
+            : "suggest names for any newly split episodes");
+        var text = "Only what's left: " + string.Join(", then ", steps) + ". Discs already done are skipped.";
+        return Ai.Enabled ? text + " Contact sheets and pictures of chapter marks go to the AI provider." : text;
+    }
+
+    private async Task PrepAllDiscsAsync(Release release)
+    {
+        _error = null;
+        _aiMessage = null;
+        _promoteMessage = null;
+        var notes = new List<string>();
+        var failed = false;
+        try
+        {
+            var plan = PrepWork(release);
+
+            // 1. The split check, only for titles no check has looked at (the service skips the rest).
+            if (plan.CheckDiscs.Count > 0)
+            {
+                _prepStatus = $"Checking {DiscList(plan.CheckDiscs)} for joined episodes…";
+                StateHasChanged();
+                await Splits.DetectAsync(release.Id, recheck: false, askAi: true);
+                await RefreshSplitsAsync(release);
+            }
+
+            // 2. Split every title with a proposal waiting, as its "Split into N episodes" button would.
+            var pending = release.Discs.OrderBy(d => d.DiscNumber)
+                .SelectMany(d => DiscPrep.PendingSplits(d).Select(t => (Disc: d, Title: t))).ToList();
+            var split = 0;
+            foreach (var (disc, title) in pending)
+            {
+                _prepStatus = $"Splitting disc {disc.DiscNumber}, title {title.Index} ({++split} of {pending.Count})…";
+                StateHasChanged();
+                var (ok, error) = await Splits.SplitAsync(release.Id, disc.DiscNumber, title.Index, title.SplitProposal!.StartChapters);
+                if (ok) continue;
+                failed = true;
+                notes.Add($"Disc {disc.DiscNumber} title {title.Index} wasn't split: {error}");
+            }
+            if (pending.Count > 0) await RefreshSplitsAsync(release);
+            var splitOk = pending.Count - notes.Count;
+            if (splitOk > 0) notes.Insert(0, $"Split {splitOk} title{(splitOk == 1 ? "" : "s")} into episodes.");
+
+            // 3. Names, disc by disc, only where something has neither a name nor a suggestion (episodes
+            // just split off count). Contact sheets first, so the AI sees pictures and not just lengths.
+            var toName = Ai.Enabled ? release.Discs.OrderBy(d => d.DiscNumber).Where(DiscPrep.NeedsNames).ToList() : [];
+            if (toName.Count > 0 && Opts.CurrentValue.Features.ContactSheets
+                && toName.SelectMany(d => d.Titles).Any(t => t.RipStatus == RipJobStatus.Completed
+                    && (t.IsSplit ? t.Parts.Any(p => !p.HasContactSheet) : !t.HasContactSheet)))
+            {
+                _prepStatus = "Making contact sheets…";
+                StateHasChanged();
+                await Sheets.GenerateAsync(release.Id);
+            }
+            int suggested = 0, requests = 0;
+            long tokens = 0;
+            foreach (var disc in toName)
+            {
+                _prepStatus = $"Suggesting names for disc {disc.DiscNumber}…";
+                StateHasChanged();
+                var result = await Ai.SuggestAsync(release.Id, disc.DiscNumber);
+                if (!result.Ok)
+                {
+                    failed = true;
+                    notes.Add($"Disc {disc.DiscNumber}: {result.Error}");
+                    continue;
+                }
+                suggested += result.Proposals.Count;
+                requests += result.Requests;
+                tokens += result.TotalTokens;
+            }
+            if (toName.Count > 0)
+            {
+                await CopyProposalsAsync(release);
+                var (filled, leftOut) = ProposalApplier.ApplyCounts(release);
+                notes.Add($"Suggested {suggested} title(s) on {DiscList([.. toName.Select(d => d.DiscNumber)])}, filled {filled} blank name(s)" +
+                          $"{LeftOutNote(leftOut)}: review them. ({requests} requests, {tokens:N0} tokens)");
+            }
+            else if (UnusedProposals(release) > 0)
+            {
+                var (filled, leftOut) = ProposalApplier.ApplyCounts(release);
+                notes.Add($"Filled {filled} name(s) from earlier suggestions{LeftOutNote(leftOut)}.");
+            }
+
+            var summary = notes.Count > 0 ? string.Join(" ", notes) : "Nothing left to check, split or name.";
+            // The AI message line only shows with AI on; without it the outcome goes where other results do.
+            if (Ai.Enabled)
+            {
+                _aiMessageIsError = failed;
+                _aiMessage = summary;
+            }
+            else if (failed) _error = summary;
+            else _promoteMessage = summary;
+        }
+        finally
+        {
+            _prepStatus = null;
+        }
+    }
+
+    // Copy the recorded AI proposals onto the copy being edited (titles and split-off episodes).
+    private async Task CopyProposalsAsync(Release release)
+    {
+        if (await ReleaseStore.GetAsync(release.Id) is not { } fresh) return;
+        foreach (var disc in release.Discs)
+        foreach (var title in disc.Titles)
+        {
+            var freshTitle = fresh.FindDisc(disc.ContentHash)?.Titles.FirstOrDefault(t => t.Index == title.Index);
+            title.Proposal = freshTitle?.Proposal ?? title.Proposal;
+            foreach (var part in title.Parts)
+                part.Proposal = freshTitle?.Parts.FirstOrDefault(p => p.Number == part.Number)?.Proposal ?? part.Proposal;
+        }
+    }
+
     // Copy what the split service wrote (proposals, chapters, parts, and a split title's derived name) onto
     // the copy being edited, without discarding other unsaved edits.
     private async Task RefreshSplitsAsync(Release release)
@@ -2267,6 +2424,7 @@
         {
             if (fresh.FindDisc(disc.ContentHash)?.Titles.FirstOrDefault(t => t.Index == title.Index) is not { } f) continue;
             title.ChapterStarts = f.ChapterStarts;
+            title.SplitChecked = f.SplitChecked;
             title.SplitProposal = f.SplitProposal;
             if (title.Parts.Count != f.Parts.Count)
             {
@@ -2471,17 +2629,7 @@
             return;
         }
         // Copy the recorded proposals onto the copy being edited, then fill only the blank names.
-        if (await ReleaseStore.GetAsync(release.Id) is { } fresh)
-        {
-            foreach (var disc in release.Discs)
-            foreach (var title in disc.Titles)
-            {
-                var freshTitle = fresh.FindDisc(disc.ContentHash)?.Titles.FirstOrDefault(t => t.Index == title.Index);
-                title.Proposal = freshTitle?.Proposal ?? title.Proposal;
-                foreach (var part in title.Parts)
-                    part.Proposal = freshTitle?.Parts.FirstOrDefault(p => p.Number == part.Number)?.Proposal ?? part.Proposal;
-            }
-        }
+        await CopyProposalsAsync(release);
         var (filled, leftOut) = ProposalApplier.ApplyCounts(release);
         _aiMessage = $"Suggested {result.Proposals.Count} title(s), filled {filled} blank name(s){LeftOutNote(leftOut)}: " +
                      $"review them. ({result.Requests} requests, {result.TotalTokens:N0} tokens)";
