@@ -22,6 +22,13 @@ public sealed class Uploader(HttpClient http, Func<string> token)
     public TimeSpan RetryDelay { get; init; } = TimeSpan.FromSeconds(2);
 
     /// <summary>
+    /// How long a request may go without a byte moving before it's dropped and resumed. The client has no
+    /// overall timeout (a title runs to tens of GB over Wi-Fi), and a connection that dies without a reset
+    /// would otherwise hang forever, holding the one upload slot so every later file waits behind it.
+    /// </summary>
+    public TimeSpan StallTimeout { get; init; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>
     /// Upload <paramref name="path"/> for rip <paramref name="opId"/>. <paramref name="progress"/> gets (bytes
     /// the server holds, total, bytes per second). Returns false when the server no longer wants the file.
     /// </summary>
@@ -48,9 +55,12 @@ public sealed class Uploader(HttpClient http, Func<string> token)
                     }
                     if (await PutAsync(url, path, offset.Value, size, progress, ct)) return true;
                 }
-                catch (Exception ex) when (ex is HttpRequestException or IOException && !ct.IsCancellationRequested)
+                catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException
+                    && !ct.IsCancellationRequested)
                 {
-                    if (attempt >= MaxAttempts) throw;
+                    // A stall shows up as a cancel that isn't the caller's: resume like any dropped connection.
+                    if (attempt >= MaxAttempts)
+                        throw ex is OperationCanceledException ? new IOException("The upload stalled.", ex) : ex;
                 }
                 await Task.Delay(RetryDelay * attempt, ct);
             }
@@ -71,7 +81,8 @@ public sealed class Uploader(HttpClient http, Func<string> token)
     // How much of the file the server holds; null when it doesn't want it (unknown rip or file).
     private async Task<long?> OffsetAsync(string url, CancellationToken ct)
     {
-        using var response = await http.SendAsync(Request(HttpMethod.Head, url), ct);
+        using var stall = new StallWatch(StallTimeout, ct);
+        using var response = await http.SendAsync(Request(HttpMethod.Head, url), stall.Token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         return response.Headers.TryGetValues(AgentProtocol.UploadOffsetHeader, out var values)
@@ -85,7 +96,8 @@ public sealed class Uploader(HttpClient http, Func<string> token)
         await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
         file.Seek(offset, SeekOrigin.Begin);
-        var counting = new ProgressStream(file, offset, size, progress);
+        using var stall = new StallWatch(StallTimeout, ct);
+        var counting = new ProgressStream(file, offset, size, progress, stall);
 
         using var request = Request(HttpMethod.Put, url);
         request.Content = new StreamContent(counting, 1 << 20);
@@ -95,7 +107,7 @@ public sealed class Uploader(HttpClient http, Func<string> token)
             ? new ContentRangeHeaderValue(0) { Unit = "bytes" }
             : new ContentRangeHeaderValue(offset, size - 1, size);
 
-        using var response = await http.SendAsync(request, ct);
+        using var response = await http.SendAsync(request, stall.Token);
         if (response.StatusCode == HttpStatusCode.NotFound) throw new UploadRejectedException("The server no longer wants this file.");
         if (response.StatusCode == HttpStatusCode.Conflict) return false; // offset moved; ask again
         response.EnsureSuccessStatusCode();
@@ -104,7 +116,8 @@ public sealed class Uploader(HttpClient http, Func<string> token)
     }
 
     // Counts bytes as HttpClient reads them, for the progress callback (at most ~4 times a second).
-    private sealed class ProgressStream(Stream inner, long start, long total, Action<long, long, double>? progress) : Stream
+    private sealed class ProgressStream(
+        Stream inner, long start, long total, Action<long, long, double>? progress, StallWatch stall) : Stream
     {
         private readonly Stopwatch _timer = Stopwatch.StartNew();
         private long _sent;
@@ -114,6 +127,7 @@ public sealed class Uploader(HttpClient http, Func<string> token)
         {
             var read = await inner.ReadAsync(buffer, ct);
             _sent += read;
+            stall.Moved();
             if (progress is not null && (_timer.ElapsedMilliseconds - _lastReport > 250 || read == 0))
             {
                 _lastReport = _timer.ElapsedMilliseconds;
@@ -134,6 +148,42 @@ public sealed class Uploader(HttpClient http, Func<string> token)
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+}
+
+/// <summary>
+/// Cancels <see cref="Token"/> once nothing has moved for the timeout. HttpClient reads the body as the socket
+/// takes it, so a dead connection stops the reads; the wait for the answer after the last byte is covered too.
+/// </summary>
+internal sealed class StallWatch : IDisposable
+{
+    private readonly CancellationTokenSource _cts;
+    private readonly TimeSpan _timeout;
+    private readonly Timer _timer;
+    private long _lastMove = Environment.TickCount64;
+
+    public StallWatch(TimeSpan timeout, CancellationToken ct)
+    {
+        _timeout = timeout;
+        _cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var every = TimeSpan.FromTicks(Math.Max(timeout.Ticks / 4, TimeSpan.FromMilliseconds(10).Ticks));
+        _timer = new Timer(_ => Check(), null, every, every);
+    }
+
+    public CancellationToken Token => _cts.Token;
+
+    public void Moved() => Interlocked.Exchange(ref _lastMove, Environment.TickCount64);
+
+    private void Check()
+    {
+        if (Environment.TickCount64 - Interlocked.Read(ref _lastMove) <= _timeout.TotalMilliseconds) return;
+        try { _cts.Cancel(); } catch (ObjectDisposedException) { }
+    }
+
+    public void Dispose()
+    {
+        _timer.Dispose();
+        _cts.Dispose();
     }
 }
 

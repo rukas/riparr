@@ -218,6 +218,11 @@ public sealed partial class RipJobWorker(
 
                 if (arriving.Count > 0)
                 {
+                    // Until the agent's next bytes arrive (it sends one file at a time, so this disc's may wait
+                    // behind another's), say so rather than leave MakeMKV's last "100%" looking stuck.
+                    if (arriving.Any(a => !a.IsCompleted))
+                        job.Progress = new RipProgress(0, job.Progress?.OverallPercent ?? 100,
+                            "Waiting for the agent to upload", "Waiting to upload");
                     // Every title has been read: the disc can come out and the next one go in and rip while the
                     // last files upload. A failed title keeps the disc in, as below, for "Retry failed".
                     if (!anyFailed)
