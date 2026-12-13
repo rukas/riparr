@@ -41,10 +41,17 @@ public sealed class DriveMonitor(
     /// doesn't produce a failed scan. Tests shorten it.</summary>
     public TimeSpan SettleDelay { get; set; } = TimeSpan.FromSeconds(2);
 
+    /// <summary>How long a drive may go without answering before the board calls it stuck. A freshly
+    /// inserted disc keeps Windows waiting on the drive while it spins up and mounts (several seconds, longer
+    /// for a Blu-ray), which is not a stuck drive. Tests shorten it.</summary>
+    public TimeSpan StuckAfter { get; set; } = TimeSpan.FromSeconds(30);
+
     private sealed class Slot
     {
         public required OpticalDrive Drive;
         public DriveDiscState State = DriveDiscState.NoDisc;
+        // When the drive stopped answering (null while it answers), so a disc spinning up isn't called stuck.
+        public DateTime? UnresponsiveSince;
         public string? MatchLabel;
         public ScanResult? Scan;
         // The disc's own (unidentified) scan while Scan holds a UPC match, so a cleared or corrected UPC
@@ -167,6 +174,7 @@ public sealed class DriveMonitor(
                 if (drive.Offline)
                 {
                     // Its agent isn't connected: nothing can be done with the drive until it is.
+                    slot.UnresponsiveSince = null;
                     if (slot.State != DriveDiscState.Offline)
                     {
                         slot.Cts?.Cancel();
@@ -191,9 +199,13 @@ public sealed class DriveMonitor(
                 if (!drive.Responding)
                 {
                     // Riparr's own reads (a scan, a rip) can keep a drive busy for minutes: leave those be.
-                    // Otherwise say it's stuck, and start nothing on it until it answers again.
+                    // Otherwise start nothing on it until it answers again, and once it has been silent past
+                    // StuckAfter (not just spinning up a new disc), say it's stuck.
+                    var now = DateTime.UtcNow;
+                    slot.UnresponsiveSince ??= now;
                     if (slot.State is not (DriveDiscState.Reading or DriveDiscState.Scanning or DriveDiscState.Ripping or DriveDiscState.NotResponding)
-                        && !busy.Contains(drive.Index))
+                        && !busy.Contains(drive.Index)
+                        && now - slot.UnresponsiveSince.Value >= StuckAfter)
                     {
                         slot.Cts?.Cancel();
                         slot.State = DriveDiscState.NotResponding;
@@ -202,6 +214,7 @@ public sealed class DriveMonitor(
                     continue;
                 }
 
+                slot.UnresponsiveSince = null;
                 if (slot.State == DriveDiscState.NotResponding)
                 {
                     // Answering again (disc ejected or finally read): start over as if it were just inserted.
