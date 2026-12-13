@@ -136,6 +136,11 @@ public sealed class PromotionService(
             return Fail("", "Release not found.");
         if (release.PromotedAt is not null)
             return Fail("", "Release is already promoted.");
+        // A set ripped a few discs at a time can be named and submitted while the rest rip, but promoting moves
+        // the release's files (and repoints its folder) while a rip is still writing into it. The editor
+        // disables Promote then; this holds for any other caller too.
+        if (ReleaseRipActivity.For(release, jobs.GetAll()) is { } ripping)
+            return Fail("", ripping.PromoteBlockedReason);
 
         var output = options.CurrentValue.Output;
         var libraryRoot = Path.GetFullPath(release.IsSeries ? output.SeriesPath : output.MoviesPath);

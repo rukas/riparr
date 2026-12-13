@@ -634,4 +634,35 @@ public class PromotionServiceTests : IDisposable
         Assert.NotNull(await store.GetAsync(release.Id));
         Assert.All(release.Discs.SelectMany(d => d.Titles).Select(t => t.OutputPath!), path => Assert.True(File.Exists(path)));
     }
+
+    // A set ripped a few discs at a time: disc 1 is done and named, disc 2 is still ripping into the release.
+    // Promote waits (it would move the release's files while the rip writes into it), then goes once it ends.
+    [Fact]
+    public async Task PromoteRefusedWhileAnotherDiscOfTheReleaseIsRipping()
+    {
+        Directory.CreateDirectory(MoviesRoot);
+        var jobs = new InMemoryRipJobStore();
+        var (service, store) = NewService(jobs);
+        var release = StagedRelease();
+        await store.UpsertAsync(release);
+        var rip = new RipJob
+        {
+            DriveIndex = 0, DiscName = "D2", OutputDirectory = StagingDir, Titles = [], ReleaseId = release.Id,
+            DiscNumber = 2, Status = RipJobStatus.Running,
+        };
+        jobs.Add(rip);
+
+        var refused = await service.PromoteAsync(release.Id);
+
+        Assert.False(refused.Success);
+        Assert.Contains(refused.Errors, e => e.Contains("finished ripping"));
+        Assert.Null((await store.GetAsync(release.Id))!.PromotedAt);
+        Assert.All(release.Discs[0].Titles.Select(t => t.OutputPath!), path => Assert.True(File.Exists(path)));
+
+        rip.Status = RipJobStatus.Completed;
+        var promoted = await service.PromoteAsync(release.Id);
+
+        Assert.True(promoted.Success);
+        Assert.NotNull((await store.GetAsync(release.Id))!.PromotedAt);
+    }
 }

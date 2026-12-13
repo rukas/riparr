@@ -895,9 +895,21 @@ public sealed class SessionState
         return true;
     }
 
-    /// <summary>Discs of the current release that carry titles to contribute (skip empty discs).</summary>
-    private List<ReleaseDisc> ReleaseDiscsToSubmit =>
-        CurrentRelease?.Discs.Where(d => d.Titles.Any(t => t.Included)).OrderBy(d => d.DiscNumber).ToList() ?? [];
+    /// <summary>Discs of the current release that carry titles to contribute (skip empty discs). A disc still
+    /// being ripped waits: a set ripped a few discs at a time submits its finished discs now and the rest
+    /// later, into the same contribution.</summary>
+    private List<ReleaseDisc> ReleaseDiscsToSubmit
+    {
+        get
+        {
+            if (CurrentRelease is not { } release) return [];
+            var ripping = ReleaseRipActivity.For(release, _store.GetAll());
+            return release.Discs
+                .Where(d => d.Titles.Any(t => t.Included) && ripping?.IsRipping(d) != true)
+                .OrderBy(d => d.DiscNumber)
+                .ToList();
+        }
+    }
 
     /// <summary>Number of discs a "submit the whole release" run would send.</summary>
     public int ContributionReleaseDiscCount => ReleaseDiscsToSubmit.Count;

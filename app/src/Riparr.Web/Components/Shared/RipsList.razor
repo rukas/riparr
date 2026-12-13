@@ -24,29 +24,14 @@
 }
 else
 {
-    // One pass over the job store drives the Active section; the resting sections read the
-    // release store. A release is "active" (shown only under Active) while any of its discs is
-    // ripping OR one failed within the recent window - so nothing appears in two sections.
-    var areaJobs = ActiveAreaJobs();
+    // One pass over the job store drives the Active section; the resting sections read the release store.
+    // See RipsSections for which release shows where (an unidentified release with ripped discs keeps its
+    // editor in Contributions while its other discs rip).
+    var sections = RipsSections.Build(_releases, JobStore.GetAll(), DateTimeOffset.UtcNow);
     var releasesById = _releases.ToDictionary(r => r.Id);
-    var activeIds = areaJobs
-        .Where(j => j.ReleaseId is { } id && releasesById.ContainsKey(id))
-        .Select(j => j.ReleaseId!.Value)
-        .ToHashSet();
-    var activeCards = BuildActiveCards(areaJobs, releasesById);
-
-    // Contributions holds releases that still need work here: unmatched ones (naming / submit / promote),
-    // plus ones the background re-check found in TheDiscDB whose files are still waiting in staging.
-    var contributions = _releases
-        .Where(r => ((!r.Identified && !IsCompleted(r)) || AwaitingPromotion(r)) && !activeIds.Contains(r.Id))
-        .OrderByDescending(r => r.UpdatedAt)
-        .ToList();
-    // Library holds everything that's done: identified releases (ripped straight to the library)
-    // plus completed contributions (promoted and/or submitted upstream).
-    var library = _releases
-        .Where(r => (r.Identified || IsCompleted(r)) && !AwaitingPromotion(r) && !activeIds.Contains(r.Id))
-        .OrderByDescending(r => r.PromotedAt ?? r.UpdatedAt)
-        .ToList();
+    var activeCards = BuildActiveCards(sections.AreaJobs, releasesById);
+    var contributions = sections.Contributions;
+    var library = sections.Library;
 
     @if (activeCards.Count == 0 && contributions.Count == 0 && library.Count == 0)
     {
@@ -79,6 +64,8 @@ else
                 // time would otherwise lose its finished discs from view until the last rip ends.
                 var jobDiscs = card.Jobs.Select(j => j.DiscNumber).OfType<int>().ToHashSet();
                 var otherDiscs = card.Release?.Discs.Where(d => !jobDiscs.Contains(d.DiscNumber)).OrderBy(d => d.DiscNumber).ToList() ?? [];
+                // An unidentified set with ripped discs also has its editor under Contributions (or Library): point there.
+                var editorBelow = card.Release is { } cardRelease && sections.ShowsEditor(cardRelease);
                 <MediaRow Title="@card.Title" CoverUrl="@card.CoverUrl" DetailsOpen="expanded" @key="card.Key">
                     <Info>
                         @if (running.Count > 0)
@@ -148,6 +135,13 @@ else
                                 </ul>
                             </div>
                         }
+                        @if (editorBelow)
+                        {
+                            <div class="small mt-2">
+                                <a href="#@EditorAnchor(card.Release!.Id)">Name, split and submit the ripped discs</a>
+                                while the rest rip. Promote waits until the last disc has finished.
+                            </div>
+                        }
                     </Details>
                 </MediaRow>
             }
@@ -165,13 +159,15 @@ else
             Ones TheDiscDB has since catalogued just need promoting.
         </p>
         // The top bar's "ready to promote" pill links here.
-        var firstAwaiting = contributions.FirstOrDefault(AwaitingPromotion)?.Id;
+        var firstAwaiting = contributions.FirstOrDefault(RipsSections.AwaitingPromotion)?.Id;
         <div class="mb-4">
             @foreach (var release in contributions)
             {
                 @* scroll-margin keeps the jumped-to card clear of the sticky top bar. *@
                 <div id="@(release.Id == firstAwaiting ? "ready-to-promote" : null)" style="scroll-margin-top: 4.5rem;" @key="release.Id">
-                    <ContributionRow Release="release" OnChanged="ReloadAsync" />
+                    <div id="@EditorAnchor(release.Id)" style="scroll-margin-top: 4.5rem;">
+                        <ContributionRow Release="release" RipActivity="sections.ActivityOf(release)" OnChanged="ReloadAsync" />
+                    </div>
                 </div>
             }
         </div>
@@ -188,7 +184,9 @@ else
                 {
                     @* A completed contribution - keep its editor so it can still be re-promoted,
                        resubmitted, or corrected even after it's landed in the library. *@
-                    <ContributionRow Release="r" OnChanged="ReloadAsync" @key="r.Id" />
+                    <div id="@EditorAnchor(r.Id)" style="scroll-margin-top: 4.5rem;" @key="r.Id">
+                        <ContributionRow Release="r" RipActivity="sections.ActivityOf(r)" OnChanged="ReloadAsync" />
+                    </div>
                     continue;
                 }
                 <MediaRow Title="@r.DisplayName" CoverUrl="@r.CoverUrl" DetailsOpen="@(_expanded == r.Id)" @key="r.Id">
@@ -224,8 +222,6 @@ else
 }
 
 @code {
-    private static readonly TimeSpan RecentWindow = TimeSpan.FromMinutes(15);
-
     private System.Threading.Timer? _timer;
     private bool _disposed;
     private IReadOnlyList<Release>? _releases;
@@ -294,14 +290,6 @@ else
     private int ActiveCount() =>
         JobStore.GetAll().Count(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running);
 
-    // Jobs the Active section renders: everything in flight, plus anything that failed recently enough
-    // to still warrant a Retry. Completed/canceled jobs fall through to the release's resting section.
-    private List<RipJob> ActiveAreaJobs() => JobStore.GetAll()
-        .Where(j => j.Status is RipJobStatus.Queued or RipJobStatus.Running
-                    || (j.Status == RipJobStatus.Failed
-                        && j.CompletedAt is { } done && DateTimeOffset.UtcNow - done < RecentWindow))
-        .ToList();
-
     // The drive as the board names it (its alias, else its letter/node); jobs only record the index.
     private string DriveLabel(int index) =>
         Monitor.GetStatuses().FirstOrDefault(d => d.Index == index)?.DisplayName ?? $"drive {index}";
@@ -309,15 +297,6 @@ else
     // Drives currently mid-rip - a queued job on one of these is waiting its turn.
     private HashSet<int> RunningDrives() =>
         [.. JobStore.GetAll().Where(j => j.Status == RipJobStatus.Running).Select(j => j.DriveIndex)];
-
-    // A candidate is "completed" once there's nothing left to do with it in the Contributions section:
-    // its ripped files were promoted, every disc has been submitted to TheDiscDB, or the user opted out of
-    // contributing it entirely.
-    private static bool IsCompleted(Release r) => r.PromotedAt is not null || r.AllSubmitted || r.ContributionSkipped;
-
-    // The background re-check found this release in TheDiscDB after it was ripped to staging: it reads as
-    // identified, but its files haven't moved - promoting it is the one thing left to do.
-    private static bool AwaitingPromotion(Release r) => r.ReidentifiedAt is not null && r.PromotedAt is null;
 
     private void Cancel(RipJob job) => job.Cancellation.Cancel();
 
@@ -434,7 +413,7 @@ else
     // that belong to it. Keyed off the release id when known, else the job group's release key.
     private sealed record ActiveCard(string Key, string Title, string? CoverUrl, Release? Release, List<RipJob> Jobs);
 
-    private List<ActiveCard> BuildActiveCards(List<RipJob> areaJobs, Dictionary<Guid, Release> releasesById)
+    private List<ActiveCard> BuildActiveCards(IReadOnlyList<RipJob> areaJobs, Dictionary<Guid, Release> releasesById)
     {
         var cards = new List<ActiveCard>();
 
@@ -462,6 +441,9 @@ else
         }
         return cards;
     }
+
+    // Where a release's contribution editor sits, for the Active card's link to it.
+    private static string EditorAnchor(Guid id) => $"release-{id:N}";
 
     private void Toggle(Guid id) => _expanded = _expanded == id ? null : id;
 

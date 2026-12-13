@@ -51,9 +51,14 @@
     <MediaRow Title="@release.DisplayName" CoverUrl="@release.CoverUrl" DetailsOpen="isOpen">
         <Info>
             <span>@release.Discs.Count disc@(release.Discs.Count == 1 ? "" : "s") · @release.IncludedTitleCount title@(release.IncludedTitleCount == 1 ? "" : "s")</span>
+            @if (RipActivity is { } ripping)
+            {
+                <span aria-hidden="true">·</span>
+                <span>Still ripping @ripping.DiscsText</span>
+            }
         </Info>
         <Badges>
-            <StatusBadges Release="release" Promoting="Promoting" Activity="@Activity(release)" />
+            <StatusBadges Release="release" Ripping="@(RipActivity is not null)" Promoting="Promoting" Activity="@Activity(release)" />
         </Badges>
         <Actions>
             @* Editable rows get "Edit" (the full editor); finalized rows (in TheDiscDB / imported) get a
@@ -91,12 +96,13 @@
             @* Delete (text) before promoting, ✕ (icon) after - both confirm and explain first. *@
             @if (release.PromotedAt is null)
             {
-                <button class="btn btn-sm btn-icon-danger" @onclick="() => ConfirmDeleteAsync(release)">Delete</button>
+                <button class="btn btn-sm btn-icon-danger" disabled="@(RipActivity is not null)" title="@RipActivity?.DeleteBlockedReason"
+                        @onclick="() => ConfirmDeleteAsync(release)">Delete</button>
             }
             else
             {
-                <button class="btn btn-sm btn-icon-danger" @onclick="() => ConfirmDeleteAsync(release)"
-                        title="Remove" aria-label="Remove release">✕</button>
+                <button class="btn btn-sm btn-icon-danger" @onclick="() => ConfirmDeleteAsync(release)" disabled="@(RipActivity is not null)"
+                        title="@(RipActivity?.DeleteBlockedReason ?? "Remove")" aria-label="Remove release">✕</button>
             }
         </Actions>
         <Details>
@@ -718,12 +724,17 @@
                     @foreach (var d in discs)
                     {
                         var unnamed = UnnamedCount(d);
+                        var tabRipping = RipActivity?.IsRipping(d) == true;
                         <button type="button" role="tab" @key="d.ContentHash"
                                 class="disc-tab @(SelectedDisc(discs)?.ContentHash == d.ContentHash ? "active" : "")"
                                 aria-selected="@(SelectedDisc(discs)?.ContentHash == d.ContentHash)"
                                 title="@d.DiscName" @onclick="() => SelectDisc(d)">
                             Disc @d.DiscNumber
-                            @if (unnamed > 0)
+                            @if (tabRipping)
+                            {
+                                <span class="badge bg-info ms-1" title="Still ripping: its titles can be named once it's finished">Ripping</span>
+                            }
+                            else if (unnamed > 0)
                             {
                                 <span class="badge bg-warning text-dark ms-1" title="@unnamed title@(unnamed == 1 ? "" : "s") still to name">@unnamed</span>
                             }
@@ -732,7 +743,16 @@
                 </div>
             }
 
-            @if (SelectedDisc(discs) is { } disc)
+            @if (SelectedDisc(discs) is { } rippingDisc && RipActivity?.IsRipping(rippingDisc) == true)
+            {
+                @* A disc still being ripped: its titles get their files (and their names here) once the rip ends,
+                   and the rip writes its results onto it. Nothing to edit until then. *@
+                <div class="text-muted small my-2" role="status" @key="rippingDisc.ContentHash">
+                    Disc @rippingDisc.DiscNumber is still ripping. Its titles can be named once it's finished; the other
+                    discs can be named and submitted now.
+                </div>
+            }
+            else if (SelectedDisc(discs) is { } disc)
             {
                 <div class="disc-toolbar" @key="disc.ContentHash">
                     @{ var discSuggestion = DiscNaming.Suggest(release, disc); }
@@ -821,7 +841,8 @@
                                         </button>
                                     }
                                     <button class="dropdown-item text-danger" type="button" @onclick="() => { _discMenu = null; return RemoveDiscAsync(release, disc); }"
-                                            title="Delete this disc from the contribution and remove its ripped files from disk">
+                                            disabled="@(RipActivity is not null)"
+                                            title="@(RipActivity?.DeleteBlockedReason ?? "Delete this disc from the contribution and remove its ripped files from disk")">
                                         Remove disc
                                     </button>
                                 </div>
@@ -1090,8 +1111,8 @@
                     </span>
                     @if (release.PromotedAt is null)
                     {
-                        <button class="btn btn-sm btn-outline-primary" type="button" disabled="@(!plan.CanPromote || busy)"
-                                title="@(plan.CanPromote ? $"Move {plan.Moves.Count} file(s) out of staging into {plan.DestinationDirectory}" : string.Join(" ", plan.Problems))"
+                        <button class="btn btn-sm btn-outline-primary" type="button" disabled="@(!plan.CanPromote || busy || RipActivity is not null)"
+                                title="@(RipActivity?.PromoteBlockedReason ?? (plan.CanPromote ? $"Move {plan.Moves.Count} file(s) out of staging into {plan.DestinationDirectory}" : string.Join(" ", plan.Problems)))"
                                 @onclick="() => PromoteAsync(release)">
                             @if (busy)
                             {
@@ -1123,13 +1144,17 @@
                         {
                             @PromoteStatus
                         }
-                        else if (release.PromotedAt is null && plan.CanPromote)
+                        else if (release.PromotedAt is null && plan.CanPromote && RipActivity is null)
                         {
                             <span>@plan.Moves.Count file(s) → <code>@plan.DestinationDirectory</code></span>
                         }
                     </span>
                 </div>
-                @if (release.PromotedAt is null && !plan.CanPromote && !busy)
+                @if (release.PromotedAt is null && RipActivity is { } promoteWait && !busy)
+                {
+                    <div class="form-text mt-1 mb-0">@promoteWait.PromoteBlockedReason</div>
+                }
+                else if (release.PromotedAt is null && !plan.CanPromote && !busy)
                 {
                     <div class="form-text mt-1 mb-0">@string.Join(" ", plan.Problems)</div>
                 }
@@ -1155,8 +1180,8 @@
                 var busy = Promoting;
                 <hr class="mt-3 mb-2" />
                 <div class="d-flex gap-2 align-items-center flex-wrap">
-                    <button class="btn btn-sm btn-primary" disabled="@(!plan.CanPromote || busy)"
-                            title="@(plan.CanPromote ? "Move the ripped files out of staging into the media library" : string.Join(" ", plan.Problems))"
+                    <button class="btn btn-sm btn-primary" disabled="@(!plan.CanPromote || busy || RipActivity is not null)"
+                            title="@(RipActivity?.PromoteBlockedReason ?? (plan.CanPromote ? "Move the ripped files out of staging into the media library" : string.Join(" ", plan.Problems)))"
                             @onclick="() => PromoteAsync(release)">
                         @if (busy)
                         {
@@ -1175,7 +1200,11 @@
                         </span>
                     }
                 </div>
-                @if (!plan.CanPromote)
+                @if (RipActivity is { } reidPromoteWait)
+                {
+                    <div class="form-text mb-0">@reidPromoteWait.PromoteBlockedReason</div>
+                }
+                else if (!plan.CanPromote)
                 {
                     @* A re-identified release's titles can't be named here (the catalogue owns naming), so
                        the planner's "name them" advice would be a dead end - point at the Library choices. *@
@@ -1205,6 +1234,10 @@
     /// <summary>Raised after this row mutates the store (save/promote/submit/delete/reset), so the
     /// host page can reload its release list.</summary>
     [Parameter] public EventCallback OnChanged { get; set; }
+
+    /// <summary>The release's rips still queued or running, or null when none is. Discs being ripped stay
+    /// read-only, and Promote and Delete wait until every rip of the release has finished.</summary>
+    [Parameter] public ReleaseRipActivity? RipActivity { get; set; }
 
     private bool _open;
     private string? _promoteMessage;
@@ -1591,8 +1624,11 @@
 
     private void ToggleDetails(Release release) => _detailsOpen = !DetailsOpen(release);
 
+    // The tab the user picked, else the first disc that isn't still ripping (there's nothing to name on that yet).
     private ReleaseDisc? SelectedDisc(List<ReleaseDisc> discs) =>
-        discs.FirstOrDefault(d => d.ContentHash == _discTab) ?? discs.FirstOrDefault();
+        discs.FirstOrDefault(d => d.ContentHash == _discTab)
+        ?? discs.FirstOrDefault(d => RipActivity?.IsRipping(d) != true)
+        ?? discs.FirstOrDefault();
 
     private void SelectDisc(ReleaseDisc disc)
     {
@@ -2933,9 +2969,10 @@
         disc.Titles.Any(t => t.Included)
         && disc.Titles.Where(t => t.Included).All(t => !string.IsNullOrWhiteSpace(t.DiscDbName));
 
-    // The release's discs that are ready to contribute (have named, included titles); null-safe empty list.
-    private static List<ReleaseDisc> ReleaseReadyDiscs(Release release) =>
-        release.Discs.Where(DiscTitlesNamed).OrderBy(d => d.DiscNumber).ToList();
+    // The release's discs that are ready to contribute (have named, included titles and aren't still ripping);
+    // null-safe empty list.
+    private List<ReleaseDisc> ReleaseReadyDiscs(Release release) =>
+        release.Discs.Where(d => DiscTitlesNamed(d) && RipActivity?.IsRipping(d) != true).OrderBy(d => d.DiscNumber).ToList();
 
     // Open the hand-off panel for the release; its auto-submit button sends all discs in one contribution.
     private async Task SubmitReleaseAsync(Release release)
