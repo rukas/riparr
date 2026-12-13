@@ -182,7 +182,48 @@ public class EpisodeSplitPlannerTests
         Assert.Equal([1, 7], plan!.StartChapters);
     }
 
+    // Pokémon (1997) DVD: one 2:51:34 play-all title of eight ~21½-minute episodes, 40 chapters (read off
+    // the naming grid). Every episode change is a cluster of 30-second chapters (5–6, 10–11, 15–16, 20–21,
+    // 24–26, 30–31, 35–36).
+    private const double PokemonDuration = 10294;
+
+    private static readonly double[] PokemonStarts =
+    [
+        0, 125, 734, 1181, 1261, 1291, 1393, 2065, 2485, 2549, 2579, 2655, 3278, 3711, 3840, 3870, 3954, 4602,
+        5054, 5127, 5158, 5260, 5846, 6387, 6418, 6449, 6550, 7135, 7667, 7709, 7740, 7898, 8525, 8950, 9000,
+        9031, 9122, 9769, 10220, 10292,
+    ];
+
+    [Fact]
+    public void Eight_episode_play_all_title_is_a_candidate_and_splits_into_eight()
+    {
+        Assert.True(EpisodeSplitPlanner.IsCandidate(PokemonDuration, 22 * 60));
+
+        var plan = EpisodeSplitPlanner.Plan(new SplitInput(PokemonDuration, PokemonStarts, EpisodeSeconds: 22 * 60));
+
+        Assert.NotNull(plan);
+        Assert.Equal(8, plan!.Parts.Count);
+        int[][] clusters = [[5, 6], [10, 11], [15, 16], [20, 21], [24, 25, 26], [30, 31], [35, 36]];
+        foreach (var (start, cluster) in plan.StartChapters.Skip(1).Zip(clusters))
+            Assert.Contains(start, cluster);
+    }
+
+    [Fact]
+    public void Eight_episode_play_all_title_splits_with_no_episode_length_when_the_marks_back_it()
+    {
+        // Each episode change is quiet and dark for longer than the act breaks; the AI isn't needed.
+        var changes = new[] { 6, 11, 16, 21, 25, 31, 36 };
+        var signals = Enumerable.Range(2, PokemonStarts.Length - 1).ToDictionary(c => c,
+            c => changes.Contains(c) ? new BoundarySignal(c, 3.5, 3.0) : new BoundarySignal(c, 1.2, 0.8));
+
+        var plan = EpisodeSplitPlanner.Plan(new SplitInput(PokemonDuration, PokemonStarts, Signals: signals));
+
+        Assert.Equal([1, .. changes], plan!.StartChapters);
+    }
+
     [Theory]
+    [InlineData(10294, 1320, 8)]
+    [InlineData(13 * 1320, 1320, null)] // more than a title is assumed to hold
     [InlineData(5353, 2640, 2)]
     [InlineData(2640, 2640, null)]
     [InlineData(4 * 1320, 1320, 4)]
