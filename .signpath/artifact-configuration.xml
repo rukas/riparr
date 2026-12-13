@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  SignPath artifact configuration for Riparr's Windows downloads. SignPath reads this from the
-  project's settings, not from the repo: paste it in as the project's default artifact
-  configuration whenever it changes.
+  SignPath artifact configuration for Riparr's Windows downloads. Not in use: SignPath Foundation
+  didn't approve Riparr, so the downloads ship unsigned. If signing is ever set up, SignPath reads
+  this from the project's settings, not from the repo: paste it in as the project's default
+  artifact configuration whenever it changes.
 
   The release workflow (.github/workflows/release.yml) uploads one GitHub artifact (always a zip)
   holding:

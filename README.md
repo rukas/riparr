@@ -222,9 +222,9 @@ Log On tab set it to run as your own Windows account.
 Riparr keeps its settings and history in the `data` folder next to `Riparr.Web`. Keep that folder
 when you update to a new release.
 
-**Checking a download:** the Windows downloads are code-signed (see the
-[code signing policy](#code-signing-policy)). Each release also has a `SHA256SUMS` file listing
-the hash of every download.
+**Checking a download:** the Windows downloads aren't code-signed, so Windows may warn that it
+doesn't recognise them the first time you run one. Choose **More info**, then **Run anyway**.
+Each release has a `SHA256SUMS` file listing the hash of every download.
 GitHub also records that each download was built from this repo by its release workflow. With the
 [GitHub CLI](https://cli.github.com/) you can check that yourself, for example:
 
@@ -300,23 +300,7 @@ Riparr is meant for making backups of discs you own, where the law where you liv
 It isn't meant for piracy or copyright infringement, and you're responsible for making sure
 your use of Riparr is legal where you are.
 
-## Code signing policy
-
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
-[SignPath Foundation](https://signpath.org).
-
-The Windows downloads (the MSI, the zip and `RiparrAgent.exe`) are signed so Windows can tell they
-really come from this project. Each one is built from this repository by the
-[release workflow](.github/workflows/release.yml) on GitHub's own build machines, and only
-Riparr's own files are signed. The third-party libraries inside are left as their makers shipped
-them.
-
-Riparr is made by one person, so all three roles are the same account:
-
-- Committers and reviewers: [rukas](https://github.com/rukas)
-- Approvers: [rukas](https://github.com/rukas), who approves every release before it's signed
-
-### Privacy
+## Privacy
 
 Riparr has no analytics or telemetry, and nothing is sent to the project. It talks to these
 services so it can do its job:

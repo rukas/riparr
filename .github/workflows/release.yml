@@ -9,10 +9,10 @@ name: Release
 #     (app/installer). MSI versions must be plain numbers, so tags like v1.2.3-beta fail this step.
 # The release is created once, up front, so the parallel upload jobs never race to create it.
 #
-# The Windows files are code-signed through SignPath (free certificate from SignPath Foundation)
-# once the SIGNPATH_* repository variables and secret exist; until then they ship unsigned. All of
-# them go in one signing request, so a release needs one approval in SignPath. The artifact
-# configuration that request uses is kept in .signpath/artifact-configuration.xml.
+# The Windows files ship unsigned: SignPath Foundation didn't approve Riparr for its free
+# open-source certificate. The SignPath steps below stay off unless the SIGNPATH_* repository
+# variables and secret are set; they'd send all the files in one signing request, using
+# .signpath/artifact-configuration.xml.
 #
 # Every download gets a GitHub build attestation (check one with `gh attestation verify <file> -R
 # rukas/riparr`), and a last job adds SHA256SUMS covering them all.
@@ -53,12 +53,10 @@ jobs:
             echo "::warning file=custom_components/riparr/manifest.json::manifest.json version is $manifest but the tag is $TAG"
           fi
 
-      # SignPath Foundation asks for the code signing policy to be linked from release pages.
       - name: Create the release if it doesn't exist
         run: |
           if ! gh release view "$TAG" > /dev/null 2>&1; then
-            gh release create "$TAG" --generate-notes --verify-tag \
-              --notes "[Code signing policy](https://github.com/$GH_REPO#code-signing-policy)"
+            gh release create "$TAG" --generate-notes --verify-tag
           fi
 
   windows:
