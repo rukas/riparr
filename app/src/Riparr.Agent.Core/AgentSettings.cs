@@ -76,10 +76,12 @@ public sealed record AgentOpView(
     Guid Id, int DriveIndex, string TitleId, int RipPercent, string? RipStep, bool Ripping,
     string? UploadingFile, int UploadPercent, double UploadBytesPerSecond, int FilesWaiting, string? Label = null);
 
-/// <summary>Everything the agent window shows.</summary>
+/// <summary>Everything the agent window shows. <paramref name="UpdateVersion"/> is the server's version when it's a
+/// newer release than this agent (<paramref name="AgentVersion"/>), so the window can offer that download.</summary>
 public sealed record AgentStatus(
     AgentConnectionState State, string? Error, string? ServerName, string ServerUrl,
-    IReadOnlyList<AgentDriveView> Drives, AgentSpace? Space, IReadOnlyList<AgentOpView> Ops)
+    IReadOnlyList<AgentDriveView> Drives, AgentSpace? Space, IReadOnlyList<AgentOpView> Ops,
+    string AgentVersion = "", string? UpdateVersion = null)
 {
     public bool Busy => Ops.Count > 0;
 }

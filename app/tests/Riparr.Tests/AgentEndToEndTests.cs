@@ -68,7 +68,8 @@ public sealed class AgentEndToEndTests : IAsyncLifetime
         try { Directory.Delete(_root, recursive: true); } catch { /* best effort */ }
     }
 
-    private AgentRuntime StartAgent(string token, string name = "Laptop", double minFreeGb = 0, int ripSeconds = 1, bool overlap = true)
+    private AgentRuntime StartAgent(string token, string name = "Laptop", double minFreeGb = 0, int ripSeconds = 1, bool overlap = true,
+        string version = "test")
     {
         var (provider, options) = MockTestHelpers.ProviderFor(MockTestHelpers.SampleFixture(matchEnabled: true), ripSeconds);
         var monitor = new FixedOptionsMonitor<RiparrOptions>(options);
@@ -82,7 +83,7 @@ public sealed class AgentEndToEndTests : IAsyncLifetime
             OverlapUploads = overlap,
         };
         var runtime = new AgentRuntime(settings, new MockDriveService(provider), new MockMakeMkvClient(provider, monitor),
-            () => new MakeMkvInstall(true, "1.18.1", true), NullLogger.Instance, "test")
+            () => new MakeMkvInstall(true, "1.18.1", true), NullLogger.Instance, version)
         {
             PollInterval = TimeSpan.FromMilliseconds(100),
             // The mock disc's titles claim tens of GB; a CI runner has less than that free.
@@ -130,6 +131,25 @@ public sealed class AgentEndToEndTests : IAsyncLifetime
         var source = Assert.Single(Registry.Agents);
         Assert.Equal("1.18.1", source.Hello?.MakeMkvVersion);
         Assert.True(source.Hello?.MakeMkvKeySet);
+    }
+
+    [Fact]
+    public async Task An_agent_older_than_the_server_is_offered_the_servers_version()
+    {
+        var agent = StartAgent(Pair(), version: "0.0.1");
+        await AgentDrivesAsync();
+
+        Assert.Equal("0.0.1", agent.Status.AgentVersion);
+        Assert.Equal(Riparr.Web.AppVersion.Current, agent.Status.UpdateVersion);
+    }
+
+    [Fact]
+    public async Task An_agent_that_isnt_a_release_build_is_offered_nothing()
+    {
+        var agent = StartAgent(Pair());
+        await AgentDrivesAsync();
+
+        Assert.Null(agent.Status.UpdateVersion);
     }
 
     [Fact]

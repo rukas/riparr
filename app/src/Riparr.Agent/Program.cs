@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Riparr.Agent.Core;
 
 namespace Riparr.Agent;
@@ -39,6 +40,17 @@ internal static class Program
         Override(args, "--token", v => settings.Token = v);
         Override(args, "--name", v => settings.Name = v);
         Override(args, "--staging", v => settings.StagingPath = v);
+
+        // A newer agent, downloaded and run from somewhere new, takes over Start with Windows from the old copy.
+        if (!mock)
+        {
+            try
+            {
+                if (StartWithWindows.AdoptIfNewer() is { } replaced)
+                    logger.LogInformation("Start with Windows now runs this agent instead of {Old}", replaced);
+            }
+            catch (Exception ex) { logger.LogWarning(ex, "Couldn't check Start with Windows"); }
+        }
 
         var controller = new AgentController(mock, logger);
         controller.StartAsync(settings).GetAwaiter().GetResult();
