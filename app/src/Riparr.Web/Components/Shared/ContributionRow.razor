@@ -1730,8 +1730,15 @@
     };
 
     // One title's rows: the title itself, its split proposal strip, and its split-off episodes.
+    // The Season box's hint: the season the release names (and where), else a prompt to set it.
+    private static (string Placeholder, string Hint) SeasonHint(Release release) =>
+        ReleaseSeason.Find(release) is { } guess
+            ? (guess.Season.ToString(), $"Season {guess.Season}, from {guess.From}. Type it to set it.")
+            : ("S", "No season found in the titles, release title, slug or disc names. Type it here.");
+
     private RenderFragment TitleRows(Release release, ReleaseDisc disc, ReleaseTitle title, bool isSeries) => __builder =>
     {
+        var (seasonPlaceholder, seasonHint) = isSeries ? SeasonHint(release) : ("S", "");
                             <tr @key="title.Index" class="@(!title.Included ? "left-out-row" : string.IsNullOrWhiteSpace(title.DiscDbName) && !title.IsSplit ? "needs-name" : "")">
                                 <td class="title-cell">
                                     @if (title.OutputPath is { } path)
@@ -1840,7 +1847,8 @@
                                         {
                                             <div class="season-ep">
                                                 <input class="form-control form-control-sm quiet" type="number" value="@title.Season" aria-label="Season"
-                                                       @onchange="e => title.Season = ParseNullableInt(e.Value?.ToString())" placeholder="S"
+                                                       @onchange="e => title.Season = ParseNullableInt(e.Value?.ToString())"
+                                                       placeholder="@seasonPlaceholder" title="@(title.Season is null ? seasonHint : null)"
                                                        disabled="@(!title.Included || title.IsSplit)" />
                                                 <input class="form-control form-control-sm quiet" type="number" value="@title.Episode" aria-label="Episode"
                                                        @onchange="e => title.Episode = ParseNullableInt(e.Value?.ToString())" placeholder="E"
@@ -1971,7 +1979,7 @@
                                             <div class="season-ep">
                                                 <input class="form-control form-control-sm quiet" type="number" value="@part.Season" aria-label="Season"
                                                        @onchange="e => SetPartNumber(title, part, season: e.Value?.ToString())"
-                                                       placeholder="S" disabled="@(!title.Included)" />
+                                                       placeholder="@seasonPlaceholder" title="@(part.Season is null ? seasonHint : null)" disabled="@(!title.Included)" />
                                                 <input class="form-control form-control-sm quiet" type="number" value="@part.Episode" aria-label="Episode"
                                                        @onchange="e => SetPartNumber(title, part, episode: e.Value?.ToString())"
                                                        placeholder="E" disabled="@(!title.Included)" />

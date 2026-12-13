@@ -245,17 +245,18 @@ public sealed partial class AiIdentifyService(
         return (sheet, subtitles, dialogue);
     }
 
-    /// <summary>A TV release's TMDB episode list for the season its discs hold (<see cref="ReleaseSeason.Guess"/>).</summary>
+    /// <summary>A TV release's TMDB episode list for the season it names (<see cref="ReleaseSeason.Find"/>).
+    /// None when it names no season: another season's episodes would only mislead.</summary>
     private async Task<IReadOnlyList<string>?> EpisodesAsync(Release release, CancellationToken ct)
     {
         if (!tmdb.IsConfigured || release.TmdbId is not { Length: > 0 } tvId
-            || !string.Equals(release.MediaType, "Series", StringComparison.OrdinalIgnoreCase))
+            || !string.Equals(release.MediaType, "Series", StringComparison.OrdinalIgnoreCase)
+            || ReleaseSeason.Find(release) is not { } guess)
             return null;
 
-        var season = ReleaseSeason.Guess(release);
         try
         {
-            var found = await tmdb.GetSeasonAsync(tvId, season, ct);
+            var found = await tmdb.GetSeasonAsync(tvId, guess.Season, ct);
             return found?.Episodes.Select(e =>
                     $"S{found.Number:00}E{e.Number:00} \"{e.Name}\" ({e.RuntimeMinutes?.ToString() ?? "?"} min): {e.Overview}")
                 .ToList();

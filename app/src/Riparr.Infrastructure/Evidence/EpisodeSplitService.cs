@@ -308,15 +308,17 @@ public sealed class EpisodeSplitService(
     private static bool IsMovie(Release release) =>
         string.Equals(release.MediaType, "Movie", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The release's typical episode length: TMDB's runtimes for the season when the show is known,
-    /// else the median of its own episode-length titles, else null (the marks decide the count).</summary>
+    /// <summary>The release's typical episode length: TMDB's runtimes for the season when the show and the
+    /// season are known, else the median of its own episode-length titles, else null (the marks decide the
+    /// count).</summary>
     private async Task<double?> EpisodeSecondsAsync(Release release, CancellationToken ct)
     {
-        if (tmdb.IsConfigured && release.TmdbId is { Length: > 0 } tvId && release.IsSeries)
+        if (tmdb.IsConfigured && release.TmdbId is { Length: > 0 } tvId && release.IsSeries
+            && ReleaseSeason.Find(release) is { } guess)
         {
             try
             {
-                var season = await tmdb.GetSeasonAsync(tvId, ReleaseSeason.Guess(release), ct);
+                var season = await tmdb.GetSeasonAsync(tvId, guess.Season, ct);
                 var runtimes = season?.Episodes.Select(e => e.RuntimeMinutes).OfType<int>().Where(m => m > 0)
                     .Select(m => m * 60.0).ToList();
                 if (runtimes is { Count: > 0 } && EpisodeSplitPlanner.TypicalEpisodeSeconds([.. runtimes, .. runtimes]) is { } fromTmdb)
