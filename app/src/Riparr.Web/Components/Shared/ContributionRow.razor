@@ -785,11 +785,14 @@
                             {
                                 <div class="dropdown-menu dropdown-menu-end show disc-menu">
                                     @if (Splits.ProgressFor(release.Id) is null && Splits.Enabled && isSeries && release.PromotedAt is null
-                                         && disc.Titles.Any(t => t.RipStatus == RipJobStatus.Completed && !t.IsSplit && t.ChapterStarts is null && t.OutputPath is not null))
+                                         && disc.Titles.Where(t => t.RipStatus == RipJobStatus.Completed && !t.IsSplit && t.OutputPath is not null).ToList() is { Count: > 0 } splittable)
                                     {
-                                        <button class="dropdown-item" type="button" @onclick="() => { _discMenu = null; return FindJoinedEpisodesAsync(release); }"
-                                                title="@(Ai.Enabled ? "Check the long titles for several episodes joined together and propose where to split them. Pictures of the likeliest chapter marks go to the AI provider." : "Check the long titles for several episodes joined together, and propose where to split them")">
-                                            Find joined episodes
+                                        // Once every title has been checked, offer the check again (a new Riparr, or AI
+                                        // switched on since), replacing earlier proposals and "Not episodes" answers.
+                                        var recheck = splittable.All(t => t.ChapterStarts is not null);
+                                        <button class="dropdown-item" type="button" @onclick="() => { _discMenu = null; return FindJoinedEpisodesAsync(release, recheck); }"
+                                                title="@((recheck ? "Check the long titles again for several episodes joined together, replacing earlier proposals" : "Check the long titles for several episodes joined together, and propose where to split them") + (Ai.Enabled ? ". Pictures of the likeliest chapter marks go to the AI provider." : ""))">
+                                            @(recheck ? "Check again for joined episodes" : "Find joined episodes")
                                         </button>
                                     }
                                     @if (Sheets.ProgressFor(release.Id) is null && Opts.CurrentValue.Features.ContactSheets && release.PromotedAt is null
@@ -2160,11 +2163,11 @@
         if (title.SplitProposal is { } p) p.Dismissed = true;
     }
 
-    private async Task FindJoinedEpisodesAsync(Release release)
+    private async Task FindJoinedEpisodesAsync(Release release, bool recheck)
     {
         _error = null;
         // Pressed by the user, so the AI may look at the likeliest marks (when AI is on).
-        var found = await Splits.DetectAsync(release.Id, askAi: true);
+        var found = await Splits.DetectAsync(release.Id, recheck, askAi: true);
         await RefreshSplitsAsync(release);
         if (found == 0) _promoteMessage = "No titles look like several episodes joined together.";
     }

@@ -54,8 +54,9 @@ public static class EpisodeSplitPlanner
     /// <summary>Shortest and longest episode the planner will propose, in seconds.</summary>
     public const double MinEpisodeSeconds = 18 * 60, MaxEpisodeSeconds = 70 * 60;
 
-    /// <summary>Most episodes one title is assumed to hold.</summary>
-    public const int MaxEpisodes = 6;
+    /// <summary>Most episodes one title is assumed to hold. Kids' and anime DVDs put eight or more
+    /// half-hour episodes in one play-all title.</summary>
+    public const int MaxEpisodes = 12;
 
     // A part may run this far from the expected episode length (TMDB runtimes are rounded and generic).
     private const double LengthTolerance = 0.12;
@@ -168,7 +169,7 @@ public static class EpisodeSplitPlanner
         var strength = measured ? best.Starts.Skip(1).Average(c => marks.GetValueOrDefault(c)) : 0;
         var fit = 1 - parts.Max(p => Math.Abs(p.Seconds - best.Expected) / best.Expected);
 
-        // Without the episode length or any measurement, a guess between 2 and 6 equal parts says little.
+        // Without the episode length or any measurement, a guess at a number of equal parts says little.
         if (!measured && input.EpisodeSeconds is null && input.EpisodeCount is null) return null;
         // An unknown count needs the marks to back it up: lengths alone fit 2, 3 or 4 parts equally well.
         if (input.EpisodeSeconds is null && input.EpisodeCount is null && strength < 0.5) return null;
