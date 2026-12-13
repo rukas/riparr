@@ -42,6 +42,11 @@ public sealed class WindowsDriveService : IDriveService
     // page doesn't wait on a fresh one.
     private readonly Dictionary<string, Probe> _probes = new(StringComparer.OrdinalIgnoreCase);
 
+    // When each drive letter was last ejected here. A drive query started before that (or, when the query hangs,
+    // the last known drives) would still say the disc is in: Windows' query stalls while another drive is busy
+    // ripping, and the server would offer the ejected disc for review again.
+    private readonly Dictionary<string, DateTime> _ejected = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>How long a finished probe's verdict stands before the drive is asked again.</summary>
     public static readonly TimeSpan ProbeFreshFor = TimeSpan.FromSeconds(15);
 
@@ -71,6 +76,7 @@ public sealed class WindowsDriveService : IDriveService
     {
         Task<IReadOnlyList<OpticalDrive>> query;
         TimeSpan wait;
+        DateTime started;
         lock (_lock)
         {
             if (_query is null)
@@ -79,15 +85,19 @@ public sealed class WindowsDriveService : IDriveService
                 _queryStarted = DateTime.UtcNow;
             }
             query = _query;
+            started = _queryStarted;
             wait = Remaining(_queryStarted, QueryTimeout);
         }
 
         if (query.IsCompleted || await Task.WhenAny(query, Task.Delay(wait, ct)) == query)
         {
-            lock (_lock)
-                if (ReferenceEquals(_query, query)) _query = null;
             var drives = await query;
-            lock (_lock) _last = drives;
+            lock (_lock)
+            {
+                if (ReferenceEquals(_query, query)) _query = null;
+                drives = WithoutEjectedLocked(drives, started);
+                _last = drives;
+            }
             return drives;
         }
         ct.ThrowIfCancellationRequested();
@@ -160,7 +170,21 @@ public sealed class WindowsDriveService : IDriveService
         if (driveIndex < 0 || driveIndex >= drives.Count) return;
         var name = drives[driveIndex].Name;
         var eject = Task.Run(() => Eject(name), CancellationToken.None);
-        await Task.WhenAny(eject, Task.Delay(EjectTimeout, ct));
+        if (await Task.WhenAny(eject, Task.Delay(EjectTimeout, ct)) != eject || !eject.Result) return;
+        lock (_lock)
+        {
+            _ejected[name] = DateTime.UtcNow;
+            _last = [.. _last.Select(d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase) ? d with { HasMedia = false } : d)];
+        }
+    }
+
+    // A query that started before a drive's eject reports that drive empty; one started after it knows for itself
+    // (the tray may have gone back in), and the eject is forgotten.
+    private IReadOnlyList<OpticalDrive> WithoutEjectedLocked(IReadOnlyList<OpticalDrive> drives, DateTime queryStarted)
+    {
+        if (_ejected.Count == 0) return drives;
+        foreach (var name in _ejected.Where(e => e.Value <= queryStarted).Select(e => e.Key).ToList()) _ejected.Remove(name);
+        return [.. drives.Select(d => _ejected.ContainsKey(d.Name) ? d with { HasMedia = false } : d)];
     }
 
     private static IReadOnlyList<OpticalDrive> ListDrives()
@@ -195,13 +219,13 @@ public sealed class WindowsDriveService : IDriveService
             .ToList();
     }
 
-    private static void Eject(string driveLetter)
+    private static bool Eject(string driveLetter)
     {
         using var handle = CreateFile(
             $@"\\.\{driveLetter}", GenericRead, FileShareRead | FileShareWrite,
             IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);
-        if (handle.IsInvalid) return;
-        DeviceIoControl(handle, IoctlStorageEjectMedia, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
+        if (handle.IsInvalid) return false;
+        return DeviceIoControl(handle, IoctlStorageEjectMedia, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
     }
 
     private const uint GenericRead = 0x80000000;
