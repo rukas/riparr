@@ -17,7 +17,8 @@ public sealed class AgentHub(AgentRegistry registry) : Hub
 
     private string AgentId => AgentEndpoints.AgentOf(Context.GetHttpContext()!)!.Id;
 
-    public AgentWelcome Hello(AgentHello hello) => registry.Hello(AgentId, Context.ConnectionId, hello, ServerName);
+    public AgentWelcome Hello(AgentHello hello) =>
+        registry.Hello(AgentId, Context.ConnectionId, hello, ServerName, AppVersion.Current);
 
     public void DrivesChanged(OpticalDrive[] drives) => registry.DrivesChanged(Context.ConnectionId, drives);
 

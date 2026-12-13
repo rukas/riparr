@@ -1,4 +1,3 @@
-@using System.Reflection
 @using Riparr.Core.Abstractions
 @using Riparr.Infrastructure.Services
 @using Riparr.Web.Components.Settings
@@ -195,10 +194,7 @@
 <SettingsModal />
 
 @code {
-    // <Version> in Riparr.Web.csproj, without the +commit suffix the SDK adds.
-    private static readonly string Version = "v" + (typeof(TopBar).Assembly
-        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-        .Split('+')[0] ?? "0.0.0");
+    private static readonly string Version = "v" + AppVersion.Current;
 
     [Inject] private IWebHostEnvironment Env { get; set; } = default!;
     [Inject] private IReleaseStore ReleaseStore { get; set; } = default!;

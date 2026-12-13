@@ -1,4 +1,5 @@
 @using Microsoft.Extensions.Options
+@using Riparr.Core.Agents
 @using Riparr.Core.Configuration
 @using Riparr.Infrastructure.Agents
 @implements IDisposable
@@ -15,6 +16,7 @@
 <p class="text-secondary panel-lede">
     A Riparr Agent runs on another Windows PC and lends this server that PC's Blu-ray and DVD drives. Discs are
     scanned and ripped there, and the files are uploaded here, into the library as usual.
+    Download <a href="@AgentVersions.LatestDownloadUrl" rel="noopener">RiparrAgent.exe</a> from the latest release.
 </p>
 
 @if (!Options.CurrentValue.Agents.Enabled)
@@ -68,6 +70,13 @@ else
                         @if (a.Hello is { } hello)
                         {
                             <div class="text-muted small">agent @hello.AgentVersion</div>
+                            @if (AgentVersions.IsOutdated(hello.AgentVersion, AppVersion.Current))
+                            {
+                                <a class="badge bg-warning text-dark text-decoration-none" href="@AgentVersions.DownloadUrl(AppVersion.Current)"
+                                   rel="noopener" title="This agent is older than Riparr @AppVersion.Current. Download the matching RiparrAgent.exe, quit the old agent from its tray icon, and run the new one; it keeps its settings.">
+                                    Update to @AppVersion.Current
+                                </a>
+                            }
                         }
                     </td>
                     <td>

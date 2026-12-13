@@ -84,8 +84,10 @@ public sealed record AgentHello(
     int ProtocolVersion, string Name, string AgentVersion,
     bool MakeMkvPresent, string? MakeMkvVersion, bool MakeMkvKeySet, AgentSpace? Space, bool OverlapUploads = false);
 
-/// <summary>The server's answer to <see cref="AgentHello"/>. Refused (with why) on a version mismatch.</summary>
-public sealed record AgentWelcome(bool Accepted, string? Error, string ServerName);
+/// <summary>The server's answer to <see cref="AgentHello"/>. Refused (with why) on a version mismatch.
+/// <paramref name="ServerVersion"/> is the server's release version (see <see cref="AgentVersions"/>), so an older
+/// agent can offer its own download; servers before it was added leave it out.</summary>
+public sealed record AgentWelcome(bool Accepted, string? Error, string ServerName, string? ServerVersion = null);
 
 /// <summary>An agent's staging volume: its label ("C:"), free bytes (null when unknown) and the agent's own
 /// minimum-free floor.</summary>
