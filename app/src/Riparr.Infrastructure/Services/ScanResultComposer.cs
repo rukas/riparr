@@ -109,7 +109,7 @@ internal static class ScanResultComposer
             // Prefer the matched DiscDB disc's format; otherwise the physical structure we just read is
             // authoritative (BDMV → Blu-ray, VIDEO_TS → DVD) - the old source-file heuristic mis-tagged
             // DVDs as Blu-ray when it fell through.
-            DiscFormat: matchedDisc?.Format ?? FormatFromStructure(structure),
+            DiscFormat: matchedDisc?.Format ?? FormatFromStructure(structure) ?? FormatFromMakeMkv(discInfo),
             ReleaseDiscs: releaseDiscs,
             IsBoxset: isBoxset,
             MatchedBy: identified ? MatchedBy(discInfo, release!, matchedDisc, upc) : null);
@@ -140,6 +140,10 @@ internal static class ScanResultComposer
                          "If your box says yours, TheDiscDB's is probably a typo.";
         }
     }
+
+    // When the disc's folders couldn't be read, MakeMKV's "DVD disc" is just as definitive. Its "Blu-ray
+    // disc" isn't (it can't tell BD from 4K UHD), so that stays a guess rather than overriding the user's pick.
+    private static string? FormatFromMakeMkv(DiscInfo discInfo) => discInfo.Type == "DVD" ? "DVD" : null;
 
     private static string? FormatFromStructure(DiscStructure? structure) => structure?.MediaType switch
     {

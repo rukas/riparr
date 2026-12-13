@@ -35,6 +35,7 @@ public class MakeMkvRobotParserTests
         var info = MakeMkvRobotParser.Parse(Fixture);
 
         Assert.Equal("ROCKETMAN", info.Name);
+        Assert.Equal("Blu-ray", info.Type);
         Assert.Equal(2, info.Titles.Count);
 
         Assert.Equal("1:55:00", info.Titles[0].Duration);
@@ -53,6 +54,14 @@ public class MakeMkvRobotParserTests
         Assert.Single(info.Errors);
         Assert.StartsWith("2024 - ", info.Errors[0]);
     }
+
+    [Theory]
+    [InlineData("CINFO:1,6206,\"DVD disc\"", "DVD")]
+    [InlineData("CINFO:1,6209,\"Blu-ray disc\"", "Blu-ray")]
+    [InlineData("CINFO:1,6206,\"DVD-Disc\"", "DVD")]        // localized text: the message code decides
+    [InlineData("CINFO:1,9999,\"DVD disc\"", "DVD")]        // unknown code: the text decides
+    public void ReadsTheDiscTypeAsAFormat(string line, string expected) =>
+        Assert.Equal(expected, MakeMkvRobotParser.Parse(line).Type);
 
     [Fact]
     public void DeduplicatesRepeatedMessages()

@@ -237,13 +237,27 @@ public static partial class ContributionPlanBuilder
         return sb.ToString().TrimEnd('\n') + "\n";
     }
 
-    // Source files are .mpls on Blu-ray/UHD and .vob/.ifo on DVD. We can't tell BD from UHD here, so
-    // default to Blu-ray; the user picks the exact format on the site.
+    // Used only when the disc's folders couldn't be read. MakeMKV's own disc type comes first. Without it,
+    // source files are .mpls on Blu-ray/UHD and .vob/.ifo on DVD - but MakeMKV usually gives DVD titles no
+    // source file at all, so standard-definition video (576 lines or fewer) also means DVD. We can't tell
+    // BD from UHD here, so anything else is Blu-ray; the user picks the exact format on Review.
     public static string GuessFormat(DiscInfo disc)
     {
+        if (disc.Type is "DVD" or "Blu-ray") return disc.Type;
         var anyDvd = disc.Titles.Any(t => t.SourceFile.EndsWith(".vob", StringComparison.OrdinalIgnoreCase)
             || t.SourceFile.EndsWith(".ifo", StringComparison.OrdinalIgnoreCase));
-        return anyDvd ? "DVD" : "Blu-ray";
+        if (anyDvd) return "DVD";
+        var anyBluRay = disc.Titles.Any(t => t.SourceFile.EndsWith(".mpls", StringComparison.OrdinalIgnoreCase)
+            || t.SourceFile.EndsWith(".m2ts", StringComparison.OrdinalIgnoreCase));
+        if (anyBluRay) return "Blu-ray";
+        return disc.Titles.SelectMany(t => t.Tracks).Any(IsStandardDefinitionVideo) ? "DVD" : "Blu-ray";
+    }
+
+    private static bool IsStandardDefinitionVideo(LocalTrack track)
+    {
+        if (track.Type != TrackType.Video) return false;
+        var parts = track.VideoSize.Split('x');
+        return parts.Length == 2 && int.TryParse(parts[1], out var lines) && lines is > 0 and <= 576;
     }
 
     private static int SegmentCount(string segmentMap) =>

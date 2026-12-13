@@ -234,6 +234,29 @@ public class ScanServiceTests
         Assert.Null(result.DiscFormat);
     }
 
+    [Fact]
+    public async Task UnmatchedDiscWithoutStructureTakesDvdFromMakeMkv()
+    {
+        // The folders couldn't be read, but MakeMKV said "DVD disc" - definitive, so it's detected
+        // (and corrects a disc an older scan stored as Blu-ray).
+        var discInfo = new DiscInfo
+        {
+            Name = "",
+            Type = "DVD",
+            Titles = [new LocalTitle { Index = 0, Duration = "1:00:00", Size = 1 }],
+        };
+
+        var service = new ScanService(
+            new FakeDrives(),
+            new FakeMakeMkv(new MakeMkvScanResult(discInfo, "raw")),
+            ResolverReturning(null),
+            TestOptionsMonitor.Of(new RiparrOptions()));
+
+        var result = await service.ScanAsync(driveIndex: 0, upc: null);
+
+        Assert.Equal("DVD", result.DiscFormat);
+    }
+
     private sealed class FakeDrives(DiscStructure? structure = null) : IDriveService
     {
         public Task<IReadOnlyList<OpticalDrive>> ListDrivesAsync(CancellationToken ct = default) =>
