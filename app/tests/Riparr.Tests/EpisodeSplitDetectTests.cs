@@ -145,4 +145,29 @@ public sealed class EpisodeSplitDetectTests : IDisposable
         Assert.Equal(["title02.mkv"], tools.Read);
         Assert.NotNull(store.Release!.Discs[0].Titles[2].ChapterStarts);
     }
+
+    [Fact]
+    public async Task A_release_wide_check_marks_every_title_it_looked_at_even_ones_it_passed_over()
+    {
+        var release = Series(Ripped(0, "0:22:00"), Ripped(1, "1:29:13"));
+        var (service, tools, store) = Make(release);
+
+        await service.DetectAsync(release.Id);
+
+        Assert.Equal(["title01.mkv"], tools.Read);
+        Assert.All(store.Release!.Discs[0].Titles, t => Assert.True(t.SplitChecked));
+        Assert.False(DiscPrep.NeedsSplitCheck(store.Release.Discs[0]));
+    }
+
+    [Fact]
+    public async Task Checking_one_chosen_title_doesnt_mark_the_others()
+    {
+        var release = Series(Ripped(0, "1:29:13"), Ripped(1, "1:29:13"));
+        var (service, _, store) = Make(release);
+
+        await service.DetectAsync(release.Id, recheck: true, only: (1, 1));
+
+        Assert.False(store.Release!.Discs[0].Titles[0].SplitChecked);
+        Assert.True(DiscPrep.NeedsSplitCheck(store.Release.Discs[0]));
+    }
 }

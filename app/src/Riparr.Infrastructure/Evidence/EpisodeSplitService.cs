@@ -77,6 +77,9 @@ public sealed class EpisodeSplitService(
             var episodeSeconds = await EpisodeSecondsAsync(release, ct);
             var preferred = TrackSelector.ParseLanguages(options.CurrentValue.Tracks.PreferredAudioLanguages);
             var found = new List<(int Disc, int Title, List<double> Starts, SplitProposal? Proposal)>();
+            // Every ripped title a release-wide check looked at, even ones it passed over, so the set-wide
+            // "check and name" button knows the check isn't needed for them again.
+            var looked = new List<(int Disc, int Title)>();
 
             foreach (var disc in release.Discs)
             {
@@ -85,6 +88,7 @@ public sealed class EpisodeSplitService(
                 {
                     ct.ThrowIfCancellationRequested();
                     if (only is { } o && (disc.DiscNumber != o.Disc || title.Index != o.Title)) continue;
+                    if (only is null && !title.SplitChecked) looked.Add((disc.DiscNumber, title.Index));
                     if (!recheck && title.ChapterStarts is not null) continue;
                     if (title.OutputPath is not { Length: > 0 } path || !File.Exists(path)) continue;
                     var seconds = DurationParser.ToSeconds(title.Duration) ?? 0;
@@ -100,10 +104,13 @@ public sealed class EpisodeSplitService(
                 }
             }
 
-            if (found.Count > 0)
+            if (found.Count > 0 || looked.Count > 0)
             {
                 await releases.UpdateAsync(releaseId, r =>
                 {
+                    foreach (var (discNo, index) in looked)
+                        if (r.Discs.FirstOrDefault(d => d.DiscNumber == discNo)?.Titles.FirstOrDefault(x => x.Index == index) is { } t)
+                            t.SplitChecked = true;
                     foreach (var (discNo, index, starts, proposal) in found)
                     {
                         var t = r.Discs.FirstOrDefault(d => d.DiscNumber == discNo)?.Titles.FirstOrDefault(x => x.Index == index);

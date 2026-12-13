@@ -381,6 +381,11 @@ public sealed class ReleaseTitle
     /// it was never checked or doesn't look like several episodes. Rides in the discs JSON.</summary>
     public SplitProposal? SplitProposal { get; set; }
 
+    /// <summary>A release-wide episode split check has looked at this ripped title (checked it, or passed
+    /// over it as too short, a play-all, or a missing file), so "check and name all discs" can skip it.
+    /// Rides in the discs JSON.</summary>
+    public bool SplitChecked { get; set; }
+
     /// <summary>The episodes this title was split into (one file each), in order; empty when not split.
     /// A split title is promoted part by part and contributed to TheDiscDB as one whole title.</summary>
     public List<TitlePart> Parts { get; set; } = [];
