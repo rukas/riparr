@@ -641,6 +641,52 @@ public class RipJobWorkerTests : IDisposable
         Assert.Contains("Lost the connection", job.Titles[1].Error);
     }
 
+    // The disc is out and the agent is still uploading the last job's files: the next disc in that drive rips
+    // straight away instead of queuing behind the uploads.
+    [Fact]
+    public async Task The_next_disc_rips_while_the_last_one_is_still_uploading()
+    {
+        var makeMkv = new DeferringMakeMkv();
+        var first = NewJob(0, "First", 0, 1);
+        var second = NewJob(0, "Second", 5);
+        await using var h = new WorkerHarness(makeMkv);
+        await h.Queue.EnqueueAsync(first);
+        await h.Queue.EnqueueAsync(second);
+        await h.StartAsync();
+
+        await WorkerHarness.WaitUntilAsync(() => first.DiscReleased);
+        await WorkerHarness.WaitUntilAsync(() => second.DiscReleased);
+        Assert.Equal([0, 1, 5], makeMkv.Ripped);
+        // Both still waiting on their uploads, side by side.
+        Assert.Equal(RipJobStatus.Running, first.Status);
+        Assert.Equal(RipJobStatus.Running, second.Status);
+
+        makeMkv.ReleaseAll();
+        await WorkerHarness.WaitForTerminalAsync(first, second);
+        Assert.Equal(RipJobStatus.Completed, first.Status);
+        Assert.Equal(RipJobStatus.Completed, second.Status);
+        Assert.True(File.Exists(Path.Combine(_outDir, "First 1.mkv")));
+        Assert.True(File.Exists(Path.Combine(_outDir, "Second 5.mkv")));
+    }
+
+    // A job that has let go of its drive but is still uploading isn't forgotten at shutdown: stopping waits for it,
+    // and it ends canceled rather than left running.
+    [Fact]
+    public async Task Stopping_waits_for_a_job_that_is_only_uploading()
+    {
+        var makeMkv = new DeferringMakeMkv();
+        var job = NewJob(0, "Movie", 0);
+        var h = new WorkerHarness(makeMkv);
+        await h.Queue.EnqueueAsync(job);
+        await h.StartAsync();
+        await WorkerHarness.WaitUntilAsync(() => job.DiscReleased);
+
+        await h.DisposeAsync();
+
+        Assert.Equal(RipJobStatus.Canceled, job.Status);
+        Assert.NotNull(job.CompletedAt);
+    }
+
     private sealed class FakeDrives : IDriveService
     {
         public List<int> Ejected { get; } = [];

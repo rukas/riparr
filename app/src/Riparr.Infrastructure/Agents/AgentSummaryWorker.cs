@@ -64,8 +64,7 @@ public sealed class AgentSummaryWorker(
             .Where(x => x.Local is not null)
             .Select(x =>
             {
-                var job = active.FirstOrDefault(j => j.DriveIndex == x.Drive.Index && j.Status == RipJobStatus.Running)
-                    ?? active.FirstOrDefault(j => j.DriveIndex == x.Drive.Index);
+                var job = StatusComposer.ActiveJobFor(active, x.Drive.Index);
                 var label = job is not null ? StatusComposer.ReleaseName(job) : x.Drive.MatchLabel ?? x.Drive.Scan?.DiscName;
                 return new AgentDriveSummary(x.Local!.Value, label, State(x.Drive, job), job is null ? null : RipJobProgress.Percent(job));
             })

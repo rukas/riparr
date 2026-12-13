@@ -693,4 +693,19 @@ public class StatusApiTests
         await items.DisposeAsync();
         Assert.Equal(0, hub.SubscriberCount);
     }
+
+    // A drive whose last disc is out and still uploading from an agent shows the next disc's rip, queued or running.
+    [Fact]
+    public void A_drive_shows_the_job_that_holds_it_before_one_that_is_only_uploading()
+    {
+        var uploading = new RipJob { DriveIndex = 2, DiscName = "OLD", OutputDirectory = "out", Titles = [], Status = RipJobStatus.Running, DiscReleased = true };
+        var queued = new RipJob { DriveIndex = 2, DiscName = "NEXT", OutputDirectory = "out", Titles = [], Status = RipJobStatus.Queued };
+        var ripping = new RipJob { DriveIndex = 2, DiscName = "NEXT", OutputDirectory = "out", Titles = [], Status = RipJobStatus.Running };
+        var otherDrive = new RipJob { DriveIndex = 3, DiscName = "OTHER", OutputDirectory = "out", Titles = [], Status = RipJobStatus.Running };
+
+        Assert.Same(uploading, StatusComposer.ActiveJobFor([uploading, otherDrive], 2));
+        Assert.Same(queued, StatusComposer.ActiveJobFor([uploading, queued], 2));
+        Assert.Same(ripping, StatusComposer.ActiveJobFor([uploading, ripping], 2));
+        Assert.Null(StatusComposer.ActiveJobFor([otherDrive], 2));
+    }
 }
