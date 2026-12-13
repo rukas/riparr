@@ -1,19 +1,19 @@
 namespace Riparr.Agent;
 
-/// <summary>One drive's row on the Status tab.</summary>
+/// <summary>One row on the Status tab: a drive, or a disc still uploading from one.</summary>
 internal sealed record DriveRow(string Drive, string Disc, string State, Color StateColor, int? Percent, Color BarColor, string Progress);
 
 /// <summary>
-/// The Status tab's drive list: Drive, Disc, State and Progress, where Progress draws a bar before its text. The Disc
-/// column takes whatever width the others leave, so the list fills the window as it's resized. Rows are updated in
-/// place each second (no flicker) and can't be selected: the list is read-only.
+/// A list on the Status tab (the drives, and the discs still uploading): Drive, Disc, State and Progress, where
+/// Progress draws a bar before its text. The Disc column takes whatever width the others leave, so the list fills the
+/// window as it's resized. Rows are updated in place each second (no flicker) and can't be selected: it's read-only.
 /// </summary>
 internal sealed class DriveList : ListView
 {
     private const int DriveWidth = 200, StateWidth = 180, ProgressWidth = 250;
     private readonly ImageList _rowHeight = new();
 
-    public DriveList()
+    public DriveList(string driveHeader = "Drive")
     {
         View = View.Details;
         FullRowSelect = true;
@@ -23,7 +23,7 @@ internal sealed class DriveList : ListView
         MultiSelect = false;
         BorderStyle = BorderStyle.None;
         Scrollable = true;
-        Columns.Add("Drive");
+        Columns.Add(driveHeader);
         Columns.Add("Disc");
         Columns.Add("State");
         Columns.Add("Progress");

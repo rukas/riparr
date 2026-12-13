@@ -67,10 +67,14 @@ public enum AgentConnectionState
 /// <summary>One of this PC's drives as the agent window shows it.</summary>
 public sealed record AgentDriveView(int Index, string Name, string? Description, bool HasMedia, AgentDriveSummary? Summary);
 
-/// <summary>A rip running on this PC: MakeMKV's progress, then the upload's.</summary>
+/// <summary>
+/// A rip running on this PC: MakeMKV's progress, then the upload's. <paramref name="FilesWaiting"/> counts its files
+/// not yet uploaded, the one going up included; uploads go one at a time for the whole PC, so a finished rip's files
+/// can wait behind another's. <paramref name="Label"/> is the disc's name in Riparr, when known.
+/// </summary>
 public sealed record AgentOpView(
     Guid Id, int DriveIndex, string TitleId, int RipPercent, string? RipStep, bool Ripping,
-    string? UploadingFile, int UploadPercent, double UploadBytesPerSecond, int FilesWaiting);
+    string? UploadingFile, int UploadPercent, double UploadBytesPerSecond, int FilesWaiting, string? Label = null);
 
 /// <summary>Everything the agent window shows.</summary>
 public sealed record AgentStatus(

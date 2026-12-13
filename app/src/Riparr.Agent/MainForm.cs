@@ -25,7 +25,8 @@ public sealed class MainForm : Form
     private readonly Button _openRiparr = new() { AutoSize = true, Text = "Open Riparr", Anchor = AnchorStyles.Right };
 
     // Status
-    private readonly DriveList _drives = new() { Dock = DockStyle.Top, Margin = new Padding(0) };
+    private readonly DriveList _drives = new() { Margin = new Padding(0) };
+    private readonly DriveList _uploads = new("Uploading from") { Margin = new Padding(0), Visible = false };
     private readonly Panel _driveBox = new() { Dock = DockStyle.Fill, Padding = new Padding(1), Margin = new Padding(0) };
     private readonly Label _spaceTitle = new() { AutoSize = true, Margin = new Padding(0, 0, 0, 4) };
     private readonly Label _space = new() { AutoSize = true, Anchor = AnchorStyles.Right, Margin = new Padding(0, 0, 0, 4) };
@@ -142,15 +143,20 @@ public sealed class MainForm : Form
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 12));
 
-        // The list sits in a bordered box and is only as tall as its rows (see DriveList.ContentHeight).
-        _drives.BackColor = Theme.Surface;
-        _drives.ForeColor = Theme.Text;
+        // The drives, then any discs still uploading, in one bordered box; each list is only as tall as its rows
+        // (see DriveList.ContentHeight).
+        foreach (var list in new[] { _drives, _uploads })
+        {
+            list.BackColor = Theme.Surface;
+            list.ForeColor = Theme.Text;
+            _driveBox.Controls.Add(list);
+        }
         _driveBox.BackColor = Theme.Surface;
-        _driveBox.Controls.Add(_drives);
         _driveBox.Paint += (_, e) =>
         {
             using var line = new Pen(Theme.Border);
             e.Graphics.DrawRectangle(line, 0, 0, _driveBox.Width - 1, _driveBox.Height - 1);
+            if (_uploads.Visible) e.Graphics.DrawLine(line, 0, _uploads.Top - 1, _driveBox.Width, _uploads.Top - 1);
         };
         _driveBox.Resize += (_, _) => FitDriveList();
         layout.Controls.Add(_driveBox, 0, 0);
@@ -171,7 +177,7 @@ public sealed class MainForm : Form
         if (!Visible || _controller.Runtime?.Status is not { } s) return;
 
         var ripping = s.Ops.Count(o => o.Ripping);
-        var uploading = s.Ops.Count(o => !o.Ripping && o.UploadingFile is not null);
+        var uploading = s.Ops.Count(o => o.UploadingFile is not null);
         var serverName = s.ServerName ?? "Riparr";
         _server.Text = s.State switch
         {
@@ -193,25 +199,10 @@ public sealed class MainForm : Form
             _ => $"{s.ServerUrl} · this PC is called {_controller.Settings.Name}",
         };
 
-        var rows = new List<DriveRow>();
-        foreach (var d in s.Drives)
-        {
-            var op = s.Ops.FirstOrDefault(o => o.DriveIndex == d.Index);
-            var name = string.IsNullOrEmpty(d.Description) ? d.Name : $"{d.Name}  {d.Description}";
-            var disc = d.Summary?.Label ?? "";
-            rows.Add(op switch
-            {
-                { Ripping: true } => new DriveRow(name, disc, "Ripping", Theme.Text, op.RipPercent, Theme.Accent, $"{op.RipPercent}%"),
-                { UploadingFile: not null } => new DriveRow(name, disc, "Uploading", Theme.Text, op.UploadPercent, Theme.Upload,
-                    $"{op.UploadPercent}% · {op.UploadBytesPerSecond / 1e6:0} MB/s" + (op.FilesWaiting > 1 ? $" · {op.FilesWaiting - 1} more" : "")),
-                not null => new DriveRow(name, disc, "Finishing", Theme.Text, null, Theme.Accent, ""),
-                _ when d.Summary?.State is { } state => new DriveRow(name, disc, state, Theme.AccentText, d.Summary.Percent, Theme.Accent,
-                    d.Summary.Percent is { } p ? $"{p}%" : ""),
-                _ => new DriveRow(name, disc, d.HasMedia ? "Disc in" : "Empty", d.HasMedia ? Theme.Text : Theme.Muted, null, Theme.Accent, ""),
-            });
-        }
-        if (s.Drives.Count == 0) rows.Add(new DriveRow("No drives found", "", "", Theme.Muted, null, Theme.Accent, ""));
-        _drives.SetRows(rows);
+        _drives.SetRows(DriveRows(s));
+        var uploads = UploadRows(s);
+        _uploads.Visible = uploads.Count > 0;
+        _uploads.SetRows(uploads);
         FitDriveList();
 
         if (s.Space is { FreeBytes: { } free } space)
@@ -231,10 +222,77 @@ public sealed class MainForm : Form
         }
     }
 
+    // Each drive shows what's in it now. A rip that has finished reading its disc moves to the uploads below, so a
+    // drive can show its next disc (even ripping) while the last one's files are still going up.
+    private static List<DriveRow> DriveRows(AgentStatus s)
+    {
+        var rows = new List<DriveRow>();
+        foreach (var d in s.Drives)
+        {
+            var rip = s.Ops.FirstOrDefault(o => o.DriveIndex == d.Index && o.Ripping);
+            var name = DriveName(d);
+            var disc = d.Summary?.Label ?? "";
+            rows.Add(rip switch
+            {
+                not null => new DriveRow(name, rip.Label ?? disc, "Ripping", Theme.Text, rip.RipPercent, Theme.Accent, $"{rip.RipPercent}%"),
+                // The disc is still in while its last files go up (one MakeMKV run for the whole disc): the
+                // progress is in the uploads list.
+                _ when d.Summary?.State == "Uploading" => new DriveRow(name, disc, "Finishing upload", Theme.Text, null, Theme.Accent, ""),
+                // Riparr's word for the drive: in violet when it's waiting on you ("Ready to review in Riparr").
+                _ when d.Summary?.State is { } state => new DriveRow(name, disc, state,
+                    state is "Ripping" or "Queued to rip" ? Theme.Text : Theme.AccentText, d.Summary.Percent, Theme.Accent,
+                    d.Summary.Percent is { } p ? $"{p}%" : ""),
+                _ => new DriveRow(name, disc, d.HasMedia ? "Disc in" : "Empty", d.HasMedia ? Theme.Text : Theme.Muted, null, Theme.Accent, ""),
+            });
+        }
+        if (s.Drives.Count == 0) rows.Add(new DriveRow("No drives found", "", "", Theme.Muted, null, Theme.Accent, ""));
+        return rows;
+    }
+
+    // Discs whose files are still going up, one row per disc (a title-by-title rip is one job per title). This PC
+    // sends one file at a time, so a finished rip can wait its turn.
+    private static List<DriveRow> UploadRows(AgentStatus s)
+    {
+        var rows = new List<DriveRow>();
+        var discs = s.Ops.Where(o => o.UploadingFile is not null || !o.Ripping)
+            .GroupBy(o => (o.DriveIndex, o.Label))
+            .OrderBy(g => g.All(o => o.UploadingFile is null)).ThenBy(g => g.Key.DriveIndex);
+        foreach (var disc in discs)
+        {
+            var drive = s.Drives.FirstOrDefault(d => d.Index == disc.Key.DriveIndex) is { } d ? DriveName(d) : $"Drive {disc.Key.DriveIndex}";
+            var label = disc.Key.Label ?? "";
+            var files = disc.Sum(o => o.FilesWaiting);
+            var now = disc.FirstOrDefault(o => o.UploadingFile is not null);
+            rows.Add(now switch
+            {
+                not null => new DriveRow(drive, label, "Uploading", Theme.Text, now.UploadPercent, Theme.Upload,
+                    $"{now.UploadPercent}% · {now.UploadBytesPerSecond / 1e6:0} MB/s" + (files > 1 ? $" · {files - 1} more" : "")),
+                _ when files > 0 => new DriveRow(drive, label, "Waiting to upload", Theme.Muted, null, Theme.Upload,
+                    files == 1 ? "1 file" : $"{files} files"),
+                _ => new DriveRow(drive, label, "Finishing", Theme.Muted, null, Theme.Upload, ""),
+            });
+        }
+        return rows;
+    }
+
+    private static string DriveName(AgentDriveView d) => string.IsNullOrEmpty(d.Description) ? d.Name : $"{d.Name}  {d.Description}";
+
+    // Lays the two lists out in their box, each only as tall as its rows; the drives come first.
     private void FitDriveList()
     {
-        var height = Math.Min(_drives.ContentHeight, _driveBox.ClientSize.Height - _driveBox.Padding.Vertical);
-        if (height > 0 && _drives.Height != height) _drives.Height = height;
+        var inner = _driveBox.ClientRectangle;
+        inner = Rectangle.FromLTRB(inner.Left + _driveBox.Padding.Left, inner.Top + _driveBox.Padding.Top,
+            inner.Right - _driveBox.Padding.Right, inner.Bottom - _driveBox.Padding.Bottom);
+        if (inner.Width <= 0 || inner.Height <= 0) return;
+        var drives = Math.Min(_drives.ContentHeight, inner.Height);
+        _drives.Bounds = new Rectangle(inner.Left, inner.Top, inner.Width, drives);
+        if (_uploads.Visible)
+        {
+            var gap = LogicalToDeviceUnits(12);
+            var top = inner.Top + drives + gap;
+            _uploads.Bounds = new Rectangle(inner.Left, top, inner.Width, Math.Max(0, Math.Min(_uploads.ContentHeight, inner.Bottom - top)));
+        }
+        _driveBox.Invalidate();
     }
 
     private static string Busy(int ripping, int uploading)
@@ -242,9 +300,9 @@ public sealed class MainForm : Form
         static string Drives(int n) => n == 1 ? "1 drive" : $"{n} drives";
         return (ripping, uploading) switch
         {
-            (> 0, > 0) => $"Ripping on {Drives(ripping)}, uploading on {uploading}",
+            (> 0, > 0) => $"Ripping on {Drives(ripping)}, uploading",
             (> 0, _) => $"Ripping on {Drives(ripping)}",
-            _ => $"Uploading from {Drives(uploading)}",
+            _ => "Uploading",
         };
     }
 

@@ -323,6 +323,11 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         c.On(AgentProtocol.ToAgent.DriveSummaries, (AgentDriveSummary[] summaries) =>
         {
             lock (_gate) _summaries = summaries;
+            // A rip's disc is whatever its drive shows while it rips; the upload keeps that name once the
+            // drive has moved on to the next disc.
+            foreach (var op in _ops.Values.Where(o => o.Ripping))
+                if (summaries.FirstOrDefault(x => x.DriveIndex == op.Request.DriveIndex)?.Label is { Length: > 0 } label)
+                    op.Label = label;
             Notify();
         });
     }
@@ -359,6 +364,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
             return new AgentRipStart(false, error);
 
         var op = new RipOp(request, Path.Combine(_settings.StagingPath, request.OpId.ToString("N")), this);
+        lock (_gate) op.Label = _summaries.FirstOrDefault(x => x.DriveIndex == request.DriveIndex)?.Label;
         _ops[request.OpId] = op;
         op.Task = Task.Run(() => RunAsync(op));
         Notify();
@@ -554,6 +560,9 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         public string? CancelReason { get; private set; }
         public bool Ripping { get; private set; } = true;
 
+        /// <summary>The disc, as Riparr named it while this rip read it.</summary>
+        public string? Label { get; set; }
+
         // What this rip may still write, for the space check of another rip starting alongside it.
         public long ExpectedBytes => Ripping ? Request.ExpectedBytes : 0;
 
@@ -589,7 +598,9 @@ public sealed partial class AgentRuntime : IAsyncDisposable
             lock (_gate)
             {
                 _waiting--;
-                if (_waiting == 0) _uploadingFile = null;
+                // The next file may wait behind another rip's upload: it shows as uploading once bytes move.
+                _uploadingFile = null;
+                _uploadPercent = 0;
             }
         }
 
@@ -610,7 +621,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
             {
                 return new AgentOpView(Request.OpId, Request.DriveIndex, Request.TitleId,
                     _rip?.OverallPercent ?? 0, _rip?.CurrentOp, Ripping,
-                    _uploadingFile, _uploadPercent, _rate, _waiting);
+                    _uploadingFile, _uploadPercent, _rate, _waiting, Label);
             }
         }
     }

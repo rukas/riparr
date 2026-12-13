@@ -99,13 +99,18 @@ public sealed class TrayContext : ApplicationContext
 
     internal static (Color Color, string Text) Describe(AgentStatus status)
     {
-        if (status.Ops.FirstOrDefault() is { } op)
+        // A rip first, then the upload going now, then one waiting its turn.
+        if (status.Ops.OrderBy(o => o.Ripping ? 0 : o.UploadingFile is not null ? 1 : 2).FirstOrDefault() is { } op)
         {
             var drive = status.Drives.FirstOrDefault(d => d.Index == op.DriveIndex)?.Name ?? $"drive {op.DriveIndex}";
-            var label = status.Drives.FirstOrDefault(d => d.Index == op.DriveIndex)?.Summary?.Label;
-            var what = op.Ripping
-                ? $"{op.RipPercent}%"
-                : op.UploadingFile is not null ? $"uploading {op.UploadPercent}% at {op.UploadBytesPerSecond / 1e6:0} MB/s" : "finishing";
+            var label = op.Label ?? status.Drives.FirstOrDefault(d => d.Index == op.DriveIndex)?.Summary?.Label;
+            var what = op switch
+            {
+                { Ripping: true } => $"{op.RipPercent}%",
+                { UploadingFile: not null } => $"uploading {op.UploadPercent}% at {op.UploadBytesPerSecond / 1e6:0} MB/s",
+                { FilesWaiting: > 0 } => "waiting to upload",
+                _ => "finishing",
+            };
             return (Palette.Busy, $"Riparr Agent: {drive} {label} {what}".Replace("  ", " "));
         }
         return status.State switch
