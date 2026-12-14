@@ -318,8 +318,10 @@ configure_makemkv_key() {
 }
 if [ "$LOCAL_DRIVES" = yes ]; then configure_makemkv_key; fi
 
-# Give the runtime user read/write on any passed-through optical device(s).
-for dev in /dev/sr*; do
+# Give the runtime user read/write on any passed-through optical device(s): the block node (/dev/sr*)
+# and its SCSI generic node (/dev/sg*), which makemkvcon reads the disc through. Without the sg node it
+# finds no titles. Only the nodes passed into the container are here, so this touches nothing else.
+for dev in /dev/sr* /dev/sg*; do
     [ -e "$dev" ] || continue
     chgrp "$PGID" "$dev" 2>/dev/null || true
     chmod g+rw "$dev" 2>/dev/null || true
