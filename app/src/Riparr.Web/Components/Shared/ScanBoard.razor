@@ -148,10 +148,11 @@ else
                             {
                                 @* The full rationale lives on the tooltip rather than as body copy - it's
                                    reference material, and the rail's job is at-a-glance drive status. *@
-                                <div class="d-flex align-items-center gap-2 mt-2"
-                                     title="Type the barcode number from the box to look it up in TheDiscDB. About one in ten releases there has no disc hash, so this can find a match the scan missed. Either way the UPC is saved on the release.">
-                                    <input class="form-control form-control-sm" placeholder="UPC, e.g. 032429244482"
+                                <div class="d-flex flex-wrap align-items-center gap-2 mt-2"
+                                     title="Type or scan the barcode from the box to look it up in TheDiscDB. About one in ten releases there has no disc hash, so this can find a match the scan missed. Either way the UPC is saved on the release.">
+                                    <input class="form-control form-control-sm upc-input" placeholder="UPC, e.g. 032429244482"
                                            @bind="_upcInput[d.Index]" @bind:event="oninput" @bind:after="() => OnUpcChangedAsync(d.Index)" />
+                                    <BarcodeScanner Compact Label="Scan the UPC barcode" OnCode="code => OnUpcScannedAsync(d.Index, code)" />
                                     @if (lookingUp)
                                     {
                                         <span class="spinner-border spinner-border-sm flex-shrink-0" role="status" aria-label="Looking up UPC"></span>
@@ -319,6 +320,13 @@ else
                 _lookingUp.Remove(index);
             }
         }
+    }
+
+    // A barcode read by the camera: fill the box and look it up just as if it had been typed.
+    private Task OnUpcScannedAsync(int index, string code)
+    {
+        _upcInput[index] = code.Trim();
+        return OnUpcChangedAsync(index);
     }
 
     // Pull a finished monitor scan into this session and enter Review. A UPC typed but not looked up
