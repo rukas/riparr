@@ -16,6 +16,7 @@ const WORK_EDGE = 3200;
 let libReady = null;
 let cropper = null;
 let upright = null; // canvas holding the upright photo
+let resizeWatch = null;
 
 function loadLib() {
     if (window.Cropper) return Promise.resolve();
@@ -154,6 +155,13 @@ function startCropper(imgElement, box, src) {
             URL.revokeObjectURL(src);
         },
     });
+    // Cropper.js only re-fits on a window resize. The frame also changes size without one (the header wrapping, a
+    // phone's address bar sliding away), which left the bottom of the photo under the buttons.
+    const frame = imgElement.parentElement;
+    if (frame && window.ResizeObserver) {
+        resizeWatch = new ResizeObserver(() => { if (cropper && cropper.ready) cropper.resize(); });
+        resizeWatch.observe(frame);
+    }
 }
 
 async function toBytes(canvas, edge, quality) {
@@ -197,6 +205,8 @@ export function reset() {
 }
 
 function destroyCropper() {
+    if (resizeWatch) resizeWatch.disconnect();
+    resizeWatch = null;
     if (cropper) cropper.destroy();
     cropper = null;
 }

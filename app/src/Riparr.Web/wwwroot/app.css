@@ -722,7 +722,10 @@ html:not(.pwa-standalone) .pwa-standalone-only {
 .crop-head { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; padding: .6rem 1rem; padding-top: max(.6rem, env(safe-area-inset-top)); }
 .crop-hint { font-size: .85rem; color: rgba(241, 242, 245, .72); }
 .crop-stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; }
-.crop-stage img { display: block; max-width: 100%; max-height: 100%; }
+/* The photo sits inset from the screen edges: phones use a swipe in from the side as Back, and the handles need room
+   to show in full. Cropper.js sizes itself to the frame, so the inset has to be on the frame, not padding. */
+.crop-frame { position: absolute; inset: 1.25rem 2.25rem; }
+.crop-frame img { display: block; max-width: 100%; max-height: 100%; }
 .crop-loading { position: absolute; inset: 0; display: grid; place-items: center; font-size: .95rem; color: rgba(241, 242, 245, .8); }
 .crop-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding: .6rem 1rem; padding-bottom: max(.75rem, env(safe-area-inset-bottom)); border-top: 1px solid rgba(255, 255, 255, .12); }
 .crop-tools, .crop-main { display: flex; flex-wrap: wrap; gap: .5rem; }
