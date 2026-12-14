@@ -64,14 +64,15 @@ by setting `MAKEMKV_ACCEPT_EULA=yes`. The container won't start without it.
 `https://github.com/rukas/unraid-templates` under **Template repositories** and save.
 Then go to **Docker → Add Container**, pick **riparr** from the template list, check the
 folders, set **Accept MakeMKV EULA** to `yes`, and apply. The **Optical drive** field passes
-`/dev/sr0`. Change it if your drive is somewhere else (`ls /dev/sr*`). If MakeMKV finds no
-titles on a disc, also pass the drive's SCSI generic node: **Add another Path, Port, Variable,
-Label or Device**, choose **Device** and enter `/dev/sg0` (`lsscsi -g` shows which `sg` node
-belongs to your drive). If the server has no
-drive because they're all on Riparr Agents, click **Remove** next to that field.
+`/dev/sr0` (`ls /dev/sr*` lists your drives). **Optical drive (SCSI generic)** passes the
+node MakeMKV actually reads the disc through. It isn't always `/dev/sg0`, because hard disks
+get `sg` nodes too: run `ls /sys/block/sr0/device/scsi_generic` on the server and use the name
+it prints. If the server has no drive because they're all on Riparr Agents, click **Remove**
+next to both fields.
 
 **Anywhere else**, with your optical drive at `/dev/sr0` and its SCSI generic node at `/dev/sg0`
-(MakeMKV reads the disc through the `sg` node; `lsscsi -g` shows which one belongs to your drive):
+(MakeMKV reads the disc through the `sg` node; `ls /sys/block/sr0/device/scsi_generic` prints
+the right one, which isn't always `sg0`):
 
 ```bash
 docker run -d --name riparr \

@@ -444,8 +444,9 @@
     </p>
     <ul class="small">
         <li><strong>Device:</strong> pass the drive through with <code>--device=/dev/sr0</code> and its SCSI
-            generic node, e.g. <code>--device=/dev/sg0</code> (MakeMKV reads the disc through it; adjust both
-            if your host uses different nodes, <code>lsscsi -g</code> shows which belong together). If every drive is on a Riparr Agent, leave it out and set
+            generic node, e.g. <code>--device=/dev/sg0</code> (MakeMKV reads the disc through it). Hard disks
+            get <code>sg</code> nodes too, so check: <code>ls /sys/block/sr0/device/scsi_generic</code> on
+            the host prints the one that belongs to <code>/dev/sr0</code>. If every drive is on a Riparr Agent, leave it out and set
             <code>USE_LOCAL_DRIVES=false</code>.</li>
         <li><strong>Volumes:</strong> map <code>/movies</code>, <code>/tv</code>, <code>/identify</code>
             (staging), and <code>/config</code> (settings, the release database and the MakeMKV build) so

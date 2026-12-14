@@ -320,9 +320,25 @@ if [ "$LOCAL_DRIVES" = yes ]; then configure_makemkv_key; fi
 
 # Give the runtime user read/write on any passed-through optical device(s): the block node (/dev/sr*)
 # and its SCSI generic node (/dev/sg*), which makemkvcon reads the disc through. Without the sg node it
-# finds no titles. Only the nodes passed into the container are here, so this touches nothing else.
+# finds no titles. Only the nodes passed into the container are here, and an sg node the kernel says is
+# some other kind of device (SCSI type 5 is CD/DVD; a disk is 0) is left alone, so passing the wrong
+# sg node by mistake doesn't hand the runtime user raw access to a hard drive.
 for dev in /dev/sr* /dev/sg*; do
     [ -e "$dev" ] || continue
+    case "$dev" in
+        /dev/sg*)
+            # Looked up by minor number (sgN is minor N), not name, in case it was passed in renamed.
+            minor="$(stat -c %T "$dev" 2>/dev/null || true)"
+            type=""
+            if [ -n "$minor" ]; then
+                type="$(cat "/sys/class/scsi_generic/sg$((0x$minor))/device/type" 2>/dev/null || true)"
+            fi
+            if [ -n "$type" ] && [ "$type" != 5 ]; then
+                echo "WARNING: ${dev} isn't an optical drive (SCSI type ${type}); not granting access to it." >&2
+                continue
+            fi
+            ;;
+    esac
     chgrp "$PGID" "$dev" 2>/dev/null || true
     chmod g+rw "$dev" 2>/dev/null || true
 done
