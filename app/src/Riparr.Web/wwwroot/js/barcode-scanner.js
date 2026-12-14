@@ -1,11 +1,15 @@
 // Live barcode scanning for the library search. Browsers only allow camera access on a secure page (https or
-// localhost); elsewhere the component falls back to a "take a photo" file input, which works everywhere.
+// localhost); elsewhere the component falls back to a "take a photo" file input, which works everywhere. The photo is
+// kept in the browser until Riparr has heard about it (photo-pick.js), so a reconnect after the camera app can't lose it.
 //
 // Two ways to read a code from the live video:
 //  - The browser's own BarcodeDetector (Chrome on Android): frames are read here, and only the code goes to the
 //    server.
 //  - Otherwise (Safari on iPhone, Firefox): the component asks for a frame every half second with grabFrame()
 //    and Riparr reads it on the server, the same way it reads a photo.
+
+import { take, within } from './photo-pick.js';
+export { watch } from './photo-pick.js';
 
 let stream = null;
 let video = null;
@@ -89,4 +93,31 @@ export function stop() {
     stream = null;
     if (video) video.srcObject = null;
     video = null;
+}
+
+// The photo picked in the input with this id as JPEG bytes, upright and at most `edge` px on its long side (quicker to
+// send over a VPN on mobile data, and still plenty of pixels for a barcode). Empty when nothing is waiting.
+export async function readPicked(id, edge) {
+    const file = take(id);
+    if (!file) return new Uint8Array(0);
+    if (file.type && !file.type.startsWith('image/')) throw new Error("that isn't a photo");
+    const url = URL.createObjectURL(file);
+    try {
+        const img = await within(new Promise((resolve, reject) => {
+            const image = new Image();
+            image.onload = () => resolve(image);
+            image.onerror = () => reject(new Error('not an image the browser can read'));
+            image.src = url;
+        }), 30000);
+        const scale = Math.min(1, edge / Math.max(img.naturalWidth, img.naturalHeight));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        const blob = await within(new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.9)), 30000);
+        if (!blob) throw new Error('the phone ran out of memory for it');
+        return new Uint8Array(await blob.arrayBuffer());
+    } finally {
+        URL.revokeObjectURL(url);
+    }
 }

@@ -8,13 +8,13 @@
 
 <label class="@TakeCss @(Disabled ? "disabled" : "")" for="@_takeId">@TakeLabel</label>
 <input id="@_takeId" type="file" accept="image/*" capture="environment" class="d-none" disabled="@Disabled"
-       @ref="_take" @onchange="() => Picked(_take)" />
+       @ref="_take" />
 @if (ChooseLabel is not null)
 {
     <label class="@ChooseCss @(Disabled ? "disabled" : "")" for="@_chooseId">@ChooseLabel</label>
 }
 <input id="@_chooseId" type="file" accept="image/*" class="d-none" disabled="@Disabled"
-       @ref="_choose" @onchange="() => Picked(_choose)" />
+       @ref="_choose" />
 
 @if (_open)
 {
@@ -71,7 +71,9 @@
     private ElementReference _img;
     private ElementReference _overlay;
     private IJSObjectReference? _module;
-    private ElementReference? _pending;
+    private DotNetObjectReference<CoverPhotoInput>? _self;
+    private string? _pending;
+    private string? _lastToken;
     private bool _open;
     private bool _loading;
     private bool _saving;
@@ -83,22 +85,39 @@
         : "Drag the corners to the edges of the box. Pinch or scroll to zoom.";
 
     // A file was picked: open the crop step (the image element has to be on the page before the crop box can start).
-    private void Picked(ElementReference input)
+    // The browser keeps the file and calls this until it's answered (a phone's camera app often hands the photo back
+    // while the page is still reconnecting), so a repeat of the same pick is ignored.
+    [JSInvokable]
+    public Task OnPicked(string inputId, string token) => InvokeAsync(() =>
     {
-        _fromCamera = input.Id == _take.Id;
-        _pending = input;
+        if (token == _lastToken) return;
+        _lastToken = token;
+        _fromCamera = inputId == _takeId;
+        _pending = inputId;
         _open = true;
         _loading = true;
-    }
+        StateHasChanged();
+    });
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_pending is not { } input || !_open) return;
+        try
+        {
+            if (firstRender)
+            {
+                _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/cover-crop.js");
+                _self ??= DotNetObjectReference.Create(this);
+                await _module.InvokeVoidAsync("watch", _take, _self);
+                await _module.InvokeVoidAsync("watch", _choose, _self);
+            }
+        }
+        catch (JSDisconnectedException) { return; }
+
+        if (_pending is not { } inputId || !_open || _module is null) return;
         _pending = null;
         try
         {
-            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/cover-crop.js");
-            var result = await _module.InvokeAsync<OpenResult>("open", input, _img);
+            var result = await _module.InvokeAsync<OpenResult>("open", inputId, _img);
             if (!result.Ok)
             {
                 await CloseAsync();
@@ -118,6 +137,13 @@
             StateHasChanged();
         }
         catch (JSDisconnectedException) { }
+        catch (TaskCanceledException)
+        {
+            // The browser took longer than Blazor's call timeout to answer.
+            await CloseAsync();
+            await OnError.InvokeAsync("Opening the photo took too long. Try again.");
+            StateHasChanged();
+        }
     }
 
     private sealed record OpenResult(bool Ok, bool Detected, string? Error);
@@ -189,6 +215,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        _self?.Dispose();
         if (_module is null) return;
         try
         {

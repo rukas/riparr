@@ -5,6 +5,9 @@
 // box matches what's on screen and the uploaded JPEG carries no EXIF. The crop box starts on the box when it stands
 // out from a plain background; otherwise it covers the whole photo.
 
+import { take, within } from './photo-pick.js';
+export { watch } from './photo-pick.js';
+
 const LIB = 'lib/cropperjs/';
 // Longest edge kept for cropping. A phone photo is 4000+ px; this keeps memory sane on a phone and still leaves more
 // than the 2400 px the upload is scaled to.
@@ -104,30 +107,36 @@ export function detectBox(canvas) {
     };
 }
 
-// Read the file chosen in <input type=file>, turn it upright and show it in the crop box inside imgElement.
-// Returns { ok, detected } or { ok: false, error }.
-export async function open(input, imgElement) {
-    const file = input && input.files && input.files[0];
+// Turn the photo picked in the input with this id upright and show it in the crop box inside imgElement.
+// Returns { ok, detected } or { ok: false, error }. Never waits for ever: a photo the phone can't decode ends in an
+// error the page shows, not an endless "Opening the photo…".
+export async function open(inputId, imgElement) {
+    const file = take(inputId);
     if (!file) return { ok: false, error: 'none' };
     if (file.type && !file.type.startsWith('image/')) return { ok: false, error: "That isn't an image - pick a JPG or PNG." };
     try {
-        await loadLib();
-        const { img, url } = await loadImage(file);
+        await within(loadLib(), 20000);
+        const { img, url } = await within(loadImage(file), 30000);
         try { upright = toUprightCanvas(img); } finally { URL.revokeObjectURL(url); }
+
+        const box = detectBox(upright);
+        destroyCropper();
+        const blob = await within(new Promise(resolve => upright.toBlob(resolve, 'image/jpeg', 0.92)), 30000);
+        if (!blob) throw new Error('the phone ran out of memory for it');
+        const src = URL.createObjectURL(blob);
+        await within(new Promise((resolve, reject) => {
+            imgElement.onload = () => resolve();
+            imgElement.onerror = () => reject(new Error('it could not be shown'));
+            imgElement.src = src;
+        }), 30000);
+        startCropper(imgElement, box, src);
+        return { ok: true, detected: !!box };
     } catch (e) {
         return { ok: false, error: `Couldn't open the photo: ${e.message}` };
-    } finally {
-        // Let the same file be picked again (Retake with the same photo still fires a change).
-        input.value = '';
     }
+}
 
-    const box = detectBox(upright);
-    destroyCropper();
-    const src = await new Promise(resolve => upright.toBlob(b => resolve(URL.createObjectURL(b)), 'image/jpeg', 0.92));
-    await new Promise(resolve => {
-        imgElement.onload = () => resolve();
-        imgElement.src = src;
-    });
+function startCropper(imgElement, box, src) {
     cropper = new window.Cropper(imgElement, {
         viewMode: 1,           // the crop box stays inside the photo
         dragMode: 'move',      // dragging the photo pans it; the box is moved by its middle
@@ -145,7 +154,6 @@ export async function open(input, imgElement) {
             URL.revokeObjectURL(src);
         },
     });
-    return { ok: true, detected: !!box };
 }
 
 async function toBytes(canvas, edge, quality) {

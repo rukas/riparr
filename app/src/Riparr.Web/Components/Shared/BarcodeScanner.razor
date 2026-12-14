@@ -19,7 +19,7 @@ else
     <label class="btn btn-outline-secondary scan-btn mb-0 @(Compact ? "btn-sm" : "") @(_reading ? "disabled" : "")"
            title="@Label" aria-label="@Label">
         <BarcodeIcon />@if (!Compact || _reading) { <span>@(_reading ? "Reading…" : Label)</span> }
-        <InputFile OnChange="OnPhotoAsync" accept="image/*" capture="environment" class="d-none" disabled="@_reading" />
+        <input id="@_photoId" type="file" accept="image/*" capture="environment" class="d-none" disabled="@_reading" @ref="_photoInput" />
     </label>
 }
 
@@ -34,7 +34,7 @@ else
         <div class="scanner-actions">
             <label class="btn btn-sm btn-outline-secondary mb-0">
                 Take a photo instead
-                <InputFile OnChange="OnPhotoAsync" accept="image/*" capture="environment" class="d-none" />
+                <input id="@_panelPhotoId" type="file" accept="image/*" capture="environment" class="d-none" @ref="_panelPhotoInput" />
             </label>
             <button type="button" class="btn btn-sm btn-link" @onclick="CloseAsync">Cancel</button>
         </div>
@@ -63,6 +63,11 @@ else
     private string? _status;
     private string? _error;
     private CancellationTokenSource? _frames;
+    private readonly string _photoId = $"scan-photo-{Guid.NewGuid():N}";
+    private readonly string _panelPhotoId = $"scan-photo-{Guid.NewGuid():N}";
+    private ElementReference _photoInput;
+    private ElementReference _panelPhotoInput;
+    private string? _lastToken;
 
     // Photos are scaled down in the browser before upload (quicker over a VPN on mobile data) - 2000 px still
     // leaves a barcode plenty of pixels.
@@ -74,15 +79,29 @@ else
         if (firstRender)
         {
             _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/barcode-scanner.js");
+            _self ??= DotNetObjectReference.Create(this);
             _canUseCamera = await _module.InvokeAsync<bool>("canUseCamera");
-            if (_canUseCamera) StateHasChanged();
-            return;
+            if (_canUseCamera)
+            {
+                StateHasChanged();
+                return;
+            }
         }
 
-        if (_open && _starting && _module is not null)
+        // The photo inputs come and go with the viewfinder and the camera check; watching one twice is harmless.
+        if (_module is not null && _self is not null)
+        {
+            try
+            {
+                if (!_canUseCamera) await _module.InvokeVoidAsync("watch", _photoInput, _self);
+                if (_open) await _module.InvokeVoidAsync("watch", _panelPhotoInput, _self);
+            }
+            catch (JSDisconnectedException) { return; }
+        }
+
+        if (_open && _starting && _module is not null && _self is not null)
         {
             _starting = false;
-            _self ??= DotNetObjectReference.Create(this);
             var started = await _module.InvokeAsync<StartResult>("start", _video, _self);
             if (!started.Ok)
             {
@@ -160,21 +179,22 @@ else
         await OnCode.InvokeAsync(code);
     }
 
-    private async Task OnPhotoAsync(InputFileChangeEventArgs e)
+    // A photo was taken (or picked). The browser keeps it and calls this until it's answered - a phone's camera app
+    // often hands the photo back while the page is still reconnecting - so a repeat of the same pick is ignored.
+    [JSInvokable]
+    public Task OnPicked(string inputId, string token) => InvokeAsync(async () =>
     {
+        if (token == _lastToken || _module is null) return;
+        _lastToken = token;
         _error = null;
         _reading = true;
         _status = "Reading the photo…";
+        StateHasChanged();
         try
         {
-            var file = e.File;
-            if (!file.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
-            {
-                _error = "That isn't a photo.";
-                return;
-            }
-            var resized = await file.RequestImageFileAsync("image/jpeg", PhotoEdge, PhotoEdge);
-            await using var stream = resized.OpenReadStream(MaxPhotoBytes);
+            var reference = await _module.InvokeAsync<IJSStreamReference>("readPicked", inputId, PhotoEdge);
+            if (reference.Length == 0) return;
+            await using var stream = await reference.OpenReadStreamAsync(MaxPhotoBytes);
             using var buffer = new MemoryStream();
             await stream.CopyToAsync(buffer);
             var bytes = buffer.ToArray();
@@ -186,16 +206,19 @@ else
             }
             await FoundAsync(code);
         }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException or JSException)
+        catch (Exception ex) when (ex is JSException or IOException or InvalidOperationException or TaskCanceledException)
         {
-            _error = $"Couldn't read the photo: {ex.Message}";
+            // A JS error's message carries its stack trace, so it isn't shown.
+            _error = "Couldn't read that photo. Take it again, or pick a JPG or PNG.";
         }
+        catch (JSDisconnectedException) { }
         finally
         {
             _reading = false;
             _status = null;
+            StateHasChanged();
         }
-    }
+    });
 
     public async ValueTask DisposeAsync()
     {
