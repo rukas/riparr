@@ -108,6 +108,7 @@ if (agentsEnabled)
 app.MapStaticAssets();
 app.MapMediaEndpoints();
 app.MapContributionEndpoints();
+app.MapExtensionEndpoints();
 app.MapStatusEndpoints();
 app.MapLibraryEndpoints();
 app.MapRazorComponents<App>()

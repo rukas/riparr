@@ -1,10 +1,11 @@
 # Riparr - Blazor Server disc ripper. MakeMKV is NOT in the image; it's compiled on first start.
 #
-# Build context is the `app/` directory:
-#   docker build -t riparr -f app/Dockerfile app
+# Build context is the repository root, so the browser extension (in extension/, beside app/) ships in the
+# image for Settings to hand out. app/Dockerfile.dockerignore keeps the context to what the build needs:
+#   docker build -t riparr -f app/Dockerfile .
 #
 # Target linux/amd64 only - MakeMKV ships arch-specific binaries:
-#   docker buildx build --platform linux/amd64 -t riparr -f app/Dockerfile app
+#   docker buildx build --platform linux/amd64 -t riparr -f app/Dockerfile .
 #
 # Runtime expects an optical drive passed through (`--device=/dev/sr0`), the library volumes, a /config
 # volume and MAKEMKV_ACCEPT_EULA=yes. The Unraid template lives in github.com/rukas/unraid-templates.
@@ -13,20 +14,23 @@
 # Stage 1 - publish the .NET app.
 # ---------------------------------------------------------------------------
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
-WORKDIR /src
+# The repository's layout is kept (app/ and extension/ side by side): the web project picks the extension up
+# from ../../../extension.
+WORKDIR /repo
 
 # Restore first (cached unless project files change). Only the Web graph (→ Core, Infrastructure)
 # is needed for the image; Cli/Tests are excluded.
-COPY Directory.Build.props ./
-COPY src/Riparr.Core/Riparr.Core.csproj src/Riparr.Core/
-COPY src/Riparr.Infrastructure/Riparr.Infrastructure.csproj src/Riparr.Infrastructure/
-COPY src/Riparr.Web/Riparr.Web.csproj src/Riparr.Web/
-RUN dotnet restore src/Riparr.Web/Riparr.Web.csproj
+COPY app/Directory.Build.props app/
+COPY app/src/Riparr.Core/Riparr.Core.csproj app/src/Riparr.Core/
+COPY app/src/Riparr.Infrastructure/Riparr.Infrastructure.csproj app/src/Riparr.Infrastructure/
+COPY app/src/Riparr.Web/Riparr.Web.csproj app/src/Riparr.Web/
+RUN dotnet restore app/src/Riparr.Web/Riparr.Web.csproj
 
-COPY src/ src/
+COPY app/src/ app/src/
+COPY extension/ extension/
 # The release tag's version (docker.yml passes it); empty keeps <Version> from the project file.
 ARG RIPARR_VERSION=
-RUN dotnet publish src/Riparr.Web/Riparr.Web.csproj -c Release -o /app/publish --no-restore \
+RUN dotnet publish app/src/Riparr.Web/Riparr.Web.csproj -c Release -o /app/publish --no-restore \
     ${RIPARR_VERSION:+-p:Version=$RIPARR_VERSION}
 
 # ---------------------------------------------------------------------------
@@ -56,7 +60,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # version with MAKEMKV_VERSION at run time (blank = this pin), and the next start installs it.
 ARG MAKEMKV_VERSION=2.0.0
 ENV MAKEMKV_PINNED_VERSION=${MAKEMKV_VERSION}
-COPY makemkv.sha256 /usr/local/share/riparr/makemkv.sha256
+COPY app/makemkv.sha256 /usr/local/share/riparr/makemkv.sha256
 
 WORKDIR /app
 COPY --from=build /app/publish ./
@@ -79,6 +83,6 @@ ENV ASPNETCORE_URLS=http://+:5193 \
 EXPOSE 5193
 VOLUME /config /movies /tv /identify
 
-COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY app/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

@@ -10,10 +10,12 @@ on:
     tags: ['v*']
     paths:
       - 'app/**'
+      - 'extension/**'
       - '.github/workflows/docker.yml'
   pull_request:
     paths:
       - 'app/**'
+      - 'extension/**'
       - '.github/workflows/docker.yml'
   workflow_dispatch:
 
@@ -57,7 +59,7 @@ jobs:
         id: build
         uses: docker/build-push-action@v7
         with:
-          context: app
+          context: .
           file: app/Dockerfile
           platforms: linux/amd64
           push: ${{ github.event_name != 'pull_request' }}

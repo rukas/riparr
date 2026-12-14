@@ -26,4 +26,11 @@
     <InternalsVisibleTo Include="Riparr.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The browser extension ships with the app, so Settings can hand out the copy that matches this server
+         (ExtensionEndpoints zips it on request). It lives at the repo root; the Dockerfile copies it in too. -->
+    <None Include="..\..\..\extension\**" LinkBase="extension"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

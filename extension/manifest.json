@@ -1,16 +1,26 @@
 {
   "manifest_version": 3,
-  "name": "Riparr: TheDiscDB cookie sync",
-  "version": "1.0.0",
-  "description": "Reads your TheDiscDB session cookie and pushes it to your Riparr instance so automated contributions keep working.",
-  "permissions": ["cookies", "storage"],
+  "name": "Riparr",
+  "version": "1.1.0",
+  "description": "Keeps Riparr signed in to TheDiscDB, and sends an Amazon listing's ASIN, release date and box images to a Riparr release.",
+  "permissions": ["cookies", "storage", "scripting"],
   "host_permissions": ["https://thediscdb.com/*"],
   "optional_host_permissions": ["*://*/*"],
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
   "background": {
     "service_worker": "background.js"
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Riparr cookie sync"
+    "default_title": "Riparr",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
   }
 }

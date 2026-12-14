@@ -2,7 +2,9 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
+using Riparr.Core.Releases;
 using Riparr.Web.Services;
 
 namespace Riparr.Web.Endpoints;
@@ -13,8 +15,10 @@ namespace Riparr.Web.Endpoints;
 /// <see cref="SettingsWriter"/> - the same live-reload path the /settings page uses, so the new cookie
 /// takes effect without a restart. Guarded by a shared-secret token so a random site the user visits
 /// can't POST to their (non-public) Riparr and overwrite the cookie.
+/// <para>The same extension, on an Amazon product page, sends a listing's ASIN, release date and chosen front
+/// and back images to a release (<c>/amazon/releases</c>), behind the same token.</para>
 /// </summary>
-public static class ContributionEndpoints
+public static partial class ContributionEndpoints
 {
     /// <summary>Body of the cookie-push request.</summary>
     public sealed record CookiePayload(string Cookie);
@@ -31,6 +35,10 @@ public static class ContributionEndpoints
             (CookiePayload payload, HttpRequest request, IOptionsMonitor<RiparrOptions> options,
                 SettingsWriter settings) =>
                 PushCookie(payload, request, options, settings));
+
+        group.MapGet("/amazon/releases", ListReleasesAsync);
+        group.MapGet("/amazon/releases/{id:guid}", GetReleaseAsync);
+        group.MapPost("/amazon/releases/{id:guid}", ApplyListingAsync);
     }
 
     private static IResult PushCookie(
@@ -39,13 +47,7 @@ public static class ContributionEndpoints
         IOptionsMonitor<RiparrOptions> options,
         SettingsWriter settings)
     {
-        var configuredToken = options.CurrentValue.Contribution.CookieSyncToken;
-
-        // Empty configured token disables the endpoint entirely (opt-in), and a mismatch is rejected
-        // the same way - never reveal which case it was.
-        var presentedToken = request.Headers["X-Riparr-Token"].ToString();
-        if (string.IsNullOrEmpty(configuredToken) || !TokensMatch(configuredToken, presentedToken))
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        if (!Authorized(request, options)) return Results.StatusCode(StatusCodes.Status403Forbidden);
 
         if (string.IsNullOrWhiteSpace(payload.Cookie))
             return Results.BadRequest("Cookie value is empty.");
@@ -57,6 +59,15 @@ public static class ContributionEndpoints
         });
 
         return Results.Ok();
+    }
+
+    // Empty configured token disables the endpoints entirely (opt-in), and a mismatch is rejected
+    // the same way - never reveal which case it was.
+    private static bool Authorized(HttpRequest request, IOptionsMonitor<RiparrOptions> options)
+    {
+        var configuredToken = options.CurrentValue.Contribution.CookieSyncToken;
+        var presentedToken = request.Headers["X-Riparr-Token"].ToString();
+        return !string.IsNullOrEmpty(configuredToken) && TokensMatch(configuredToken, presentedToken);
     }
 
     // Constant-time compare so the endpoint doesn't leak the token length/prefix via timing.

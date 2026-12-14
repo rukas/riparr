@@ -606,12 +606,13 @@
                             <div class="input-group input-group-sm">
                                 <input class="form-control form-control-sm"
                                        value="@DisplayAsin(release)"
-                                       @onchange="e => release.Asin = NormalizeAsin(e.Value?.ToString())"
-                                       placeholder="e.g. B00003CXI1" />
+                                       @onchange="e => release.Asin = AmazonListing.NormalizeAsinInput(e.Value?.ToString())"
+                                       placeholder="ASIN or Amazon link"
+                                       title="Type the ASIN or paste the Amazon product link; Riparr keeps just the ASIN." />
                                 @if (!string.IsNullOrWhiteSpace(release.Upc))
                                 {
-                                    <a class="btn btn-outline-secondary" href="@AmazonUpcSearchUrl(release.Upc)" target="_blank" rel="noopener"
-                                       title="Search Amazon for this UPC to find the ASIN" aria-label="Search Amazon for this UPC">
+                                    <a class="btn btn-outline-secondary" href="@AmazonUpcSearchUrl(release.Upc, release.Id)" target="_blank" rel="noopener"
+                                       title="Search Amazon for this UPC to find the ASIN. With the Riparr browser extension, the listing you open can send its ASIN, release date and box images here." aria-label="Search Amazon for this UPC">
                                         <SearchIcon />
                                     </a>
                                 }
@@ -3229,12 +3230,10 @@
         !string.IsNullOrWhiteSpace(release.Asin) && !LabelRelease.IsSyntheticAsin(release.Asin);
 
     // Amazon search results for the release's UPC - the listing there carries the ASIN.
-    private static string AmazonUpcSearchUrl(string upc) =>
-        $"https://www.amazon.com/s?k={Uri.EscapeDataString(upc.Trim())}";
-
-    // Store a trimmed ASIN, or null when cleared, so a blank field doesn't persist as empty string.
-    private static string? NormalizeAsin(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    // The #riparr-release part never reaches Amazon; the browser extension reads it to know which release the
+    // listing the user opens from these results belongs to.
+    private static string AmazonUpcSearchUrl(string upc, Guid releaseId) =>
+        $"https://www.amazon.com/s?k={Uri.EscapeDataString(upc.Trim())}#riparr-release={releaseId:D}";
 
     private string? _coverMessage;
     private bool _coverMessageIsError;
@@ -3352,6 +3351,9 @@
             Adopt("cover", fresh.CoverUrl, v => Release.CoverUrl = v);
             Adopt("back-cover", fresh.BackCoverUrl, v => Release.BackCoverUrl = v);
             Adopt("upc", fresh.Upc, v => Release.Upc = v);
+            // The browser extension's Amazon helper sends these along with the covers.
+            Adopt("asin", fresh.Asin, v => Release.Asin = v);
+            Adopt("release-date", fresh.ReleaseDate, v => Release.ReleaseDate = v);
             StateHasChanged();
         });
     }
