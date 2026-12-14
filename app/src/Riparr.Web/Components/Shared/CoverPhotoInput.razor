@@ -25,7 +25,9 @@
             <span class="crop-hint">@Hint</span>
         </div>
         <div class="crop-stage">
-            <img @ref="_img" alt="@($"{SideName} photo to crop")" />
+            <div class="crop-frame">
+                <img @ref="_img" alt="@($"{SideName} photo to crop")" />
+            </div>
             @if (_loading)
             {
                 <div class="crop-loading" role="status">Opening the photo…</div>
@@ -80,7 +82,8 @@
     private bool _detected;
     private bool _fromCamera;
 
-    private string Hint => _loading ? "" : _detected
+    // Shown while loading too, so the header keeps its height and the crop area doesn't shift once the photo opens.
+    private string Hint => _detected
         ? "The box is outlined. Adjust the corners if needed, then Save."
         : "Drag the corners to the edges of the box. Pinch or scroll to zoom.";
 
