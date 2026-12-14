@@ -5,6 +5,9 @@
 // box matches what's on screen and the uploaded JPEG carries no EXIF. The crop box starts on the box when it stands
 // out from a plain background; otherwise it covers the whole photo.
 
+import { take, within } from './photo-pick.js';
+export { watch } from './photo-pick.js';
+
 const LIB = 'lib/cropperjs/';
 // Longest edge kept for cropping. A phone photo is 4000+ px; this keeps memory sane on a phone and still leaves more
 // than the 2400 px the upload is scaled to.
@@ -13,48 +16,6 @@ const WORK_EDGE = 3200;
 let libReady = null;
 let cropper = null;
 let upright = null; // canvas holding the upright photo
-
-// Photos picked but not yet opened, by input id: { file, token }. On a phone the camera app hands the photo back
-// while the page is often still reconnecting to Riparr (the browser drops the connection while the camera is in
-// front), and a change event sent to the server then is lost. So the file is kept here and Riparr is told about it
-// again until it answers; the token lets the server ignore a repeat.
-const picked = new Map();
-const watching = new WeakSet();
-let nextToken = 1;
-
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-const within = (promise, ms) => Promise.race([
-    promise,
-    sleep(ms).then(() => { throw new Error('timed out'); }),
-]);
-
-// Keep the photos picked in this <input type=file> and tell the component (dotnet.OnPicked) about each one.
-export function watch(input, dotnet) {
-    if (!input || watching.has(input)) return;
-    watching.add(input);
-    input.addEventListener('change', () => {
-        const file = input.files && input.files[0];
-        // Let the same file be picked again (Retake with the same photo still fires a change).
-        input.value = '';
-        if (!file) return;
-        const token = `${nextToken++}`;
-        picked.set(input.id, { file, token });
-        announce(dotnet, input.id, token);
-    });
-}
-
-async function announce(dotnet, id, token) {
-    const until = Date.now() + 5 * 60 * 1000;
-    while (picked.get(id)?.token === token && Date.now() < until) {
-        try {
-            // While the connection is down a call can fail or simply never be answered: give up on it and retry.
-            await within(dotnet.invokeMethodAsync('OnPicked', id, token), 4000);
-            return;
-        } catch {
-            await sleep(1000);
-        }
-    }
-}
 
 function loadLib() {
     if (window.Cropper) return Promise.resolve();
@@ -150,9 +111,7 @@ export function detectBox(canvas) {
 // Returns { ok, detected } or { ok: false, error }. Never waits for ever: a photo the phone can't decode ends in an
 // error the page shows, not an endless "Opening the photo…".
 export async function open(inputId, imgElement) {
-    const entry = picked.get(inputId);
-    picked.delete(inputId);
-    const file = entry && entry.file;
+    const file = take(inputId);
     if (!file) return { ok: false, error: 'none' };
     if (file.type && !file.type.startsWith('image/')) return { ok: false, error: "That isn't an image - pick a JPG or PNG." };
     try {
