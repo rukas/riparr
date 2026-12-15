@@ -26,6 +26,7 @@ public sealed class RiparrOptions
     public AiOptions Ai { get; set; } = new();
     public FeaturesOptions Features { get; set; } = new();
     public ApiOptions Api { get; set; } = new();
+    public AuthOptions Auth { get; set; } = new();
 
     /// <summary>
     /// Folder for app state (the SQLite job-history DB, the settings overrides file). Relative paths
@@ -403,4 +404,25 @@ public sealed class ApiOptions
 {
     /// <summary>Shared secret sent in the <c>X-Api-Key</c> header. Blank disables the API.</summary>
     public string? Key { get; set; }
+}
+
+/// <summary>How people sign in to Riparr's own pages.</summary>
+public enum AuthMethod
+{
+    /// <summary>No sign-in: anyone who can reach Riparr can use it. The default, so an upgrade never locks
+    /// anyone out; it stays this way until someone sets sign-in up.</summary>
+    None,
+
+    /// <summary>A sign-in page and a cookie.</summary>
+    Forms,
+}
+
+/// <summary>
+/// Sign-in for the web UI and the endpoints it uses. The status API, agents and the browser extension keep
+/// their own keys (<see cref="ApiOptions.Key"/>, pairing tokens, <see cref="ContributionOptions.CookieSyncToken"/>)
+/// whatever this is set to.
+/// </summary>
+public sealed class AuthOptions
+{
+    public AuthMethod Method { get; set; } = AuthMethod.None;
 }

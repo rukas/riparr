@@ -1,10 +1,11 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
-using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Riparr.Core.Agents;
 using Riparr.Infrastructure.Agents;
+using Riparr.Web.Auth;
 
 namespace Riparr.Web.Agents;
 
@@ -17,7 +18,7 @@ namespace Riparr.Web.Agents;
 /// </summary>
 public static partial class AgentEndpoints
 {
-    private const string AgentItem = "riparr.agent";
+    internal const string AgentItem = "riparr.agent";
 
     /// <summary>The paired agent an authenticated request belongs to.</summary>
     public static AgentPairing? AgentOf(HttpContext context) => context.Items[AgentItem] as AgentPairing;
@@ -32,35 +33,24 @@ public static partial class AgentEndpoints
             o.EnableDetailedErrors = true;
         });
         services.AddSingleton<IAgentInvoker, HubAgentInvoker>();
+        services.AddAuthentication()
+            .AddScheme<AuthenticationSchemeOptions, AgentTokenAuthenticationHandler>(RiparrAuth.AgentScheme, null);
+        services.AddAuthorizationBuilder()
+            .AddPolicy(RiparrAuth.AgentPolicy, p => p.AddAuthenticationSchemes(RiparrAuth.AgentScheme).RequireAuthenticatedUser());
         return services;
     }
 
     public static void MapAgentEndpoints(this WebApplication app)
     {
-        // Authenticate every /agent request before routing reaches the hub or the upload endpoint.
-        app.UseWhen(c => c.Request.Path.StartsWithSegments("/agent"), branch => branch.Use(async (context, next) =>
-        {
-            var registry = context.RequestServices.GetRequiredService<AgentRegistry>();
-            var header = context.Request.Headers.Authorization.ToString();
-            var token = header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
-                ? header["Bearer ".Length..].Trim()
-                : context.Request.Query["access_token"].ToString();
-            if (registry.Authenticate(token) is not { } agent)
-            {
-                // A plain 401 for the agent, not the app's Not Found page.
-                if (context.Features.Get<IStatusCodePagesFeature>() is { } pages) pages.Enabled = false;
-                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                return;
-            }
-            context.Items[AgentItem] = agent;
-            await next();
-        }));
-
-        app.MapHub<AgentHub>(AgentProtocol.HubPath);
+        // Every /agent request needs the agent's pairing token (AgentTokenAuthenticationHandler).
+        app.MapHub<AgentHub>(AgentProtocol.HubPath)
+            .WithMetadata(new SkipStatusCodePagesAttribute())
+            .RequireAuthorization(RiparrAuth.AgentPolicy);
 
         var uploads = app.MapGroup(AgentProtocol.UploadPath)
             .WithMetadata(new SkipStatusCodePagesAttribute())
-            .DisableAntiforgery();
+            .DisableAntiforgery()
+            .RequireAuthorization(RiparrAuth.AgentPolicy);
         uploads.MapMethods("/{opId:guid}/{fileName}", ["HEAD"], (Guid opId, string fileName, HttpContext context, AgentRegistry registry) =>
         {
             if (Target(context, registry, opId, fileName) is not { } t) return Results.NotFound();

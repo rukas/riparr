@@ -5,6 +5,7 @@ using Riparr.Infrastructure;
 using Riparr.Infrastructure.Agents;
 using Riparr.Infrastructure.Configuration;
 using Riparr.Web.Agents;
+using Riparr.Web.Auth;
 using Riparr.Web.Components;
 using Riparr.Web.Configuration;
 using Riparr.Web.Endpoints;
@@ -39,6 +40,10 @@ ConfigurationLayering.IgnoreBlankRiparrVariables(builder.Configuration.Sources);
 // Add services to the container.
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
+
+// Who may call what: sign-in for the pages (off until set up), and the status API's, the extension's and the
+// agents' own keys. Every endpoint is covered unless it says otherwise - see RiparrAuth.
+builder.Services.AddRiparrAuth();
 
 // User settings live in SQLite (edited on the /settings page, auto-saved per field). The store is built
 // here - before DI - because it also backs a configuration source. Its database sits under DataPath, which
@@ -96,6 +101,8 @@ if (!app.Environment.IsDevelopment())
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseHttpsRedirection();
 
+app.UseAuthentication();
+app.UseAuthorization();
 app.UseAntiforgery();
 
 if (agentsEnabled)
@@ -105,7 +112,9 @@ if (agentsEnabled)
     app.Services.GetRequiredService<AgentRegistry>();
 }
 
-app.MapStaticAssets();
+// The app's own files (scripts, styles, icons, the PWA manifest, service worker and offline page) are
+// needed before anyone has signed in.
+app.MapStaticAssets().AllowAnonymous();
 app.MapMediaEndpoints();
 app.MapContributionEndpoints();
 app.MapExtensionEndpoints();

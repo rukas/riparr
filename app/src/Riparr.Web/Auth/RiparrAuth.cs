@@ -1,0 +1,166 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Encodings.Web;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.Extensions.Options;
+using Riparr.Core.Configuration;
+using Riparr.Core.Status;
+
+namespace Riparr.Web.Auth;
+
+/// <summary>
+/// Who may call what. Every endpoint is covered by the fallback policy (the web UI's sign-in) unless it names
+/// a policy of its own or is marked anonymous, so an endpoint added later is never open by accident:
+/// <list type="bullet">
+/// <item>The pages and the endpoints they use: <see cref="RiparrAccessRequirement"/>, open while
+/// <see cref="AuthOptions.Method"/> is <see cref="AuthMethod.None"/>, otherwise the sign-in cookie.</item>
+/// <item><c>/api/v1</c> (Home Assistant): <see cref="StatusApiPolicy"/>, the <c>X-Api-Key</c>.</item>
+/// <item><c>/api/contribution</c> (the browser extension): <see cref="ExtensionPolicy"/>, the <c>X-Riparr-Token</c>.</item>
+/// <item><c>/agent</c>: <see cref="AgentPolicy"/>, the agent's pairing token (registered by the agent hub).</item>
+/// </list>
+/// The three keyed clients answer exactly as they did before these were schemes: 404/401 for the status API,
+/// 403 for the extension, 401 for agents.
+/// </summary>
+public static class RiparrAuth
+{
+    public const string CookieScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+    public const string ApiKeyScheme = "RiparrApiKey";
+    public const string ExtensionScheme = "RiparrExtensionToken";
+    public const string AgentScheme = "RiparrAgentToken";
+
+    public const string StatusApiPolicy = "RiparrStatusApi";
+    public const string ExtensionPolicy = "RiparrExtension";
+    public const string AgentPolicy = "RiparrAgent";
+
+    public const string ExtensionTokenHeader = "X-Riparr-Token";
+
+    /// <summary>The sign-in page (added with the sign-in itself; until then sign-in can't be turned on).</summary>
+    public const string LoginPath = "/login";
+
+    public static IServiceCollection AddRiparrAuth(this IServiceCollection services)
+    {
+        services.AddAuthentication(CookieScheme)
+            .AddCookie(CookieScheme, o =>
+            {
+                o.LoginPath = LoginPath;
+                o.Cookie.Name = "Riparr.Auth";
+                o.Cookie.HttpOnly = true;
+                o.Cookie.SameSite = SameSiteMode.Lax;
+                o.ExpireTimeSpan = TimeSpan.FromDays(30);
+                o.SlidingExpiration = true;
+                // Fetches, media and the Blazor connection get a plain 401, not a redirect to an HTML page.
+                o.Events.OnRedirectToLogin = context =>
+                {
+                    if (WantsPage(context.Request)) context.Response.Redirect(context.RedirectUri);
+                    else PlainStatus(context.HttpContext, StatusCodes.Status401Unauthorized);
+                    return Task.CompletedTask;
+                };
+                o.Events.OnRedirectToAccessDenied = context =>
+                {
+                    PlainStatus(context.HttpContext, StatusCodes.Status403Forbidden);
+                    return Task.CompletedTask;
+                };
+            })
+            .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(ApiKeyScheme, null)
+            .AddScheme<AuthenticationSchemeOptions, ExtensionTokenAuthenticationHandler>(ExtensionScheme, null);
+
+        services.AddSingleton<IAuthorizationHandler, RiparrAccessHandler>();
+        services.AddAuthorizationBuilder()
+            .SetFallbackPolicy(new AuthorizationPolicyBuilder(CookieScheme)
+                .AddRequirements(new RiparrAccessRequirement())
+                .Build())
+            .AddPolicy(StatusApiPolicy, p => p.AddAuthenticationSchemes(ApiKeyScheme).RequireAuthenticatedUser())
+            .AddPolicy(ExtensionPolicy, p => p.AddAuthenticationSchemes(ExtensionScheme).RequireAuthenticatedUser());
+        return services;
+    }
+
+    // A browser asking for a page (a GET that accepts HTML, outside the API and media paths).
+    private static bool WantsPage(HttpRequest request) =>
+        HttpMethods.IsGet(request.Method)
+        && !request.Path.StartsWithSegments("/api")
+        && !request.Path.StartsWithSegments("/_blazor")
+        && request.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Answer with a bare status code: not the app's Not Found / error page.</summary>
+    internal static void PlainStatus(HttpContext context, int status)
+    {
+        if (context.Features.Get<IStatusCodePagesFeature>() is { } pages) pages.Enabled = false;
+        context.Response.StatusCode = status;
+    }
+
+    internal static bool SecretsMatch(string configured, string presented) =>
+        CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(configured), Encoding.UTF8.GetBytes(presented));
+
+    internal static AuthenticateResult Success(string scheme, string name, params Claim[] extra)
+    {
+        var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, name), .. extra], scheme);
+        return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), scheme));
+    }
+}
+
+/// <summary>The web UI's access rule: anyone while sign-in is off, otherwise a signed-in user.</summary>
+public sealed class RiparrAccessRequirement : IAuthorizationRequirement;
+
+public sealed class RiparrAccessHandler(IOptionsMonitor<RiparrOptions> options) : AuthorizationHandler<RiparrAccessRequirement>
+{
+    protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, RiparrAccessRequirement requirement)
+    {
+        if (options.CurrentValue.Auth.Method == AuthMethod.None || context.User.Identity?.IsAuthenticated == true)
+            context.Succeed(requirement);
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>The status API's <c>X-Api-Key</c>. No key configured: the API is off and answers 404.</summary>
+public sealed class ApiKeyAuthenticationHandler(
+    IOptionsMonitor<AuthenticationSchemeOptions> schemeOptions,
+    ILoggerFactory logger,
+    UrlEncoder encoder,
+    IOptionsMonitor<RiparrOptions> riparr)
+    : AuthenticationHandler<AuthenticationSchemeOptions>(schemeOptions, logger, encoder)
+{
+    private ApiAccess Access =>
+        ApiKeyCheck.Check(riparr.CurrentValue.Api.Key, Request.Headers[ApiKeyCheck.HeaderName].ToString());
+
+    protected override Task<AuthenticateResult> HandleAuthenticateAsync() =>
+        Task.FromResult(Access == ApiAccess.Allowed
+            ? RiparrAuth.Success(Scheme.Name, "status-api")
+            : AuthenticateResult.NoResult());
+
+    protected override Task HandleChallengeAsync(AuthenticationProperties properties)
+    {
+        RiparrAuth.PlainStatus(Context, Access == ApiAccess.Disabled ? StatusCodes.Status404NotFound : StatusCodes.Status401Unauthorized);
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>
+/// The browser extension's <c>X-Riparr-Token</c> (Settings → TheDiscDB). No token configured turns its endpoints
+/// off; a missing, wrong or unset token all answer 403, so the answer never says which.
+/// </summary>
+public sealed class ExtensionTokenAuthenticationHandler(
+    IOptionsMonitor<AuthenticationSchemeOptions> schemeOptions,
+    ILoggerFactory logger,
+    UrlEncoder encoder,
+    IOptionsMonitor<RiparrOptions> riparr)
+    : AuthenticationHandler<AuthenticationSchemeOptions>(schemeOptions, logger, encoder)
+{
+    protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+    {
+        var configured = riparr.CurrentValue.Contribution.CookieSyncToken;
+        var presented = Request.Headers[RiparrAuth.ExtensionTokenHeader].ToString();
+        return Task.FromResult(!string.IsNullOrEmpty(configured) && RiparrAuth.SecretsMatch(configured, presented)
+            ? RiparrAuth.Success(Scheme.Name, "browser-extension")
+            : AuthenticateResult.NoResult());
+    }
+
+    protected override Task HandleChallengeAsync(AuthenticationProperties properties)
+    {
+        RiparrAuth.PlainStatus(Context, StatusCodes.Status403Forbidden);
+        return Task.CompletedTask;
+    }
+}

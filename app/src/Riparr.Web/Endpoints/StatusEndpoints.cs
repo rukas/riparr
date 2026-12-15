@@ -6,6 +6,8 @@ using Riparr.Core.Configuration;
 using Riparr.Core.Status;
 using Riparr.Infrastructure.Status;
 
+using Riparr.Web.Auth;
+
 namespace Riparr.Web.Endpoints;
 
 /// <summary>
@@ -22,17 +24,8 @@ public static class StatusEndpoints
         var api = app.MapGroup("/api/v1")
             .WithMetadata(new SkipStatusCodePagesAttribute())
             .DisableAntiforgery()
-            .AddEndpointFilter(async (context, next) =>
-            {
-                var options = context.HttpContext.RequestServices.GetRequiredService<IOptionsMonitor<RiparrOptions>>();
-                var presented = context.HttpContext.Request.Headers[ApiKeyCheck.HeaderName].ToString();
-                return ApiKeyCheck.Check(options.CurrentValue.Api.Key, presented) switch
-                {
-                    ApiAccess.Disabled => Results.NotFound(),
-                    ApiAccess.Denied => Results.Unauthorized(),
-                    _ => await next(context),
-                };
-            });
+            // X-Api-Key (ApiKeyAuthenticationHandler): 404 while no key is set, 401 for a wrong one.
+            .RequireAuthorization(RiparrAuth.StatusApiPolicy);
 
         api.MapGet("/status", async (StatusSnapshotService snapshots, CancellationToken ct) =>
             Results.Text(StatusJson.Serialize(await snapshots.GetAsync(ct)), "application/json"));

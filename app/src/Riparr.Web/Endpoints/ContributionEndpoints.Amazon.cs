@@ -26,9 +26,8 @@ public static partial class ContributionEndpoints
     private const long MaxAmazonImageBytes = 20 * 1024 * 1024;
 
     private static async Task<IResult> ListReleasesAsync(
-        HttpRequest request, IOptionsMonitor<RiparrOptions> options, IReleaseStore releases, CancellationToken ct)
+        IReleaseStore releases, CancellationToken ct)
     {
-        if (!Authorized(request, options)) return Results.StatusCode(StatusCodes.Status403Forbidden);
 
         // The releases still being worked on in Contributions: not matched on TheDiscDB, not already imported there.
         var all = await releases.GetAllAsync(ct);
@@ -37,24 +36,20 @@ public static partial class ContributionEndpoints
     }
 
     private static async Task<IResult> GetReleaseAsync(
-        Guid id, HttpRequest request, IOptionsMonitor<RiparrOptions> options, IReleaseStore releases, CancellationToken ct)
+        Guid id, IReleaseStore releases, CancellationToken ct)
     {
-        if (!Authorized(request, options)) return Results.StatusCode(StatusCodes.Status403Forbidden);
         return await releases.GetAsync(id, ct) is { } release ? Results.Ok(Summarize(release)) : Results.NotFound();
     }
 
     private static async Task<IResult> ApplyListingAsync(
         Guid id,
         AmazonListingPayload payload,
-        HttpRequest request,
-        IOptionsMonitor<RiparrOptions> options,
         IReleaseStore releases,
         ICoverStore covers,
         IHttpClientFactory http,
         ILoggerFactory loggers,
         CancellationToken ct)
     {
-        if (!Authorized(request, options)) return Results.StatusCode(StatusCodes.Status403Forbidden);
         if (await releases.GetAsync(id, ct) is not { } release) return Results.NotFound("That release isn't in Riparr any more.");
 
         // Check everything before changing anything, so a bad field doesn't leave half the listing applied.
