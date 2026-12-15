@@ -58,7 +58,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # stay downloadable from makemkv.com's /download/old/, so this pin keeps working; the weekly
 # makemkv-update workflow proposes bumps to this line and makemkv.sha256 together. A user picks another
 # version with MAKEMKV_VERSION at run time (blank = this pin), and the next start installs it.
-ARG MAKEMKV_VERSION=2.0.0
+ARG MAKEMKV_VERSION=2.1.0
 ENV MAKEMKV_PINNED_VERSION=${MAKEMKV_VERSION}
 COPY app/makemkv.sha256 /usr/local/share/riparr/makemkv.sha256
 
