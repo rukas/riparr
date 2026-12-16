@@ -1,0 +1,54 @@
+@implements IDisposable
+@using Microsoft.Extensions.Options
+@using Riparr.Core.Configuration
+@using Riparr.Infrastructure.Auth
+@using Riparr.Web.Auth
+@using Riparr.Web.Services
+@inject AccountService Accounts
+@inject SqliteAccountStore AccountStore
+@inject IOptionsMonitor<RiparrOptions> Options
+@inject SettingsWriter Settings
+@inject UiState Ui
+
+@* Sign-in is off (an upgraded install keeps it off until it's set up): say so once, until it's set up or
+   dismissed. *@
+
+@if (Show)
+{
+    <div class="alert alert-warning d-flex align-items-start gap-2 mb-3" role="status">
+        <div class="flex-grow-1">
+            Sign-in is off, so anyone who can reach Riparr can use it.
+            @if (Accounts.HasAccount)
+            {
+                <button type="button" class="btn btn-link btn-sm p-0 align-baseline ms-1"
+                        @onclick='() => Ui.OpenSettings("signin")'>Turn it on</button>
+            }
+            else
+            {
+                <a class="ms-1" href="@RiparrAuth.SetupPath" data-enhance-nav="false">Set up sign-in</a>
+            }
+        </div>
+        <button type="button" class="btn-close" aria-label="Dismiss"
+                @onclick='() => Settings.Set("Auth:BannerDismissed", "true")'></button>
+    </div>
+}
+
+@code {
+    private IDisposable? _optionsChange;
+
+    private bool Show => !Accounts.SignInRequired && !Accounts.SetupNeeded && !Options.CurrentValue.Auth.BannerDismissed;
+
+    protected override void OnInitialized()
+    {
+        _optionsChange = Options.OnChange(_ => InvokeAsync(StateHasChanged));
+        AccountStore.Changed += OnAccountChanged;
+    }
+
+    private void OnAccountChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        _optionsChange?.Dispose();
+        AccountStore.Changed -= OnAccountChanged;
+    }
+}

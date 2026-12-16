@@ -1,4 +1,4 @@
-@rendermode InteractiveServer
+﻿@rendermode InteractiveServer
 @using System.IO
 @using Microsoft.Extensions.Options
 @using Riparr.Core.Configuration
@@ -14,6 +14,8 @@
 @inject Riparr.Infrastructure.Plex.PlexLibraryIndex PlexIndex
 @inject Riparr.Infrastructure.Plex.PlexAccountClient PlexAccount
 @inject Riparr.Infrastructure.Plex.PlexWatchlist PlexWatchlist
+@inject Riparr.Web.Auth.AccountService Accounts
+@inject Riparr.Infrastructure.Auth.SqliteAccountStore AccountStore
 
 @* Settings as an overlay rather than a route: it's a place you dip into and come back from, not a
    destination. Opening it in place also means the contextual "change this setting" links elsewhere
@@ -538,6 +540,60 @@
             </div>
         }
     }
+    @* ─────────────── SIGN-IN ─────────────── *@
+    else if (_tab == "signin")
+    {
+        <h3 class="panel-title">Sign-in</h3>
+        <p class="text-secondary panel-lede">
+            Whether Riparr's pages ask for a password. Home Assistant, agents and the browser extension use their own
+            keys, set in their own sections, whatever this is set to.
+        </p>
+
+        @if (Accounts.Account is not { } account)
+        {
+            <p>Sign-in is off: anyone who can reach Riparr can use it.</p>
+            <a class="btn btn-sm btn-primary" href="setup" data-enhance-nav="false">Set up sign-in</a>
+        }
+        else
+        {
+            <SettingToggle Label="Ask for a password"
+                           Value="@(_opts.Auth.Method == AuthMethod.Forms)"
+                           Locked="@Locked("Auth:Method")" EnvVar="@Env("Auth:Method")"
+                           OnCommit='v => Save("Auth:Method", v ? nameof(AuthMethod.Forms) : nameof(AuthMethod.None))'>
+                <Hint>
+                    Off, anyone who can reach Riparr can use it. Turning it on asks this browser to sign in too.
+                </Hint>
+            </SettingToggle>
+            <p class="mb-1">
+                Account: <strong>@account.Username</strong>
+                · <a href="account" data-enhance-nav="false">Change password</a>
+            </p>
+            @if (!Accounts.SignInRequired)
+            {
+                @* Only while sign-in is off, when anyone here could use Riparr anyway: the way back from a forgotten
+                   password (AUTH_METHOD=None, then this). *@
+                <p class="small mt-3 mb-0">
+                    Forgot the password?
+                    @if (_confirmRemoveAccount)
+                    {
+                        <button type="button" class="btn btn-sm btn-danger ms-1" @onclick="RemoveAccount">Remove the account</button>
+                        <button type="button" class="btn btn-sm btn-link" @onclick="() => _confirmRemoveAccount = false">Keep it</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="() => _confirmRemoveAccount = true">
+                            Remove the account
+                        </button>
+                        <span class="text-secondary">and set up a new one.</span>
+                    }
+                </p>
+            }
+        }
+        <p class="small text-secondary mt-3">
+            Locked out? Start Riparr with <code>AUTH_METHOD=None</code> to turn sign-in off, remove the account here
+            and set up a new one, then take the variable away again.
+        </p>
+    }
     @* ─────────────── HOME ASSISTANT ─────────────── *@
     else if (_tab == "homeassistant")
     {
@@ -863,6 +919,7 @@
         ("tmdb", "TMDB"),
         ("upc", "UPC lookup"),
         ("plex", "Plex"),
+        ("signin", "Sign-in"),
         ("homeassistant", "Home Assistant"),
         ("agents", "Agents"),
         ("features", "Features"),
@@ -933,6 +990,19 @@
     private void SaveBool(string key, bool value) => Save(key, SettingsWriter.Format(value));
 
     private bool _plexTesting;
+
+    // ---- Sign-in ----
+
+    private bool _confirmRemoveAccount;
+
+    private void RemoveAccount()
+    {
+        _confirmRemoveAccount = false;
+        // Never while sign-in is in force: that would open Riparr to whoever asked.
+        if (Accounts.SignInRequired) return;
+        AccountStore.Delete();
+        if (!Locked("Auth:Method")) Save("Auth:Method", null);
+    }
 
     private void OnPlexChanged() => InvokeAsync(StateHasChanged);
 

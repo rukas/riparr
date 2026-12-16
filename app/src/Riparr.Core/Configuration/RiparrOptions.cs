@@ -424,5 +424,15 @@ public enum AuthMethod
 /// </summary>
 public sealed class AuthOptions
 {
+    /// <summary>
+    /// <see cref="AuthMethod.Forms"/> asks for the account's password; it takes effect once there is an account
+    /// (until then the pages go to the setup page). <c>AUTH_METHOD=None</c> is the way back in when locked out.
+    /// </summary>
     public AuthMethod Method { get; set; } = AuthMethod.None;
+
+    /// <summary>Set on a new install's first start: the pages go to the setup page until sign-in is set up or skipped.</summary>
+    public bool SetupPending { get; set; }
+
+    /// <summary>The "anyone can use Riparr" notice was dismissed.</summary>
+    public bool BannerDismissed { get; set; }
 }

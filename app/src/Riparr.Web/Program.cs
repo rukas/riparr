@@ -50,7 +50,11 @@ builder.Services.AddRiparrAuth();
 // is itself bootstrap config read from appsettings/env (it can't live in the DB it locates).
 var dataPath = builder.Configuration[$"{RiparrOptions.SectionName}:{nameof(RiparrOptions.DataPath)}"]
     ?? new RiparrOptions().DataPath;
+// A new install (no settings database yet) starts at the setup page, which offers sign-in; an upgraded one
+// keeps working as it did, with sign-in off until someone sets it up.
+var freshInstall = !File.Exists(Path.Combine(Path.GetFullPath(dataPath), "riparr-settings.db"));
 var settingsStore = SqliteSettingsStore.ForDataPath(dataPath);
+if (freshInstall) settingsStore.Set("Auth:SetupPending", "true");
 
 // Project the settings table into the Riparr config section, inserted just below the *application*
 // environment-variable source (the last one - the host also adds an early, DOTNET_-prefixed env source
@@ -103,6 +107,7 @@ app.UseHttpsRedirection();
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRiparrSetupRedirect();
 app.UseAntiforgery();
 
 if (agentsEnabled)
@@ -119,6 +124,7 @@ app.MapMediaEndpoints();
 app.MapContributionEndpoints();
 app.MapExtensionEndpoints();
 app.MapStatusEndpoints();
+app.MapRiparrAuthEndpoints();
 app.MapLibraryEndpoints();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();

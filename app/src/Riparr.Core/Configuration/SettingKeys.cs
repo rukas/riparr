@@ -72,6 +72,7 @@ public static class SettingKeys
             ["Ai:AutoApplyConfidence"] = "AI_AUTO_APPLY_CONFIDENCE",
             ["Ai:SpeechModel"] = "SPEECH_MODEL",
             ["Api:Key"] = "STATUS_API_KEY",
+            ["Auth:Method"] = "AUTH_METHOD",
         };
 
     private static readonly HashSet<string> ShortNameSet = new(ShortNames.Values, StringComparer.OrdinalIgnoreCase);

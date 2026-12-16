@@ -5,7 +5,11 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using System.Text.RegularExpressions;
 using Riparr.Core.Agents;
+using Riparr.Infrastructure.Auth;
+using Riparr.Infrastructure.Configuration;
+using Riparr.Web.Components.Pages.Auth;
 using Riparr.Web.Auth;
 // Any Riparr.Web type points the test host at Program.cs (riparr-eval has a Program of its own).
 using WebApp = Riparr.Web.Auth.RiparrAccessRequirement;
@@ -29,10 +33,20 @@ public sealed class AuthTests : IDisposable
         try { Directory.Delete(_root, recursive: true); } catch { /* best effort */ }
     }
 
-    private WebApplicationFactory<WebApp> App(string? authMethod = null, string? apiKey = null, string? extensionToken = null)
+    private const string Owner = "owner";
+    private const string Password = "correct horse";
+
+    /// <summary>
+    /// The app on a data folder of its own. By default an existing install (the settings database is there), with
+    /// the owner's account whenever sign-in is on; <paramref name="fresh"/> is a first start.
+    /// </summary>
+    private WebApplicationFactory<WebApp> App(string? authMethod = null, string? apiKey = null, string? extensionToken = null,
+        bool fresh = false, bool account = true)
     {
         var data = Path.Combine(_root, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(data);
+        if (!fresh) SqliteSettingsStore.ForDataPath(data);
+        if (!fresh && account && authMethod == "Forms") SqliteAccountStore.ForDataPath(data).Create(Owner, AccountService.Hash(Password));
         var factory = new WebApplicationFactory<WebApp>().WithWebHostBuilder(b =>
         {
             b.UseSetting("Riparr:DataPath", data);
@@ -97,9 +111,10 @@ public sealed class AuthTests : IDisposable
         }
     }
 
-    // The app's static files (MapStaticAssets) and the pages an error shows. Nothing else is open.
+    // The app's static files (MapStaticAssets), the pages an error shows, and signing in, setting up and
+    // signing out. Nothing else is open.
     private static bool IsOpenByDesign(string pattern, EndpointMetadataCollection metadata) =>
-        pattern is "/not-found" or "/Error"
+        pattern is "/not-found" or "/Error" or RiparrAuth.LoginPath or RiparrAuth.SetupPath or RiparrAuth.LogoutPath
         || metadata.Any(m => m.GetType().Name == "StaticAssetDescriptor");
 
     // ---- sign-in off (the default) ----
@@ -188,5 +203,205 @@ public sealed class AuthTests : IDisposable
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(new HttpRequestMessage(HttpMethod.Head, upload))).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized,
             (await client.SendAsync(Get($"{AgentProtocol.HubPath}/negotiate", ("Authorization", "Bearer not-a-token")))).StatusCode);
+    }
+
+    // ---- first start, setup ----
+
+    [Fact]
+    public async Task AFreshInstallSendsPagesToSetupButNotTheApi()
+    {
+        using var client = Client(App(fresh: true, apiKey: ApiKey));
+        var page = await client.SendAsync(Get("/", ("Accept", "text/html")));
+        Assert.Equal(HttpStatusCode.Redirect, page.StatusCode);
+        Assert.Equal(RiparrAuth.SetupPath, page.Headers.Location!.OriginalString);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(RiparrAuth.SetupPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(Get("/api/v1/status", ("X-Api-Key", ApiKey)))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/manifest.webmanifest")).StatusCode);
+    }
+
+    [Fact]
+    public async Task SkippingSetupLeavesSignInOff()
+    {
+        using var client = Client(App(fresh: true));
+        var response = await PostFormAsync(client, RiparrAuth.SetupPath, "skip", []);
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(Get("/", ("Accept", "text/html")))).StatusCode);
+    }
+
+    [Fact]
+    public async Task SetupMakesTheAccountTurnsSignInOnAndSignsIn()
+    {
+        var app = App(fresh: true);
+        using var owner = Client(app);
+        var response = await PostFormAsync(owner, RiparrAuth.SetupPath, "setup", new()
+        {
+            ["Input.Username"] = Owner, ["Input.Password"] = Password, ["Input.Confirm"] = Password,
+        });
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await owner.SendAsync(Get("/", ("Accept", "text/html")))).StatusCode);
+
+        using var stranger = Client(app);
+        var page = await stranger.SendAsync(Get("/", ("Accept", "text/html")));
+        Assert.Equal(HttpStatusCode.Redirect, page.StatusCode);
+        Assert.StartsWith(RiparrAuth.LoginPath, page.Headers.Location!.PathAndQuery);
+        // Setup has nothing to offer now there's an account.
+        var again = await stranger.GetAsync(RiparrAuth.SetupPath);
+        Assert.Equal(HttpStatusCode.Redirect, again.StatusCode);
+        Assert.Equal("/", Target(again).PathAndQuery);
+        Assert.False(app.Services.GetRequiredService<AccountService>().Create("intruder", "12345678"));
+        Assert.Equal(Owner, app.Services.GetRequiredService<AccountService>().Account!.Username);
+    }
+
+    [Fact]
+    public async Task SetupRefusesAShortOrMismatchedPassword()
+    {
+        var app = App(fresh: true);
+        using var client = Client(app);
+        var shortOne = await PostFormAsync(client, RiparrAuth.SetupPath, "setup", new()
+        {
+            ["Input.Username"] = Owner, ["Input.Password"] = "short", ["Input.Confirm"] = "short",
+        });
+        Assert.Equal(HttpStatusCode.OK, shortOne.StatusCode);
+        Assert.Contains("at least 8", await shortOne.Content.ReadAsStringAsync());
+        Assert.False(app.Services.GetRequiredService<AccountService>().HasAccount);
+    }
+
+    [Fact]
+    public async Task SignInTurnedOnWithNoAccountGoesToSetup()
+    {
+        using var client = Client(App(authMethod: "Forms", account: false));
+        var page = await client.SendAsync(Get("/", ("Accept", "text/html")));
+        Assert.Equal(HttpStatusCode.Redirect, page.StatusCode);
+        Assert.Equal(RiparrAuth.SetupPath, page.Headers.Location!.OriginalString);
+    }
+
+    // ---- signing in and out ----
+
+    [Fact]
+    public async Task SigningInGoesBackToThePageAsked()
+    {
+        using var client = Client(App(authMethod: "Forms"));
+        var wrong = await SignInAsync(client, Password + "x", returnUrl: "/history");
+        Assert.Equal(HttpStatusCode.OK, wrong.StatusCode);
+        Assert.Contains("don&#x27;t match", await wrong.Content.ReadAsStringAsync());
+
+        var right = await SignInAsync(client, Password, returnUrl: "/history");
+        Assert.Equal(HttpStatusCode.Redirect, right.StatusCode);
+        Assert.Equal("localhost", Target(right).Host);
+        Assert.Equal("/history", Target(right).PathAndQuery);
+        Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(Get("/", ("Accept", "text/html")))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(MissingMedia)).StatusCode);
+    }
+
+    [Fact]
+    public async Task SigningInNeverRedirectsOffSite()
+    {
+        using var client = Client(App(authMethod: "Forms"));
+        var response = await SignInAsync(client, Password, returnUrl: "//evil.example");
+        Assert.Equal("localhost", Target(response).Host);
+        Assert.Equal("/", Target(response).PathAndQuery);
+    }
+
+    [Fact]
+    public async Task TooManyWrongPasswordsHoldOffEvenTheRightOne()
+    {
+        using var client = Client(App(authMethod: "Forms"));
+        for (var i = 0; i < LoginThrottle.MaxFailures; i++) await SignInAsync(client, "wrong password");
+        var response = await SignInAsync(client, Password);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("Too many wrong passwords", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task SigningOutEndsTheSession()
+    {
+        using var client = Client(App(authMethod: "Forms"));
+        await SignInAsync(client, Password);
+        var token = await AntiforgeryTokenAsync(client, RiparrAuth.AccountPath);
+        var response = await client.PostAsync(RiparrAuth.LogoutPath,
+            new FormUrlEncodedContent(new Dictionary<string, string> { ["__RequestVerificationToken"] = token }));
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(MissingMedia)).StatusCode);
+    }
+
+    [Fact]
+    public async Task SigningOutNeedsTheAntiforgeryToken()
+    {
+        using var client = Client(App(authMethod: "Forms"));
+        await SignInAsync(client, Password);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync(RiparrAuth.LogoutPath, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(MissingMedia)).StatusCode);
+    }
+
+    [Fact]
+    public async Task ChangingThePasswordSignsOtherBrowsersOut()
+    {
+        var app = App(authMethod: "Forms");
+        using var mine = Client(app);
+        using var other = Client(app);
+        await SignInAsync(mine, Password);
+        await SignInAsync(other, Password);
+
+        var response = await PostFormAsync(mine, RiparrAuth.AccountPath, "password", new()
+        {
+            ["Input.Current"] = Password, ["Input.Password"] = "battery staple", ["Input.Confirm"] = "battery staple",
+        });
+        Assert.Contains("Password changed", await response.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.NotFound, (await mine.GetAsync(MissingMedia)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await other.GetAsync(MissingMedia)).StatusCode);
+    }
+
+    // ---- the parts on their own ----
+
+    [Theory]
+    [InlineData("/history", "/history")]
+    [InlineData("/", "/")]
+    [InlineData(null, "/")]
+    [InlineData("", "/")]
+    [InlineData("//evil.example", "/")]
+    [InlineData("/\\evil.example", "/")]
+    [InlineData("/\t/evil.example", "/")]
+    [InlineData("https://evil.example", "/")]
+    public void ReturnUrlsStayOnThisSite(string? returnUrl, string expected) =>
+        Assert.Equal(expected, AuthPage.SafeReturn(returnUrl));
+
+    [Fact]
+    public void TheThrottleLiftsAfterTheWindow()
+    {
+        var clock = new TestClock(DateTimeOffset.UnixEpoch);
+        var throttle = new LoginThrottle(clock);
+        for (var i = 0; i < LoginThrottle.MaxFailures - 1; i++) throttle.Failed("a");
+        Assert.Null(throttle.RetryAfter("a"));
+        throttle.Failed("a");
+        Assert.Equal(LoginThrottle.Window, throttle.RetryAfter("a"));
+        Assert.Null(throttle.RetryAfter("b"));
+        clock.Advance(LoginThrottle.Window);
+        Assert.Null(throttle.RetryAfter("a"));
+    }
+
+    // ---- form posting, as a browser does it ----
+
+    private static Uri Target(HttpResponseMessage redirect) => new(new Uri("http://localhost/"), redirect.Headers.Location!);
+
+    private static async Task<string> AntiforgeryTokenAsync(HttpClient client, string page)
+    {
+        var html = await (await client.GetAsync(page)).Content.ReadAsStringAsync();
+        var match = Regex.Match(html, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"");
+        Assert.True(match.Success, $"No antiforgery token on {page}");
+        return WebUtility.HtmlDecode(match.Groups[1].Value);
+    }
+
+    private static async Task<HttpResponseMessage> PostFormAsync(HttpClient client, string page, string form, Dictionary<string, string> fields)
+    {
+        fields["__RequestVerificationToken"] = await AntiforgeryTokenAsync(client, page);
+        fields["_handler"] = form;
+        return await client.PostAsync(page, new FormUrlEncodedContent(fields));
+    }
+
+    private static Task<HttpResponseMessage> SignInAsync(HttpClient client, string password, string? returnUrl = null)
+    {
+        var page = RiparrAuth.LoginPath + (returnUrl is null ? "" : "?ReturnUrl=" + Uri.EscapeDataString(returnUrl));
+        return PostFormAsync(client, page, "login", new() { ["Input.Username"] = Owner, ["Input.Password"] = password });
     }
 }

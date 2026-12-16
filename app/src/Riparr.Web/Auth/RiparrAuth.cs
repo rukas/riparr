@@ -2,13 +2,17 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Components.Endpoints;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Riparr.Core.Configuration;
 using Riparr.Core.Status;
+using Riparr.Infrastructure.Auth;
 
 namespace Riparr.Web.Auth;
 
@@ -16,8 +20,8 @@ namespace Riparr.Web.Auth;
 /// Who may call what. Every endpoint is covered by the fallback policy (the web UI's sign-in) unless it names
 /// a policy of its own or is marked anonymous, so an endpoint added later is never open by accident:
 /// <list type="bullet">
-/// <item>The pages and the endpoints they use: <see cref="RiparrAccessRequirement"/>, open while
-/// <see cref="AuthOptions.Method"/> is <see cref="AuthMethod.None"/>, otherwise the sign-in cookie.</item>
+/// <item>The pages and the endpoints they use: <see cref="RiparrAccessRequirement"/>, open until sign-in is in
+/// force (<see cref="AccountService.SignInRequired"/>), then the sign-in cookie.</item>
 /// <item><c>/api/v1</c> (Home Assistant): <see cref="StatusApiPolicy"/>, the <c>X-Api-Key</c>.</item>
 /// <item><c>/api/contribution</c> (the browser extension): <see cref="ExtensionPolicy"/>, the <c>X-Riparr-Token</c>.</item>
 /// <item><c>/agent</c>: <see cref="AgentPolicy"/>, the agent's pairing token (registered by the agent hub).</item>
@@ -38,11 +42,20 @@ public static class RiparrAuth
 
     public const string ExtensionTokenHeader = "X-Riparr-Token";
 
-    /// <summary>The sign-in page (added with the sign-in itself; until then sign-in can't be turned on).</summary>
     public const string LoginPath = "/login";
+    public const string LogoutPath = "/logout";
+    public const string SetupPath = "/setup";
+    public const string AccountPath = "/account";
 
     public static IServiceCollection AddRiparrAuth(this IServiceCollection services)
     {
+        services.AddSingleton<SqliteAccountStore>();
+        services.AddSingleton<AccountService>();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<LoginThrottle>();
+        // The signed-in user in components (the top bar's Sign out, the page guard).
+        services.AddCascadingAuthenticationState();
+
         services.AddAuthentication(CookieScheme)
             .AddCookie(CookieScheme, o =>
             {
@@ -52,6 +65,17 @@ public static class RiparrAuth
                 o.Cookie.SameSite = SameSiteMode.Lax;
                 o.ExpireTimeSpan = TimeSpan.FromDays(30);
                 o.SlidingExpiration = true;
+                // A changed password (a new security stamp) or a removed account ends every other session.
+                o.Events.OnValidatePrincipal = context =>
+                {
+                    var accounts = context.HttpContext.RequestServices.GetRequiredService<AccountService>();
+                    if (context.Principal is not { } user || !accounts.IsCurrent(user))
+                    {
+                        context.RejectPrincipal();
+                        return context.HttpContext.SignOutAsync(CookieScheme);
+                    }
+                    return Task.CompletedTask;
+                };
                 // Fetches, media and the Blazor connection get a plain 401, not a redirect to an HTML page.
                 o.Events.OnRedirectToLogin = context =>
                 {
@@ -76,6 +100,34 @@ public static class RiparrAuth
             .AddPolicy(StatusApiPolicy, p => p.AddAuthenticationSchemes(ApiKeyScheme).RequireAuthenticatedUser())
             .AddPolicy(ExtensionPolicy, p => p.AddAuthenticationSchemes(ExtensionScheme).RequireAuthenticatedUser());
         return services;
+    }
+
+    /// <summary>
+    /// Sends the app's pages to the setup page while <see cref="AccountService.SetupNeeded"/>. Only pages: the
+    /// API, media and static files answer as usual.
+    /// </summary>
+    public static IApplicationBuilder UseRiparrSetupRedirect(this IApplicationBuilder app) => app.Use(async (context, next) =>
+    {
+        if (HttpMethods.IsGet(context.Request.Method)
+            && context.GetEndpoint()?.Metadata.GetMetadata<ComponentTypeMetadata>() is { } page
+            && page.Type.GetCustomAttributes(typeof(AllowAnonymousAttribute), inherit: true).Length == 0
+            && context.RequestServices.GetRequiredService<AccountService>().SetupNeeded)
+        {
+            context.Response.Redirect(SetupPath);
+            return;
+        }
+        await next();
+    });
+
+    /// <summary>Sign out (a form post from the top bar or Settings), then go to the sign-in page.</summary>
+    public static void MapRiparrAuthEndpoints(this WebApplication app)
+    {
+        app.MapPost(LogoutPath, async (HttpContext context, IAntiforgery antiforgery) =>
+        {
+            if (!await antiforgery.IsRequestValidAsync(context)) return Results.BadRequest();
+            await context.SignOutAsync(CookieScheme);
+            return Results.Redirect(LoginPath);
+        }).DisableAntiforgery().AllowAnonymous();
     }
 
     // A browser asking for a page (a GET that accepts HTML, outside the API and media paths).
@@ -105,12 +157,11 @@ public static class RiparrAuth
 /// <summary>The web UI's access rule: anyone while sign-in is off, otherwise a signed-in user.</summary>
 public sealed class RiparrAccessRequirement : IAuthorizationRequirement;
 
-public sealed class RiparrAccessHandler(IOptionsMonitor<RiparrOptions> options) : AuthorizationHandler<RiparrAccessRequirement>
+public sealed class RiparrAccessHandler(AccountService accounts) : AuthorizationHandler<RiparrAccessRequirement>
 {
     protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, RiparrAccessRequirement requirement)
     {
-        if (options.CurrentValue.Auth.Method == AuthMethod.None || context.User.Identity?.IsAuthenticated == true)
-            context.Succeed(requirement);
+        if (accounts.Allows(context.User)) context.Succeed(requirement);
         return Task.CompletedTask;
     }
 }

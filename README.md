@@ -174,6 +174,7 @@ field there. A variable left blank counts as unset.
 | `AI_AUTO_APPLY_CONFIDENCE` | `Riparr__Ai__AutoApplyConfidence` |
 | `SPEECH_MODEL` | `Riparr__Ai__SpeechModel` |
 | `STATUS_API_KEY` | `Riparr__Api__Key` |
+| `AUTH_METHOD` | `Riparr__Auth__Method` |
 
 </details>
 
@@ -181,11 +182,23 @@ field there. A variable left blank counts as unset.
 Your settings in `/config` carry over. `:latest` is the newest release, and `:edge` follows the
 main branch if you want to try changes before they're released.
 
-## Keep it on your home network
+## Sign-in, and keeping it on your home network
 
-Riparr has no login. Anyone who can open its page can start rips, eject discs and change
-settings, so don't forward its port to the internet. To use it on your phone away from home,
-connect over a VPN such as WireGuard or Tailscale.
+The first time you open Riparr it asks you to choose a username and password. Once that's set,
+its pages ask for them, so nobody else on your network can start rips, eject discs or read your
+settings. You can skip it if only you can reach the machine, and turn it on later in
+**Settings → Sign-in**. If you've been running Riparr since before it had a sign-in, it stays off
+until you set it up there.
+
+Home Assistant, Riparr Agents and the browser extension keep using their own keys, whether
+sign-in is on or not.
+
+**Forgot the password?** Restart Riparr with `AUTH_METHOD=None`. That turns sign-in off, so you
+can remove the account in **Settings → Sign-in** and set up a new one. Then take the variable
+away again.
+
+Even with a password, don't forward Riparr's port to the internet. To use it on your phone away
+from home, connect over a VPN such as WireGuard or Tailscale.
 
 ## Run it on Windows or Linux without Docker
 

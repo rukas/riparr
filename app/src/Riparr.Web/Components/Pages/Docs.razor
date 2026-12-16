@@ -1,4 +1,4 @@
-@page "/docs"
+﻿@page "/docs"
 @using Riparr.Web.Services
 @using Riparr.Core.Configuration
 @inject UiState Ui
@@ -315,7 +315,8 @@
     <p>
         Riparr installs on your phone like an app: its own icon, opening straight to search, full screen. Away from
         home, reach it over your VPN (WireGuard on a UniFi gateway, Tailscale, …). Don't open Riparr's port to the
-        internet: it has no login.
+        internet, even with sign-in on
+        (<button type="button" class="linkish" @onclick='() => Ui.OpenSettings("signin")'>Settings → Sign-in</button>).
     </p>
     <p class="pwa-standalone-only"><strong>You're using the installed app.</strong></p>
     @* Shown only while this browser offers to install (see .pwa-install-btn in app.css). *@

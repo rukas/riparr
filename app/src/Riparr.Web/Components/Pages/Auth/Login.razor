@@ -1,0 +1,85 @@
+@page "/login"
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@layout Riparr.Web.Components.Layout.AuthLayout
+@inherits AuthPage
+@using Riparr.Web.Auth
+@inject LoginThrottle Throttle
+
+<PageTitle>Sign in · Riparr</PageTitle>
+
+<h1 class="auth-title">Sign in</h1>
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+<EditForm Model="Input" method="post" OnSubmit="SignInAsync" FormName="login">
+    <div class="mb-3">
+        <label for="username" class="form-label">Username</label>
+        <InputText id="username" class="form-control" @bind-Value="Input.Username" autocomplete="username" autofocus required />
+    </div>
+    <div class="mb-3">
+        <label for="password" class="form-label">Password</label>
+        <InputText id="password" type="password" class="form-control" @bind-Value="Input.Password" autocomplete="current-password" required />
+    </div>
+    <div class="form-check">
+        <InputCheckbox id="remember" class="form-check-input" @bind-Value="Input.Remember" />
+        <label for="remember" class="form-check-label">Keep me signed in on this device</label>
+    </div>
+    <div class="auth-actions">
+        <button type="submit" class="btn btn-primary">Sign in</button>
+    </div>
+</EditForm>
+
+<p class="auth-aside">
+    Forgot the password? Start Riparr with <code>AUTH_METHOD=None</code> to turn sign-in off, then remove the
+    account in Settings → Sign-in and set up a new one.
+</p>
+
+@code {
+    [SupplyParameterFromForm] private LoginInput Input { get; set; } = default!;
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+
+    private string? _error;
+
+    protected override void OnInitialized()
+    {
+        Input ??= new();
+        if (!IsGet) return;
+        // Nothing to sign in to: on to setup, or straight in.
+        if (Accounts.SetupNeeded) Go(RiparrAuth.SetupPath);
+        else if (!Accounts.SignInRequired || Accounts.IsCurrent(HttpContext.User)) Go(SafeReturn(ReturnUrl));
+    }
+
+    private async Task SignInAsync()
+    {
+        var address = LoginThrottle.AddressOf(HttpContext);
+        if (Throttle.RetryAfter(address) is { } wait)
+        {
+            Input.Password = null;
+            _error = $"Too many wrong passwords. Try again in {Math.Max(1, (int)Math.Ceiling(wait.TotalMinutes))} min.";
+            return;
+        }
+
+        if (Accounts.Verify(Input.Username, Input.Password) is not { } account)
+        {
+            Throttle.Failed(address);
+            Input.Password = null;
+            _error = "That username and password don't match.";
+            return;
+        }
+
+        Throttle.Succeeded(address);
+        await SignInAsync(account, Input.Remember);
+        Go(SafeReturn(ReturnUrl));
+    }
+
+    private sealed class LoginInput
+    {
+        public string? Username { get; set; }
+        public string? Password { get; set; }
+        public bool Remember { get; set; } = true;
+    }
+}

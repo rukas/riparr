@@ -1,4 +1,4 @@
-@using Riparr.Core.Abstractions
+﻿@using Riparr.Core.Abstractions
 @using Riparr.Infrastructure.Services
 @using Riparr.Web.Components.Settings
 @using Riparr.Web.Services
@@ -186,6 +186,17 @@
             <span class="theme-icon-light" aria-hidden="true">☀</span>
             <span class="theme-icon-dark" aria-hidden="true">🌙</span>
         </button>
+
+        @* Signed in (sign-in is on): sign out. A plain form post, since signing out clears a cookie. *@
+        <AuthorizeView>
+            <form method="post" action="logout" style="display: contents" data-enhance="false">
+                <AntiforgeryToken />
+                <button type="submit" class="iconbtn" title="Sign out @context.User.Identity?.Name"
+                        aria-label="Sign out">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="M16 17l5-5-5-5" /><path d="M21 12H9" /></svg>
+                </button>
+            </form>
+        </AuthorizeView>
 
         <span class="app-version" title="Application version">@Version</span>
     </nav>
