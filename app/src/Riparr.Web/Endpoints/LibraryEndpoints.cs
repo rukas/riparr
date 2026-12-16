@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Riparr.Core.Abstractions;
 using Riparr.Core.Releases;
+using Riparr.Web.Auth;
 
 namespace Riparr.Web.Endpoints;
 
@@ -14,7 +15,8 @@ public static class LibraryEndpoints
 {
     public static void MapLibraryEndpoints(this WebApplication app)
     {
-        // A cover's address changes (?v=) whenever a new photo is saved, so it can be cached hard.
+        // A cover's address changes (?v=) whenever a new photo is saved, so it can be cached hard. Home Assistant
+        // can't sign in: the status API hands it a signed link (StatusSnapshotService).
         app.MapGet("/covers/{releaseId:guid}/{file}", (Guid releaseId, string file, ICoverStore covers, HttpContext http) =>
             {
                 CoverSide? side = file.ToLowerInvariant() switch
@@ -27,7 +29,8 @@ public static class LibraryEndpoints
                 http.Response.Headers.CacheControl = "private, max-age=31536000, immutable";
                 return Results.File(path, "image/jpeg");
             })
-            .WithMetadata(new SkipStatusCodePagesAttribute());
+            .WithMetadata(new SkipStatusCodePagesAttribute())
+            .RequireAuthorization(RiparrAuth.SignedLinkPolicy);
 
         app.MapGet("/api/plex/thumb/{ratingKey}", async (string ratingKey, IPlexClient plex, HttpContext http, CancellationToken ct) =>
             {

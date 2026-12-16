@@ -25,6 +25,8 @@ namespace Riparr.Web.Auth;
 /// <item><c>/api/v1</c> (Home Assistant): <see cref="StatusApiPolicy"/>, the <c>X-Api-Key</c>.</item>
 /// <item><c>/api/contribution</c> (the browser extension): <see cref="ExtensionPolicy"/>, the <c>X-Riparr-Token</c>.</item>
 /// <item><c>/agent</c>: <see cref="AgentPolicy"/>, the agent's pairing token (registered by the agent hub).</item>
+/// <item>A rip's stream and a cover photo: <see cref="SignedLinkPolicy"/>, the pages' rule or a signed link
+/// (<see cref="LinkSigner"/>), for VLC and Home Assistant, which can't sign in.</item>
 /// </list>
 /// The three keyed clients answer exactly as they did before these were schemes: 404/401 for the status API,
 /// 403 for the extension, 401 for agents.
@@ -35,10 +37,12 @@ public static class RiparrAuth
     public const string ApiKeyScheme = "RiparrApiKey";
     public const string ExtensionScheme = "RiparrExtensionToken";
     public const string AgentScheme = "RiparrAgentToken";
+    public const string SignedLinkScheme = "RiparrSignedLink";
 
     public const string StatusApiPolicy = "RiparrStatusApi";
     public const string ExtensionPolicy = "RiparrExtension";
     public const string AgentPolicy = "RiparrAgent";
+    public const string SignedLinkPolicy = "RiparrSignedLink";
 
     public const string ExtensionTokenHeader = "X-Riparr-Token";
 
@@ -53,6 +57,7 @@ public static class RiparrAuth
         services.AddSingleton<AccountService>();
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<LoginThrottle>();
+        services.AddSingleton<LinkSigner>();
         // The signed-in user in components (the top bar's Sign out, the page guard).
         services.AddCascadingAuthenticationState();
 
@@ -90,7 +95,8 @@ public static class RiparrAuth
                 };
             })
             .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(ApiKeyScheme, null)
-            .AddScheme<AuthenticationSchemeOptions, ExtensionTokenAuthenticationHandler>(ExtensionScheme, null);
+            .AddScheme<AuthenticationSchemeOptions, ExtensionTokenAuthenticationHandler>(ExtensionScheme, null)
+            .AddScheme<AuthenticationSchemeOptions, SignedLinkAuthenticationHandler>(SignedLinkScheme, null);
 
         services.AddSingleton<IAuthorizationHandler, RiparrAccessHandler>();
         services.AddAuthorizationBuilder()
@@ -98,7 +104,9 @@ public static class RiparrAuth
                 .AddRequirements(new RiparrAccessRequirement())
                 .Build())
             .AddPolicy(StatusApiPolicy, p => p.AddAuthenticationSchemes(ApiKeyScheme).RequireAuthenticatedUser())
-            .AddPolicy(ExtensionPolicy, p => p.AddAuthenticationSchemes(ExtensionScheme).RequireAuthenticatedUser());
+            .AddPolicy(ExtensionPolicy, p => p.AddAuthenticationSchemes(ExtensionScheme).RequireAuthenticatedUser())
+            .AddPolicy(SignedLinkPolicy, p => p.AddAuthenticationSchemes(CookieScheme, SignedLinkScheme)
+                .AddRequirements(new RiparrAccessRequirement()));
         return services;
     }
 
@@ -154,16 +162,43 @@ public static class RiparrAuth
     }
 }
 
-/// <summary>The web UI's access rule: anyone while sign-in is off, otherwise a signed-in user.</summary>
+/// <summary>The web UI's access rule: anyone while sign-in is off, otherwise a signed-in user (or, on the
+/// endpoints whose policy takes them, a signed link).</summary>
 public sealed class RiparrAccessRequirement : IAuthorizationRequirement;
 
 public sealed class RiparrAccessHandler(AccountService accounts) : AuthorizationHandler<RiparrAccessRequirement>
 {
     protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, RiparrAccessRequirement requirement)
     {
-        if (accounts.Allows(context.User)) context.Succeed(requirement);
+        if (accounts.Allows(context.User)
+            || context.User.Identities.Any(i => i.IsAuthenticated && i.AuthenticationType == RiparrAuth.SignedLinkScheme))
+            context.Succeed(requirement);
         return Task.CompletedTask;
     }
+}
+
+/// <summary>
+/// A signed link (<see cref="LinkSigner"/>): <c>sig</c> and <c>exp</c> in the query, checked against the
+/// request's path. Only the endpoints under <see cref="RiparrAuth.SignedLinkPolicy"/> read it. It leaves the
+/// challenge to the sign-in cookie: a plain 401, or the sign-in page for a browser opening a cover.
+/// </summary>
+public sealed class SignedLinkAuthenticationHandler(
+    IOptionsMonitor<AuthenticationSchemeOptions> schemeOptions,
+    ILoggerFactory logger,
+    UrlEncoder encoder,
+    LinkSigner links)
+    : AuthenticationHandler<AuthenticationSchemeOptions>(schemeOptions, logger, encoder)
+{
+    protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+    {
+        var signature = Request.Query[LinkSigner.SignatureParameter].ToString();
+        if (signature.Length == 0) return Task.FromResult(AuthenticateResult.NoResult());
+        return Task.FromResult(links.Verify(Request.Path.Value ?? "", signature, Request.Query[LinkSigner.ExpiresParameter].ToString())
+            ? RiparrAuth.Success(Scheme.Name, "signed-link")
+            : AuthenticateResult.NoResult());
+    }
+
+    protected override Task HandleChallengeAsync(AuthenticationProperties properties) => Task.CompletedTask;
 }
 
 /// <summary>The status API's <c>X-Api-Key</c>. No key configured: the API is off and answers 404.</summary>

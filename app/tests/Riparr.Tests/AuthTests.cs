@@ -105,11 +105,20 @@ public sealed class AuthTests : IDisposable
 
             if (anonymous)
                 Assert.True(IsOpenByDesign(pattern, metadata), $"{pattern} is open but not on the list of open endpoints");
+            else if (TakesSignedLinks(pattern))
+                Assert.Equal([RiparrAuth.SignedLinkPolicy], policies);
             else
                 // No policy of its own: the fallback (the web UI's sign-in) covers it.
                 Assert.All(policies, p => Assert.Null(p));
         }
     }
+
+    // What VLC and Home Assistant open without signing in: a rip's stream and a cover photo. Nothing else
+    // takes a signed link.
+    private static bool TakesSignedLinks(string pattern) =>
+        pattern is "/api/media/{releaseId:guid}/{disc:int}/{title:int}"
+            or "/api/media/{releaseId:guid}/{disc:int}/{title:int}/part/{part:int}"
+            or "/covers/{releaseId:guid}/{file}";
 
     // The app's static files (MapStaticAssets), the pages an error shows, and signing in, setting up and
     // signing out. Nothing else is open.
@@ -350,6 +359,122 @@ public sealed class AuthTests : IDisposable
 
         Assert.Equal(HttpStatusCode.NotFound, (await mine.GetAsync(MissingMedia)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await other.GetAsync(MissingMedia)).StatusCode);
+    }
+
+    // ---- signed links (VLC, Home Assistant's cover) ----
+
+    private static readonly string MissingCover = $"/covers/{Guid.Empty}/front.jpg";
+
+    [Fact]
+    public async Task WithSignInOnASignedLinkOpensAStreamOrCover()
+    {
+        var app = App(authMethod: "Forms");
+        var links = app.Services.GetRequiredService<LinkSigner>();
+        using var client = Client(app);
+
+        // Through auth to the endpoint itself, which doesn't know the release.
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(links.Sign(MissingMedia, LinkSigner.MediaLifetime))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(links.Sign(MissingCover + "?v=1"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(MissingCover)).StatusCode);
+    }
+
+    [Fact]
+    public async Task ASignedLinkOpensOnlyItsOwnPath()
+    {
+        var app = App(authMethod: "Forms");
+        var links = app.Services.GetRequiredService<LinkSigner>();
+        using var client = Client(app);
+
+        var signed = links.Sign(MissingCover);
+        var query = signed[signed.IndexOf('?')..];
+        // Another file's stream, a page, and an endpoint that doesn't take links at all.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(MissingMedia + query)).StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, (await client.SendAsync(Get("/" + query, ("Accept", "text/html")))).StatusCode);
+        var sheet = $"/api/media/{Guid.Empty}/1/1/sheet.jpg";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(links.Sign(sheet))).StatusCode);
+        // A made-up signature.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(MissingMedia + "?sig=AAAA")).StatusCode);
+    }
+
+    [Fact]
+    public async Task ChangingThePasswordEndsEveryLink()
+    {
+        var app = App(authMethod: "Forms");
+        var links = app.Services.GetRequiredService<LinkSigner>();
+        var signed = links.Sign(MissingMedia, LinkSigner.MediaLifetime);
+        using var client = Client(app);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(signed)).StatusCode);
+
+        app.Services.GetRequiredService<SqliteAccountStore>().SetPasswordHash(AccountService.Hash("battery staple"));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(signed)).StatusCode);
+    }
+
+    [Fact]
+    public void MediaLinksExpireCoverLinksDont()
+    {
+        var data = Path.Combine(_root, "links");
+        var accounts = SqliteAccountStore.ForDataPath(data);
+        var clock = new TestClock(DateTimeOffset.UnixEpoch.AddYears(50));
+        var links = new LinkSigner(accounts, clock);
+
+        // No account: nothing to sign with, and nothing needs it.
+        Assert.Equal(MissingCover, links.Sign(MissingCover));
+
+        accounts.Create(Owner, AccountService.Hash(Password));
+        var media = new Uri("http://localhost" + links.Sign(MissingMedia, LinkSigner.MediaLifetime));
+        var cover = links.Sign(MissingCover + "?v=1");
+        Assert.Equal(cover, links.Sign(MissingCover + "?v=1"));
+        Assert.StartsWith(MissingCover + "?v=1&sig=", cover);
+
+        bool Opens(Uri link)
+        {
+            var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(link.Query);
+            return links.Verify(link.AbsolutePath, query[LinkSigner.SignatureParameter], query.GetValueOrDefault(LinkSigner.ExpiresParameter));
+        }
+        Assert.True(Opens(media));
+        clock.Advance(LinkSigner.MediaLifetime + TimeSpan.FromSeconds(1));
+        Assert.False(Opens(media));
+        Assert.True(Opens(new Uri("http://localhost" + cover)));
+    }
+
+    [Fact]
+    public void TheStatusApiSignsOnlyCoversRiparrStores()
+    {
+        var app = App(authMethod: "Forms");
+        var snapshots = app.Services.GetRequiredService<Riparr.Infrastructure.Status.StatusSnapshotService>();
+        var local = $"covers/{Guid.Empty}/front.jpg?v=1";
+        Assert.StartsWith(local + "&sig=", snapshots.ApiCover(local));
+        Assert.Equal("https://thediscdb.com/cover.jpg", snapshots.ApiCover("https://thediscdb.com/cover.jpg"));
+        Assert.Null(snapshots.ApiCover(null));
+    }
+
+    // ---- the extension download ----
+
+    [Fact]
+    public async Task TheExtensionDownloadNeedsSignIn()
+    {
+        var app = App(authMethod: "Forms");
+        using var client = Client(app);
+        var path = Riparr.Web.Endpoints.ExtensionEndpoints.DownloadPath;
+        Assert.Equal(HttpStatusCode.Redirect, (await client.SendAsync(Get(path, ("Accept", "text/html")))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(path)).StatusCode);
+
+        await SignInAsync(client, Password);
+        var signedIn = await client.GetAsync(path);
+        // The zip, or 404 in a build made without the extension.
+        Assert.Contains(signedIn.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.NotFound });
+    }
+
+    // ---- the keys behind the cookie ----
+
+    [Fact]
+    public async Task TheCookieKeysAreKeptWithTheData()
+    {
+        var app = App(authMethod: "Forms");
+        using var client = Client(app);
+        await SignInAsync(client, Password);
+        Assert.Contains(Directory.EnumerateFiles(_root, "key-*.xml", SearchOption.AllDirectories),
+            f => Path.GetFileName(Path.GetDirectoryName(f)) == "keys");
     }
 
     // ---- the parts on their own ----

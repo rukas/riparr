@@ -1,5 +1,6 @@
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject Riparr.Infrastructure.Auth.LinkSigner Links
 
 @* Compact play/copy affordances for a completed rip. Renders nothing until the file is confirmed
    to exist on disk, so a moved/imported rip never shows a dead link. *@
@@ -34,7 +35,7 @@
     /// <summary>One episode of a split title, by its part number; null for the whole title.</summary>
     [Parameter] public int? Part { get; set; }
 
-    private string Base => $"api/media/{ReleaseId}/{DiscNumber}/{TitleIndex}{(Part is int p ? $"/part/{p}" : "")}";
+    private string Base => Riparr.Web.Endpoints.MediaEndpoints.StreamPath(ReleaseId, DiscNumber, TitleIndex, Part);
 
     private string? _checkedPath;
     private bool _exists;
@@ -53,8 +54,9 @@
 
     private async Task CopyAsync()
     {
-        // BaseUri is the address the browser used, so LAN clients copy the server host, not localhost.
-        var url = $"{Nav.BaseUri}{Base}";
+        // BaseUri is the address the browser used, so LAN clients copy the server host, not localhost. Signed,
+        // since VLC can't sign in.
+        var url = $"{Nav.BaseUri}{Riparr.Web.Endpoints.MediaEndpoints.SignedStreamPath(Links, ReleaseId, DiscNumber, TitleIndex, Part)}";
         try
         {
             await JS.InvokeVoidAsync("navigator.clipboard.writeText", url);

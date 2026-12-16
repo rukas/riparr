@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Hosting.WindowsServices;
 using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
@@ -55,6 +56,12 @@ var dataPath = builder.Configuration[$"{RiparrOptions.SectionName}:{nameof(Ripar
 var freshInstall = !File.Exists(Path.Combine(Path.GetFullPath(dataPath), "riparr-settings.db"));
 var settingsStore = SqliteSettingsStore.ForDataPath(dataPath);
 if (freshInstall) settingsStore.Set("Auth:SetupPending", "true");
+
+// The keys that protect the sign-in cookie and form tokens live with the data, so a restart (or a new Docker
+// container) doesn't sign everyone out.
+builder.Services.AddDataProtection()
+    .SetApplicationName("Riparr")
+    .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(Path.GetFullPath(dataPath), "keys")));
 
 // Project the settings table into the Riparr config section, inserted just below the *application*
 // environment-variable source (the last one - the host also adds an early, DOTNET_-prefixed env source

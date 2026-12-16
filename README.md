@@ -191,7 +191,9 @@ settings. You can skip it if only you can reach the machine, and turn it on late
 until you set it up there.
 
 Home Assistant, Riparr Agents and the browser extension keep using their own keys, whether
-sign-in is on or not.
+sign-in is on or not. VLC can't sign in, so the ▶ playlist and the copied stream address carry a
+link that opens just that one rip, for 30 days. Covers Home Assistant shows work the same way.
+Changing the password ends all of these links.
 
 **Forgot the password?** Restart Riparr with `AUTH_METHOD=None`. That turns sign-in off, so you
 can remove the account in **Settings → Sign-in** and set up a new one. Then take the variable
