@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 using Riparr.Core.Configuration;
 using Riparr.Infrastructure.Auth;
+using Riparr.Infrastructure.Plex;
 
 namespace Riparr.Web.Auth;
 
@@ -16,6 +17,8 @@ public sealed class AccountService(SqliteAccountStore store, IOptionsMonitor<Rip
 {
     public const int MinPasswordLength = 8;
     public const string StampClaim = "riparr:stamp";
+    public const string PlexIdClaim = "riparr:plex-id";
+    public const string PlexEmailClaim = "riparr:plex-email";
 
     private static readonly PasswordHasher<RiparrAccount> Hasher = new();
 
@@ -39,15 +42,51 @@ public sealed class AccountService(SqliteAccountStore store, IOptionsMonitor<Rip
         }
     }
 
-    /// <summary>What a person may use: everything while sign-in isn't in force, otherwise a current cookie.</summary>
-    public bool Allows(ClaimsPrincipal user) => !SignInRequired || IsCurrent(user);
+    /// <summary>What a person may use: everything while sign-in isn't in force, otherwise a current cookie, or a
+    /// request from the home network when <see cref="AuthOptions.SkipForLocalAddresses"/> is on.</summary>
+    public bool Allows(ClaimsPrincipal user) => !SignInRequired || IsCurrent(user) || IsLocal(user);
 
-    /// <summary>A signed-in principal whose stamp matches the account's (the password hasn't changed since).</summary>
-    public bool IsCurrent(ClaimsPrincipal user) =>
-        user.Identity is { IsAuthenticated: true, AuthenticationType: CookieAuthenticationDefaults.AuthenticationScheme }
-        && store.Get() is { } account
-        && string.Equals(user.FindFirstValue(StampClaim), account.SecurityStamp, StringComparison.Ordinal)
-        && string.Equals(user.Identity.Name, account.Username, StringComparison.Ordinal);
+    /// <summary>Let in as being on the home network (and that's still allowed).</summary>
+    public bool IsLocal(ClaimsPrincipal user) =>
+        options.CurrentValue.Auth.SkipForLocalAddresses
+        && user.Identities.Any(i => i.IsAuthenticated && i.AuthenticationType == RiparrAuth.LocalScheme);
+
+    /// <summary>
+    /// A signed-in principal whose stamp matches the account's (the password hasn't changed since): the account
+    /// itself, or a Plex account that may still sign in.
+    /// </summary>
+    public bool IsCurrent(ClaimsPrincipal user)
+    {
+        if (CookieIdentity(user) is not { } identity || store.Get() is not { } account) return false;
+        if (!string.Equals(identity.FindFirst(StampClaim)?.Value, account.SecurityStamp, StringComparison.Ordinal)) return false;
+        return identity.FindFirst(PlexIdClaim)?.Value is { } plexId
+            ? PlexAllows(new PlexUser(plexId, identity.Name ?? "", identity.FindFirst(PlexEmailClaim)?.Value))
+            : string.Equals(identity.Name, account.Username, StringComparison.Ordinal);
+    }
+
+    /// <summary>Signed in with the sign-in cookie (not just let in from the home network).</summary>
+    public static bool IsSignedIn(ClaimsPrincipal user) => CookieIdentity(user) is not null;
+
+    private static ClaimsIdentity? CookieIdentity(ClaimsPrincipal user) =>
+        user.Identities.FirstOrDefault(i => i.IsAuthenticated && i.AuthenticationType == CookieAuthenticationDefaults.AuthenticationScheme);
+
+    /// <summary>Sign in with Plex is on and has an owner to sign in as.</summary>
+    public bool PlexSignInAvailable =>
+        options.CurrentValue.Auth.Plex is { Enabled: true, OwnerId.Length: > 0 } && HasAccount;
+
+    /// <summary>The Plex account may sign in: the linked owner, or one on the allowed list (by username or email).</summary>
+    public bool PlexAllows(PlexUser plexUser)
+    {
+        if (!PlexSignInAvailable) return false;
+        var plex = options.CurrentValue.Auth.Plex;
+        if (string.Equals(plexUser.Id, plex.OwnerId, StringComparison.Ordinal)) return true;
+        return AllowedPlexUsers(plex.AllowedUsers).Any(allowed =>
+            string.Equals(allowed, plexUser.Username, StringComparison.OrdinalIgnoreCase)
+            || (plexUser.Email is { Length: > 0 } email && string.Equals(allowed, email, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    public static IReadOnlyList<string> AllowedPlexUsers(string? list) =>
+        (list ?? "").Split([',', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     public static string? CheckNewPassword(string? password, string? confirm)
     {
@@ -91,7 +130,22 @@ public sealed class AccountService(SqliteAccountStore store, IOptionsMonitor<Rip
 
     public static ClaimsPrincipal Principal(RiparrAccount account) =>
         new(new ClaimsIdentity(
-            [new Claim(ClaimTypes.Name, account.Username), new Claim(StampClaim, account.SecurityStamp)],
+            [
+                new Claim(ClaimTypes.Name, account.Username), new Claim(StampClaim, account.SecurityStamp),
+                // What the antiforgery token is tied to (rather than every claim of every identity, which would
+                // change with the home network's identity).
+                new Claim(ClaimTypes.NameIdentifier, "account:" + account.Username),
+            ],
+            CookieAuthenticationDefaults.AuthenticationScheme));
+
+    /// <summary>A Plex account signed in. It carries the account's stamp too, so a password change ends it.</summary>
+    public static ClaimsPrincipal Principal(RiparrAccount account, PlexUser plexUser) =>
+        new(new ClaimsIdentity(
+            [
+                new Claim(ClaimTypes.Name, plexUser.Username), new Claim(StampClaim, account.SecurityStamp),
+                new Claim(PlexIdClaim, plexUser.Id), new Claim(ClaimTypes.NameIdentifier, "plex:" + plexUser.Id),
+                .. plexUser.Email is { Length: > 0 } email ? [new Claim(PlexEmailClaim, email)] : Array.Empty<Claim>(),
+            ],
             CookieAuthenticationDefaults.AuthenticationScheme));
 }
 

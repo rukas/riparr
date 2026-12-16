@@ -21,7 +21,8 @@ namespace Riparr.Web.Auth;
 /// a policy of its own or is marked anonymous, so an endpoint added later is never open by accident:
 /// <list type="bullet">
 /// <item>The pages and the endpoints they use: <see cref="RiparrAccessRequirement"/>, open until sign-in is in
-/// force (<see cref="AccountService.SignInRequired"/>), then the sign-in cookie.</item>
+/// force (<see cref="AccountService.SignInRequired"/>), then the sign-in cookie (a password or Plex sign-in), or
+/// the home network when <c>Auth:SkipForLocalAddresses</c> is on (<see cref="LocalAddressAuthenticationHandler"/>).</item>
 /// <item><c>/api/v1</c> (Home Assistant): <see cref="StatusApiPolicy"/>, the <c>X-Api-Key</c>.</item>
 /// <item><c>/api/contribution</c> (the browser extension): <see cref="ExtensionPolicy"/>, the <c>X-Riparr-Token</c>.</item>
 /// <item><c>/agent</c>: <see cref="AgentPolicy"/>, the agent's pairing token (registered by the agent hub).</item>
@@ -38,6 +39,7 @@ public static class RiparrAuth
     public const string ExtensionScheme = "RiparrExtensionToken";
     public const string AgentScheme = "RiparrAgentToken";
     public const string SignedLinkScheme = "RiparrSignedLink";
+    public const string LocalScheme = "RiparrLocalNetwork";
 
     public const string StatusApiPolicy = "RiparrStatusApi";
     public const string ExtensionPolicy = "RiparrExtension";
@@ -96,19 +98,34 @@ public static class RiparrAuth
             })
             .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(ApiKeyScheme, null)
             .AddScheme<AuthenticationSchemeOptions, ExtensionTokenAuthenticationHandler>(ExtensionScheme, null)
-            .AddScheme<AuthenticationSchemeOptions, SignedLinkAuthenticationHandler>(SignedLinkScheme, null);
+            .AddScheme<AuthenticationSchemeOptions, SignedLinkAuthenticationHandler>(SignedLinkScheme, null)
+            .AddScheme<AuthenticationSchemeOptions, LocalAddressAuthenticationHandler>(LocalScheme, null);
 
         services.AddSingleton<IAuthorizationHandler, RiparrAccessHandler>();
         services.AddAuthorizationBuilder()
-            .SetFallbackPolicy(new AuthorizationPolicyBuilder(CookieScheme)
+            .SetFallbackPolicy(new AuthorizationPolicyBuilder(CookieScheme, LocalScheme)
                 .AddRequirements(new RiparrAccessRequirement())
                 .Build())
             .AddPolicy(StatusApiPolicy, p => p.AddAuthenticationSchemes(ApiKeyScheme).RequireAuthenticatedUser())
             .AddPolicy(ExtensionPolicy, p => p.AddAuthenticationSchemes(ExtensionScheme).RequireAuthenticatedUser())
-            .AddPolicy(SignedLinkPolicy, p => p.AddAuthenticationSchemes(CookieScheme, SignedLinkScheme)
+            .AddPolicy(SignedLinkPolicy, p => p.AddAuthenticationSchemes(CookieScheme, SignedLinkScheme, LocalScheme)
                 .AddRequirements(new RiparrAccessRequirement()));
         return services;
     }
+
+    /// <summary>
+    /// With <see cref="AuthOptions.SkipForLocalAddresses"/> on, every request from the home network carries the
+    /// home network's identity (<see cref="LocalScheme"/>), first, as the pages' policy puts it. Every request,
+    /// open endpoints included: a form's antiforgery token is tied to the user, so the sign-in page and the
+    /// endpoints its forms post to must see the same one as the pages do.
+    /// </summary>
+    public static IApplicationBuilder UseRiparrLocalNetwork(this IApplicationBuilder app) => app.Use(async (context, next) =>
+    {
+        var local = await context.AuthenticateAsync(LocalScheme);
+        if (local.Principal is { } principal)
+            context.User = new ClaimsPrincipal(principal.Identities.Concat(context.User.Identities.Where(i => i.IsAuthenticated)));
+        await next();
+    });
 
     /// <summary>
     /// Sends the app's pages to the setup page while <see cref="AccountService.SetupNeeded"/>. Only pages: the
@@ -136,6 +153,7 @@ public static class RiparrAuth
             await context.SignOutAsync(CookieScheme);
             return Results.Redirect(LoginPath);
         }).DisableAntiforgery().AllowAnonymous();
+        app.MapPlexSignIn();
     }
 
     // A browser asking for a page (a GET that accepts HTML, outside the API and media paths).

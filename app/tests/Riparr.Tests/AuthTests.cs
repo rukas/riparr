@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Riparr.Infrastructure.Plex;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using System.Text.RegularExpressions;
@@ -19,7 +21,7 @@ namespace Riparr.Tests;
 // Who may call what, against the real app (Program.cs): every endpoint is either behind a policy or on a short
 // list of open ones, sign-in stays off until it's turned on, and the keyed clients (Home Assistant, the browser
 // extension, agents) answer exactly as before their checks became authentication schemes.
-public sealed class AuthTests : IDisposable
+public sealed partial class AuthTests : IDisposable
 {
     private const string ApiKey = "test-api-key";
     private const string ExtensionToken = "test-extension-token";
@@ -41,11 +43,15 @@ public sealed class AuthTests : IDisposable
     /// the owner's account whenever sign-in is on; <paramref name="fresh"/> is a first start.
     /// </summary>
     private WebApplicationFactory<WebApp> App(string? authMethod = null, string? apiKey = null, string? extensionToken = null,
-        bool fresh = false, bool account = true)
+        bool fresh = false, bool account = true, Dictionary<string, string>? stored = null, FakePlexTv? plex = null)
     {
         var data = Path.Combine(_root, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(data);
-        if (!fresh) SqliteSettingsStore.ForDataPath(data);
+        if (!fresh)
+        {
+            var settings = SqliteSettingsStore.ForDataPath(data);
+            foreach (var (key, value) in stored ?? []) settings.Set(key, value);
+        }
         if (!fresh && account && authMethod == "Forms") SqliteAccountStore.ForDataPath(data).Create(Owner, AccountService.Hash(Password));
         var factory = new WebApplicationFactory<WebApp>().WithWebHostBuilder(b =>
         {
@@ -57,6 +63,13 @@ public sealed class AuthTests : IDisposable
             if (authMethod is not null) b.UseSetting("Riparr:Auth:Method", authMethod);
             if (apiKey is not null) b.UseSetting("Riparr:Api:Key", apiKey);
             if (extensionToken is not null) b.UseSetting("Riparr:Contribution:CookieSyncToken", extensionToken);
+            b.ConfigureTestServices(services =>
+            {
+                // The test server has no client address: a test header plays the connection's address.
+                services.AddSingleton<IStartupFilter, TestRemoteAddress>();
+                if (plex is not null)
+                    services.AddHttpClient<PlexAccountClient>().ConfigurePrimaryHttpMessageHandler(() => plex);
+            });
         });
         _factories.Add(factory);
         return factory;
@@ -120,10 +133,11 @@ public sealed class AuthTests : IDisposable
             or "/api/media/{releaseId:guid}/{disc:int}/{title:int}/part/{part:int}"
             or "/covers/{releaseId:guid}/{file}";
 
-    // The app's static files (MapStaticAssets), the pages an error shows, and signing in, setting up and
-    // signing out. Nothing else is open.
+    // The app's static files (MapStaticAssets), the pages an error shows, and signing in (with a password or
+    // Plex), setting up and signing out. Nothing else is open.
     private static bool IsOpenByDesign(string pattern, EndpointMetadataCollection metadata) =>
         pattern is "/not-found" or "/Error" or RiparrAuth.LoginPath or RiparrAuth.SetupPath or RiparrAuth.LogoutPath
+            or PlexSignIn.StartPath or PlexSignIn.DonePath
         || metadata.Any(m => m.GetType().Name == "StaticAssetDescriptor");
 
     // ---- sign-in off (the default) ----

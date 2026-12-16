@@ -10,9 +10,9 @@
 
 <h1 class="auth-title">Sign in</h1>
 
-@if (_error is not null)
+@if ((_error ?? PlexProblem) is { } error)
 {
-    <div class="alert alert-danger" role="alert">@_error</div>
+    <div class="alert alert-danger" role="alert">@error</div>
 }
 
 <EditForm Model="Input" method="post" OnSubmit="SignInAsync" FormName="login">
@@ -33,6 +33,16 @@
     </div>
 </EditForm>
 
+@if (Accounts.PlexSignInAvailable)
+{
+    @* A plain post: Riparr starts the sign-in with plex.tv and sends this browser to Plex's page. *@
+    <form method="post" action="@PlexSignIn.StartPath.TrimStart('/')" class="auth-actions">
+        <AntiforgeryToken />
+        <input type="hidden" name="ReturnUrl" value="@SafeReturn(ReturnUrl)" />
+        <button type="submit" class="btn btn-outline-secondary w-100">Sign in with Plex</button>
+    </form>
+}
+
 <p class="auth-aside">
     Forgot the password? Start Riparr with <code>AUTH_METHOD=None</code> to turn sign-in off, then remove the
     account in Settings → Sign-in and set up a new one.
@@ -41,6 +51,15 @@
 @code {
     [SupplyParameterFromForm] private LoginInput Input { get; set; } = default!;
     [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+    [SupplyParameterFromQuery(Name = "plex")] private string? Plex { get; set; }
+
+    private string? PlexProblem => IsGet ? Plex switch
+    {
+        PlexSignIn.Denied => "That Plex account isn't allowed in. Sign in with the password, or ask the owner to add it in Settings → Sign-in.",
+        PlexSignIn.Failed => "Plex sign-in didn't finish. Try again.",
+        PlexSignIn.Unavailable => "Sign in with Plex isn't turned on.",
+        _ => null,
+    } : null;
 
     private string? _error;
 

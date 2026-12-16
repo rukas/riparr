@@ -435,4 +435,35 @@ public sealed class AuthOptions
 
     /// <summary>The "anyone can use Riparr" notice was dismissed.</summary>
     public bool BannerDismissed { get; set; }
+
+    /// <summary>
+    /// Don't ask for sign-in from addresses on the home network (private and loopback addresses). A request that
+    /// came through a proxy Riparr doesn't trust (it still carries forwarding headers) never counts as local.
+    /// </summary>
+    public bool SkipForLocalAddresses { get; set; }
+
+    /// <summary>
+    /// The reverse proxies (addresses or networks, such as <c>172.18.0.0/16</c>, comma separated) whose
+    /// <c>X-Forwarded-For</c> and <c>X-Forwarded-Proto</c> Riparr believes: the client's real address (for the
+    /// sign-in lockout and <see cref="SkipForLocalAddresses"/>) and whether it used https. Empty: none.
+    /// </summary>
+    public string TrustedProxies { get; set; } = "";
+
+    public PlexAuthOptions Plex { get; set; } = new();
+}
+
+/// <summary>
+/// "Sign in with Plex", beside the password. The owner links their Plex account in Settings; other Plex
+/// accounts can be let in by name or email. Everyone who signs in can do everything: there are no roles.
+/// </summary>
+public sealed class PlexAuthOptions
+{
+    public bool Enabled { get; set; }
+
+    /// <summary>The linked owner's Plex account id, and their Plex username (for display).</summary>
+    public string OwnerId { get; set; } = "";
+    public string OwnerName { get; set; } = "";
+
+    /// <summary>Other Plex accounts let in: usernames or emails, comma separated.</summary>
+    public string AllowedUsers { get; set; } = "";
 }

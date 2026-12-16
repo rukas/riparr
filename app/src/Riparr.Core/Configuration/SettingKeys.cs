@@ -73,6 +73,8 @@ public static class SettingKeys
             ["Ai:SpeechModel"] = "SPEECH_MODEL",
             ["Api:Key"] = "STATUS_API_KEY",
             ["Auth:Method"] = "AUTH_METHOD",
+            ["Auth:SkipForLocalAddresses"] = "AUTH_SKIP_LOCAL",
+            ["Auth:TrustedProxies"] = "TRUSTED_PROXIES",
         };
 
     private static readonly HashSet<string> ShortNameSet = new(ShortNames.Values, StringComparer.OrdinalIgnoreCase);

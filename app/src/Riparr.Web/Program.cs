@@ -102,6 +102,10 @@ builder.Services.AddScoped<UiState>();
 
 var app = builder.Build();
 
+// Behind a reverse proxy Riparr lists in Auth:TrustedProxies: the client's real address and scheme, before anything
+// (HTTPS redirection, sign-in, the lockout) looks at them.
+app.UseRiparrForwardedHeaders();
+
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
 {
@@ -113,6 +117,7 @@ app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages:
 app.UseHttpsRedirection();
 
 app.UseAuthentication();
+app.UseRiparrLocalNetwork();
 app.UseAuthorization();
 app.UseRiparrSetupRedirect();
 app.UseAntiforgery();

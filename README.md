@@ -175,6 +175,8 @@ field there. A variable left blank counts as unset.
 | `SPEECH_MODEL` | `Riparr__Ai__SpeechModel` |
 | `STATUS_API_KEY` | `Riparr__Api__Key` |
 | `AUTH_METHOD` | `Riparr__Auth__Method` |
+| `AUTH_SKIP_LOCAL` | `Riparr__Auth__SkipForLocalAddresses` |
+| `TRUSTED_PROXIES` | `Riparr__Auth__TrustedProxies` |
 
 </details>
 
@@ -194,6 +196,19 @@ Home Assistant, Riparr Agents and the browser extension keep using their own key
 sign-in is on or not. VLC can't sign in, so the ▶ playlist and the copied stream address carry a
 link that opens just that one rip, for 30 days. Covers Home Assistant shows work the same way.
 Changing the password ends all of these links.
+
+**Don't want a password at home?** Turn on **Don't ask on my home network** in Settings → Sign-in.
+Phones and computers on your home network (addresses like 192.168.x.x) get straight in, and
+anywhere else still has to sign in.
+
+**Behind a reverse proxy** (Nginx Proxy Manager, SWAG, Traefik)? Put the proxy's address, or its
+Docker network such as `172.18.0.0/16`, in **Trusted reverse proxies** (or `TRUSTED_PROXIES`).
+Without it, Riparr sees every visitor as the proxy. That counts as your home network, and one
+person's wrong passwords would lock everyone out.
+
+**Sign in with Plex:** in Settings → Sign-in, link your Plex account, and the sign-in page offers
+**Sign in with Plex** as well as the password. You can let other Plex accounts in by username or
+email. Everyone who signs in can do everything; Riparr has no limited accounts.
 
 **Forgot the password?** Restart Riparr with `AUTH_METHOD=None`. That turns sign-in off, so you
 can remove the account in **Settings → Sign-in** and set up a new one. Then take the variable
