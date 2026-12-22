@@ -6,12 +6,13 @@
 @using Riparr.Web.Auth
 @inject AccountService Accounts
 @inject SqliteAccountStore AccountStore
+@inject SignInSessions Sessions
 @inject IOptionsMonitor<RiparrOptions> Options
 @inject NavigationManager Nav
 
 @* A page's live connection was allowed when it opened, and nothing over it asks again. So when the rule
-   changes under it - sign-in turned on, the password changed (signing every browser out), the cookie run out -
-   reload: the request goes through sign-in like any other. Checked on each change and once a minute. *@
+   changes under it - signed out in another tab, sign-in turned on, the password changed (signing every browser
+   out), the cookie run out - reload: the request goes through sign-in like any other. Checked on each change and once a minute. *@
 
 @code {
     [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
@@ -33,6 +34,7 @@
         if (!firstRender || _user is null) return;
         _optionsChange = Options.OnChange(_ => Check());
         AccountStore.Changed += Check;
+        Sessions.Changed += Check;
         _ = TickAsync();
     }
 
@@ -58,5 +60,6 @@
         _stop.Cancel();
         _optionsChange?.Dispose();
         AccountStore.Changed -= Check;
+        Sessions.Changed -= Check;
     }
 }

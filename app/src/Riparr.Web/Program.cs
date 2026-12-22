@@ -119,6 +119,7 @@ app.UseHttpsRedirection();
 app.UseAuthentication();
 app.UseRiparrLocalNetwork();
 app.UseAuthorization();
+app.UseRiparrClientAddress();
 app.UseRiparrSetupRedirect();
 app.UseAntiforgery();
 
@@ -128,6 +129,7 @@ if (agentsEnabled)
     // Paired agents' drives are listed (offline) from startup, so they keep their places on the board.
     app.Services.GetRequiredService<AgentRegistry>();
 }
+else app.MapAgentsOff();
 
 // The app's own files (scripts, styles, icons, the PWA manifest, service worker and offline page) are
 // needed before anyone has signed in.

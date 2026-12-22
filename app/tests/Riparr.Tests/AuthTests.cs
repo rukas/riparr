@@ -43,7 +43,8 @@ public sealed partial class AuthTests : IDisposable
     /// the owner's account whenever sign-in is on; <paramref name="fresh"/> is a first start.
     /// </summary>
     private WebApplicationFactory<WebApp> App(string? authMethod = null, string? apiKey = null, string? extensionToken = null,
-        bool fresh = false, bool account = true, Dictionary<string, string>? stored = null, FakePlexTv? plex = null)
+        bool fresh = false, bool account = true, Dictionary<string, string>? stored = null, FakePlexTv? plex = null,
+        bool agents = true, Dictionary<string, string>? env = null, Action<IServiceCollection>? services = null)
     {
         var data = Path.Combine(_root, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(data);
@@ -59,16 +60,19 @@ public sealed partial class AuthTests : IDisposable
             // No real drives, no polling: these tests are about the pipeline, not ripping.
             b.UseSetting("Riparr:Drives:Local", "false");
             b.UseSetting("Riparr:Monitor:Enabled", "false");
-            b.UseSetting("Riparr:Agents:Enabled", "true");
+            b.UseSetting("Riparr:Agents:Enabled", agents ? "true" : "false");
             if (authMethod is not null) b.UseSetting("Riparr:Auth:Method", authMethod);
             if (apiKey is not null) b.UseSetting("Riparr:Api:Key", apiKey);
             if (extensionToken is not null) b.UseSetting("Riparr:Contribution:CookieSyncToken", extensionToken);
-            b.ConfigureTestServices(services =>
+            b.ConfigureTestServices(test =>
             {
                 // The test server has no client address: a test header plays the connection's address.
-                services.AddSingleton<IStartupFilter, TestRemoteAddress>();
+                test.AddSingleton<IStartupFilter, TestRemoteAddress>();
+                // Which settings an environment variable decides (the settings themselves are given above).
+                test.AddSingleton<Func<string, string?>>(name => env?.GetValueOrDefault(name));
+                services?.Invoke(test);
                 if (plex is not null)
-                    services.AddHttpClient<PlexAccountClient>().ConfigurePrimaryHttpMessageHandler(() => plex);
+                    test.AddHttpClient<PlexAccountClient>().ConfigurePrimaryHttpMessageHandler(() => plex);
             });
         });
         _factories.Add(factory);
@@ -510,9 +514,10 @@ public sealed partial class AuthTests : IDisposable
     {
         var clock = new TestClock(DateTimeOffset.UnixEpoch);
         var throttle = new LoginThrottle(clock);
-        for (var i = 0; i < LoginThrottle.MaxFailures - 1; i++) throttle.Failed("a");
+        for (var i = 0; i < LoginThrottle.MaxFailures - 1; i++) Assert.Null(throttle.Try("a"));
         Assert.Null(throttle.RetryAfter("a"));
-        throttle.Failed("a");
+        Assert.Null(throttle.Try("a"));
+        Assert.Equal(LoginThrottle.Window, throttle.Try("a"));
         Assert.Equal(LoginThrottle.Window, throttle.RetryAfter("a"));
         Assert.Null(throttle.RetryAfter("b"));
         clock.Advance(LoginThrottle.Window);

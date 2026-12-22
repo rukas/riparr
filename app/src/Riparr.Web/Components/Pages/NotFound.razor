@@ -1,6 +1,11 @@
 ﻿@page "/not-found"
 @attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
-@layout MainLayout
+@layout Riparr.Web.Components.Layout.AuthLayout
 
-<h3>Not Found</h3>
-<p>Sorry, the content you are looking for does not exist.</p>
+@* Shown to anyone, signed in or not, so it carries nothing of the app: no top bar, no notices. *@
+
+<PageTitle>Not found · Riparr</PageTitle>
+
+<h1 class="auth-title">Not found</h1>
+<p class="auth-lede">There's nothing at this address.</p>
+<a href="/" data-enhance-nav="false">Back to Riparr</a>

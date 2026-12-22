@@ -60,6 +60,16 @@ public static partial class AgentEndpoints
         uploads.MapPut("/{opId:guid}/{fileName}", UploadAsync);
     }
 
+    /// <summary>
+    /// Agents are off: everything under <c>/agent</c> answers 404, sign-in on or not. A 401 would tell an agent its
+    /// token is wrong, and it would stop trying until it's paired again.
+    /// </summary>
+    public static void MapAgentsOff(this WebApplication app) =>
+        app.Map(AgentProtocol.HubPath[..AgentProtocol.HubPath.IndexOf('/', 1)] + "/{**path}", () => Results.NotFound())
+            .WithMetadata(new SkipStatusCodePagesAttribute())
+            .DisableAntiforgery()
+            .AllowAnonymous();
+
     private sealed record UploadTarget(AgentOp Op, AgentFile File, string FinalPath)
     {
         public string PartPath => FinalPath + ".part";

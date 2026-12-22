@@ -201,7 +201,7 @@ public sealed partial class AuthTests
     // ---- sign in with Plex ----
 
     /// <summary>plex.tv for the tests: a PIN that's approved at once, and the account it belongs to.</summary>
-    private sealed class FakePlexTv(string id, string username, string? email = null) : HttpMessageHandler
+    private sealed class FakePlexTv(string id, string username, string? email = null, bool confirmed = true) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -212,7 +212,7 @@ public sealed partial class AuthTests
                 "/api/v2/pins" => "{\"id\":42,\"code\":\"pin-code\"}",
                 "/api/v2/pins/42" => "{\"id\":42,\"authToken\":\"plex-token\"}",
                 "/api/v2/user" when request.Headers.TryGetValues("X-Plex-Token", out var t) && t.Single() == "plex-token" =>
-                    $"{{\"id\":{id},\"username\":\"{username}\",\"email\":{emailJson}}}",
+                    $"{{\"id\":{id},\"username\":\"{username}\",\"email\":{emailJson},\"confirmed\":{(confirmed ? "true" : "false")}}}",
                 _ => null,
             };
             return Task.FromResult(json is null

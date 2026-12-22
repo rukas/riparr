@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -50,6 +51,27 @@ public static class NetworkAccess
             return next(context);
         });
     }
+
+    /// <summary>The address a page's request came from, as Riparr saw it, and whether that's the home network.</summary>
+    public const string AddressClaim = "riparr:address", AddressIsLocalClaim = "riparr:address-local";
+
+    /// <summary>
+    /// Notes on the user where the request came from (<see cref="AddressClaim"/>), for Settings to show: a page's
+    /// live connection keeps its user but not its request. An identity of its own that signs nobody in. After
+    /// authorization, which replaces the user.
+    /// </summary>
+    public static IApplicationBuilder UseRiparrClientAddress(this IApplicationBuilder app) => app.Use((context, next) =>
+    {
+        if (context.Connection.RemoteIpAddress is { } address)
+        {
+            if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+            context.User.AddIdentity(new ClaimsIdentity([
+                new Claim(AddressClaim, address.ToString()),
+                new Claim(AddressIsLocalClaim, IsLocalRequest(context) ? "true" : "false"),
+            ]));
+        }
+        return next(context);
+    });
 
     /// <summary>The forwarded-headers settings for a proxy list, or null when it names none.</summary>
     public static ForwardedHeadersOptions? ForwardedOptions(string configured, ILogger? logger = null)

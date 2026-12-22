@@ -2,7 +2,9 @@
 @attribute [ExcludeFromInteractiveRouting]
 @layout Riparr.Web.Components.Layout.AuthLayout
 @inherits AuthPage
+@using Microsoft.AspNetCore.Authentication
 @using Riparr.Web.Auth
+@inject LoginThrottle Throttle
 
 @* Behind the same rule as the rest of the app: open while sign-in is off, otherwise signed in. Changing the
    password needs the current one either way. *@
@@ -58,11 +60,21 @@
     private async Task ChangeAsync()
     {
         var signedIn = Accounts.IsCurrent(HttpContext.User);
-        _error = Accounts.ChangePassword(Input.Current, Input.Password, Input.Confirm);
+        // Read before the change, which ends the cookie: whether this browser keeps its sign-in when it closes.
+        var remembered = (await HttpContext.AuthenticateAsync(RiparrAuth.CookieScheme)).Properties?.IsPersistent ?? false;
+
+        // A mistyped new password isn't a guess at the current one, so it doesn't count towards the lockout.
+        _error = AccountService.CheckNewPassword(Input.Password, Input.Confirm);
         if (_error is not null) return;
+        var address = LoginThrottle.AddressOf(HttpContext);
+        _error = Throttle.Try(address) is { } wait
+            ? LoginThrottle.WaitMessage(wait)
+            : Accounts.ChangePassword(Input.Current, Input.Password, Input.Confirm);
+        if (_error is not null) return;
+        Throttle.Succeeded(address);
 
         // The new stamp signed this browser out too: sign it back in with the new one.
-        if (signedIn && Accounts.Account is { } account) await SignInAsync(account, remember: true);
+        if (signedIn && Accounts.Account is { } account) await SignInAsync(account, remembered);
         Input = new();
         _done = true;
     }

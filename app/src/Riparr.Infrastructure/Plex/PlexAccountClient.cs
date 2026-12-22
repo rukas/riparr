@@ -9,8 +9,11 @@ public sealed record PlexPin(long Id, string Code);
 /// <summary>One way to reach a server, as plex.tv lists it.</summary>
 public sealed record PlexConnection(string Uri, string Address, int Port, string Protocol, bool Local, bool Relay);
 
-/// <summary>The Plex account a token belongs to.</summary>
-public sealed record PlexUser(string Id, string Username, string? Email);
+/// <summary>
+/// The Plex account a token belongs to. <see cref="ConfirmedEmail"/> is null until its owner has confirmed the
+/// address: before that, anyone could have typed it.
+/// </summary>
+public sealed record PlexUser(string Id, string Username, string? ConfirmedEmail);
 
 /// <summary>A Plex Media Server the signed-in account can use, with the token for it.</summary>
 public sealed record PlexServer(string Name, string ClientIdentifier, bool Owned, string? AccessToken, IReadOnlyList<PlexConnection> Connections);
@@ -49,7 +52,7 @@ public sealed class PlexAccountClient(HttpClient http)
             var root = doc.RootElement;
             var id = root.TryGetProperty("id", out var i) && i.TryGetInt64(out var n) ? n.ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
             return id is not null && Str(root, "username") is { Length: > 0 } username
-                ? new PlexUser(id, username, Str(root, "email"))
+                ? new PlexUser(id, username, Bool(root, "confirmed") ? Str(root, "email") : null)
                 : null;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)

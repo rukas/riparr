@@ -67,7 +67,7 @@ else if (_methodLocked is not null)
     protected override void OnInitialized()
     {
         Input ??= new();
-        _methodLocked = SettingKeys.IsEnvLocked("Auth:Method") ? Options.CurrentValue.Auth.Method.ToString() : null;
+        _methodLocked = Accounts.MethodLocked ? Options.CurrentValue.Auth.Method.ToString() : null;
         // There's an account already: it's changed on the account page, never replaced from here.
         if (IsGet && Accounts.HasAccount) Go("/");
     }
@@ -94,7 +94,14 @@ else if (_methodLocked is not null)
 
     private void Skip()
     {
-        Settings.Set("Auth:SetupPending", null);
+        // Only while there's nobody to sign in as: with an account, this would turn its sign-in off.
+        if (!Accounts.HasAccount && _methodLocked is null)
+        {
+            var settings = new Dictionary<string, string?> { ["Auth:SetupPending"] = null };
+            // On with no account (it was removed, or a settings file turns it on) would come straight back here.
+            if (Options.CurrentValue.Auth.Method != AuthMethod.None) settings["Auth:Method"] = nameof(AuthMethod.None);
+            Settings.SetMany(settings);
+        }
         Go("/");
     }
 

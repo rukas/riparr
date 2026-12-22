@@ -593,11 +593,19 @@
             <SettingToggle Label="Don't ask on my home network"
                            Value="@_opts.Auth.SkipForLocalAddresses"
                            Locked="@Locked("Auth:SkipForLocalAddresses")" EnvVar="@Env("Auth:SkipForLocalAddresses")"
-                           OnCommit='v => Save("Auth:SkipForLocalAddresses", v ? "true" : null)'>
+                           OnCommit='v => SaveBool("Auth:SkipForLocalAddresses", v)'>
                 <Hint>
                     Devices on your home network (addresses like 192.168.x.x) get in without a password; anywhere
                     else still has to sign in. Behind a reverse proxy, list it below first, or every request looks
                     like it comes from the proxy.
+                    @if (_seenAs is not null)
+                    {
+                        <span class="d-block mt-1">
+                            Riparr sees this device as <code>@_seenAs</code>, which @(_seenAsLocal ? "counts" : "doesn't count")
+                            as your home network. If that isn't this device's own address (Docker can show everyone as
+                            something like <code>172.17.0.1</code>), Riparr can't tell visitors apart: leave this off.
+                        </span>
+                    }
                 </Hint>
             </SettingToggle>
             <SettingText Label="Trusted reverse proxies" Value="@_opts.Auth.TrustedProxies" Mono
@@ -629,7 +637,7 @@
             {
                 <SettingToggle Label="Offer Sign in with Plex"
                                Value="@_opts.Auth.Plex.Enabled"
-                               OnCommit='v => Save("Auth:Plex:Enabled", v ? "true" : null)'>
+                               OnCommit='v => SaveBool("Auth:Plex:Enabled", v)'>
                     <Hint>
                         Linked to <strong>@_opts.Auth.Plex.OwnerName</strong> on Plex.
                         <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="UnlinkPlexOwner">Unlink</button>
@@ -639,7 +647,7 @@
                              Placeholder="None, e.g. jane, sam@example.com"
                              OnCommit='v => Save("Auth:Plex:AllowedUsers", string.IsNullOrWhiteSpace(v) ? null : v.Trim())'>
                     <Hint>
-                        Plex usernames or emails, comma separated. They can do everything you can: Riparr has no
+                        Plex usernames or emails, comma separated. An email counts once it's confirmed on Plex. They can do everything you can: Riparr has no
                         limited accounts.
                     </Hint>
                 </SettingText>
@@ -990,6 +998,14 @@
         PlexIndex.Changed += OnPlexChanged;
     }
 
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthState is null) return;
+        var user = (await AuthState).User;
+        _seenAs = user.FindFirst(Riparr.Web.Auth.NetworkAccess.AddressClaim)?.Value;
+        _seenAsLocal = user.FindFirst(Riparr.Web.Auth.NetworkAccess.AddressIsLocalClaim)?.Value == "true";
+    }
+
     // Re-read on every open: a setting can be changed by an env var or another circuit between visits,
     // and the modal - unlike the old page - is never re-initialised.
     protected override void OnParametersSet()
@@ -1051,6 +1067,11 @@
 
     private bool _confirmRemoveAccount;
 
+    // Where this page's connection came from, as Riparr saw it (NetworkAccess).
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+    private string? _seenAs;
+    private bool _seenAsLocal;
+
     private void RemoveAccount()
     {
         _confirmRemoveAccount = false;
@@ -1058,8 +1079,9 @@
         if (Accounts.SignInRequired) return;
         AccountStore.Delete();
         if (!Locked("Auth:Method")) Save("Auth:Method", null);
-        // A new account may be someone else's: its owner links their own Plex account.
+        // A new account may be someone else's: its owner links their own Plex account and says who else gets in.
         UnlinkPlexOwner();
+        Save("Auth:Plex:AllowedUsers", null);
     }
 
     private void UnlinkPlexOwner()

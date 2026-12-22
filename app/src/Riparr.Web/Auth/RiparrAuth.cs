@@ -59,6 +59,7 @@ public static class RiparrAuth
         services.AddSingleton<AccountService>();
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<LoginThrottle>();
+        services.AddSingleton<SignInSessions>();
         services.AddSingleton<LinkSigner>();
         // The signed-in user in components (the top bar's Sign out, the page guard).
         services.AddCascadingAuthenticationState();
@@ -70,9 +71,9 @@ public static class RiparrAuth
                 o.Cookie.Name = "Riparr.Auth";
                 o.Cookie.HttpOnly = true;
                 o.Cookie.SameSite = SameSiteMode.Lax;
-                o.ExpireTimeSpan = TimeSpan.FromDays(30);
+                o.ExpireTimeSpan = SignInSessions.Lifetime;
                 o.SlidingExpiration = true;
-                // A changed password (a new security stamp) or a removed account ends every other session.
+                // A changed password (a new security stamp), a removed account or signing out ends the session.
                 o.Events.OnValidatePrincipal = context =>
                 {
                     var accounts = context.HttpContext.RequestServices.GetRequiredService<AccountService>();
@@ -81,6 +82,10 @@ public static class RiparrAuth
                         context.RejectPrincipal();
                         return context.HttpContext.SignOutAsync(CookieScheme);
                     }
+                    // For the page's live connection, which outlasts the request (SignInGuard). A renewed cookie is
+                    // made from the claims as they were before this.
+                    if (context.Properties.ExpiresUtc is { } expires)
+                        user.Identities.First().AddClaim(new Claim(AccountService.ExpiresClaim, expires.ToUnixTimeSeconds().ToString()));
                     return Task.CompletedTask;
                 };
                 // Fetches, media and the Blazor connection get a plain 401, not a redirect to an HTML page.
@@ -147,9 +152,10 @@ public static class RiparrAuth
     /// <summary>Sign out (a form post from the top bar or Settings), then go to the sign-in page.</summary>
     public static void MapRiparrAuthEndpoints(this WebApplication app)
     {
-        app.MapPost(LogoutPath, async (HttpContext context, IAntiforgery antiforgery) =>
+        app.MapPost(LogoutPath, async (HttpContext context, IAntiforgery antiforgery, AccountService accounts) =>
         {
             if (!await antiforgery.IsRequestValidAsync(context)) return Results.BadRequest();
+            accounts.EndSession(context.User);
             await context.SignOutAsync(CookieScheme);
             return Results.Redirect(LoginPath);
         }).DisableAntiforgery().AllowAnonymous();

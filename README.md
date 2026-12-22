@@ -201,6 +201,10 @@ Changing the password ends all of these links.
 Phones and computers on your home network (addresses like 192.168.x.x) get straight in, and
 anywhere else still has to sign in.
 
+Check the address Riparr shows under that switch first. If it isn't your own device's address,
+leave the switch off: some Docker setups (Docker Desktop, for one) make every visitor look like
+`172.17.0.1`, so people from outside would get in without a password too.
+
 **Behind a reverse proxy** (Nginx Proxy Manager, SWAG, Traefik)? Put the proxy's address, or its
 Docker network such as `172.18.0.0/16`, in **Trusted reverse proxies** (or `TRUSTED_PROXIES`).
 Without it, Riparr sees every visitor as the proxy. That counts as your home network, and one
@@ -208,7 +212,7 @@ person's wrong passwords would lock everyone out.
 
 **Sign in with Plex:** in Settings → Sign-in, link your Plex account, and the sign-in page offers
 **Sign in with Plex** as well as the password. You can let other Plex accounts in by username or
-email. Everyone who signs in can do everything; Riparr has no limited accounts.
+email (one they've confirmed with Plex). Everyone who signs in can do everything; Riparr has no limited accounts.
 
 **Forgot the password?** Restart Riparr with `AUTH_METHOD=None`. That turns sign-in off, so you
 can remove the account in **Settings → Sign-in** and set up a new one. Then take the variable

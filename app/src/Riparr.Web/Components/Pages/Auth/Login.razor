@@ -75,16 +75,15 @@
     private async Task SignInAsync()
     {
         var address = LoginThrottle.AddressOf(HttpContext);
-        if (Throttle.RetryAfter(address) is { } wait)
+        if (Throttle.Try(address) is { } wait)
         {
             Input.Password = null;
-            _error = $"Too many wrong passwords. Try again in {Math.Max(1, (int)Math.Ceiling(wait.TotalMinutes))} min.";
+            _error = LoginThrottle.WaitMessage(wait);
             return;
         }
 
         if (Accounts.Verify(Input.Username, Input.Password) is not { } account)
         {
-            Throttle.Failed(address);
             Input.Password = null;
             _error = "That username and password don't match.";
             return;

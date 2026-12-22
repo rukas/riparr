@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
@@ -13,10 +12,19 @@ namespace Riparr.Web.Auth;
 /// The sign-in account: whether sign-in is in force, checking a password, and the claims a cookie carries. The
 /// cookie holds the account's security stamp, so changing the password signs every other browser out.
 /// </summary>
-public sealed class AccountService(SqliteAccountStore store, IOptionsMonitor<RiparrOptions> options)
+/// <param name="env">Reads an environment variable: the process's own unless a test says otherwise.</param>
+public sealed class AccountService(
+    SqliteAccountStore store, IOptionsMonitor<RiparrOptions> options, SignInSessions sessions, TimeProvider clock,
+    Func<string, string?>? env = null)
 {
     public const int MinPasswordLength = 8;
     public const string StampClaim = "riparr:stamp";
+    /// <summary>One sign-in's id, so signing out ends it in every tab (<see cref="SignInSessions"/>).</summary>
+    public const string SessionClaim = "riparr:session";
+
+    /// <summary>When the cookie runs out (Unix seconds). Added as each request is read, never kept in the cookie.</summary>
+    public const string ExpiresClaim = "riparr:expires";
+
     public const string PlexIdClaim = "riparr:plex-id";
     public const string PlexEmailClaim = "riparr:plex-email";
 
@@ -31,16 +39,20 @@ public sealed class AccountService(SqliteAccountStore store, IOptionsMonitor<Rip
 
     /// <summary>
     /// The pages should go to the setup page: a new install that hasn't set up or skipped sign-in, or sign-in
-    /// turned on (say by <c>AUTH_METHOD</c>) with no account yet.
+    /// turned on (say by <c>AUTH_METHOD</c>) with no account yet. Never with <c>AUTH_METHOD=None</c>: whoever runs
+    /// Riparr has already said no to sign-in.
     /// </summary>
     public bool SetupNeeded
     {
         get
         {
             var auth = options.CurrentValue.Auth;
-            return !HasAccount && (auth.SetupPending || auth.Method == AuthMethod.Forms);
+            return !HasAccount && (auth.Method == AuthMethod.Forms || (auth.SetupPending && !MethodLocked));
         }
     }
+
+    /// <summary><c>AUTH_METHOD</c> (or its long name) decides whether sign-in is on, not the settings.</summary>
+    public bool MethodLocked => SettingKeys.IsEnvLocked("Auth:Method", env ?? Environment.GetEnvironmentVariable);
 
     /// <summary>What a person may use: everything while sign-in isn't in force, otherwise a current cookie, or a
     /// request from the home network when <see cref="AuthOptions.SkipForLocalAddresses"/> is on.</summary>
@@ -52,13 +64,16 @@ public sealed class AccountService(SqliteAccountStore store, IOptionsMonitor<Rip
         && user.Identities.Any(i => i.IsAuthenticated && i.AuthenticationType == RiparrAuth.LocalScheme);
 
     /// <summary>
-    /// A signed-in principal whose stamp matches the account's (the password hasn't changed since): the account
-    /// itself, or a Plex account that may still sign in.
+    /// A signed-in principal that hasn't signed out or run out, and whose stamp matches the account's (the password
+    /// hasn't changed since): the account itself, or a Plex account that may still sign in.
     /// </summary>
     public bool IsCurrent(ClaimsPrincipal user)
     {
         if (CookieIdentity(user) is not { } identity || store.Get() is not { } account) return false;
         if (!string.Equals(identity.FindFirst(StampClaim)?.Value, account.SecurityStamp, StringComparison.Ordinal)) return false;
+        if (identity.FindFirst(SessionClaim)?.Value is not { } session || sessions.HasEnded(session)) return false;
+        if (long.TryParse(identity.FindFirst(ExpiresClaim)?.Value, out var expires) && clock.GetUtcNow().ToUnixTimeSeconds() >= expires)
+            return false;
         return identity.FindFirst(PlexIdClaim)?.Value is { } plexId
             ? PlexAllows(new PlexUser(plexId, identity.Name ?? "", identity.FindFirst(PlexEmailClaim)?.Value))
             : string.Equals(identity.Name, account.Username, StringComparison.Ordinal);
@@ -67,6 +82,12 @@ public sealed class AccountService(SqliteAccountStore store, IOptionsMonitor<Rip
     /// <summary>Signed in with the sign-in cookie (not just let in from the home network).</summary>
     public static bool IsSignedIn(ClaimsPrincipal user) => CookieIdentity(user) is not null;
 
+    /// <summary>End this browser's sign-in everywhere it's in use: its other tabs, and any copy of its cookie.</summary>
+    public void EndSession(ClaimsPrincipal user)
+    {
+        if (CookieIdentity(user)?.FindFirst(SessionClaim)?.Value is { } session) sessions.End(session);
+    }
+
     private static ClaimsIdentity? CookieIdentity(ClaimsPrincipal user) =>
         user.Identities.FirstOrDefault(i => i.IsAuthenticated && i.AuthenticationType == CookieAuthenticationDefaults.AuthenticationScheme);
 
@@ -74,15 +95,17 @@ public sealed class AccountService(SqliteAccountStore store, IOptionsMonitor<Rip
     public bool PlexSignInAvailable =>
         options.CurrentValue.Auth.Plex is { Enabled: true, OwnerId.Length: > 0 } && HasAccount;
 
-    /// <summary>The Plex account may sign in: the linked owner, or one on the allowed list (by username or email).</summary>
+    /// <summary>
+    /// The Plex account may sign in: the linked owner, or one on the allowed list. An entry with an @ is an email and
+    /// only ever matches one plex.tv has confirmed; anything else is a username.
+    /// </summary>
     public bool PlexAllows(PlexUser plexUser)
     {
         if (!PlexSignInAvailable) return false;
         var plex = options.CurrentValue.Auth.Plex;
         if (string.Equals(plexUser.Id, plex.OwnerId, StringComparison.Ordinal)) return true;
         return AllowedPlexUsers(plex.AllowedUsers).Any(allowed =>
-            string.Equals(allowed, plexUser.Username, StringComparison.OrdinalIgnoreCase)
-            || (plexUser.Email is { Length: > 0 } email && string.Equals(allowed, email, StringComparison.OrdinalIgnoreCase)));
+            string.Equals(allowed, allowed.Contains('@') ? plexUser.ConfirmedEmail : plexUser.Username, StringComparison.OrdinalIgnoreCase));
     }
 
     public static IReadOnlyList<string> AllowedPlexUsers(string? list) =>
@@ -121,9 +144,9 @@ public sealed class AccountService(SqliteAccountStore store, IOptionsMonitor<Rip
     public string? ChangePassword(string? current, string? password, string? confirm)
     {
         if (store.Get() is not { } account) return "There's no account yet.";
+        if (CheckNewPassword(password, confirm) is { } problem) return problem;
         if (current is null || Hasher.VerifyHashedPassword(account, account.PasswordHash, current) == PasswordVerificationResult.Failed)
             return "The current password isn't right.";
-        if (CheckNewPassword(password, confirm) is { } problem) return problem;
         store.SetPasswordHash(Hash(password!));
         return null;
     }
@@ -132,6 +155,7 @@ public sealed class AccountService(SqliteAccountStore store, IOptionsMonitor<Rip
         new(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.Name, account.Username), new Claim(StampClaim, account.SecurityStamp),
+                new Claim(SessionClaim, SignInSessions.NewId()),
                 // What the antiforgery token is tied to (rather than every claim of every identity, which would
                 // change with the home network's identity).
                 new Claim(ClaimTypes.NameIdentifier, "account:" + account.Username),
@@ -143,43 +167,9 @@ public sealed class AccountService(SqliteAccountStore store, IOptionsMonitor<Rip
         new(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.Name, plexUser.Username), new Claim(StampClaim, account.SecurityStamp),
+                new Claim(SessionClaim, SignInSessions.NewId()),
                 new Claim(PlexIdClaim, plexUser.Id), new Claim(ClaimTypes.NameIdentifier, "plex:" + plexUser.Id),
-                .. plexUser.Email is { Length: > 0 } email ? [new Claim(PlexEmailClaim, email)] : Array.Empty<Claim>(),
+                .. plexUser.ConfirmedEmail is { Length: > 0 } email ? [new Claim(PlexEmailClaim, email)] : Array.Empty<Claim>(),
             ],
             CookieAuthenticationDefaults.AuthenticationScheme));
-}
-
-/// <summary>
-/// Slows down password guessing: after <see cref="MaxFailures"/> wrong passwords from one address within
-/// <see cref="Window"/>, that address waits out <see cref="Window"/> before it can try again.
-/// </summary>
-public sealed class LoginThrottle(TimeProvider clock)
-{
-    public const int MaxFailures = 5;
-    public static readonly TimeSpan Window = TimeSpan.FromMinutes(15);
-
-    private readonly ConcurrentDictionary<string, List<DateTimeOffset>> _failures = new();
-
-    /// <summary>How long the address must wait, or null if it may try now.</summary>
-    public TimeSpan? RetryAfter(string address)
-    {
-        if (!_failures.TryGetValue(address, out var times)) return null;
-        lock (times)
-        {
-            var now = clock.GetUtcNow();
-            times.RemoveAll(t => now - t >= Window);
-            if (times.Count < MaxFailures) return null;
-            return times[^MaxFailures] + Window - now;
-        }
-    }
-
-    public void Failed(string address)
-    {
-        var times = _failures.GetOrAdd(address, _ => []);
-        lock (times) times.Add(clock.GetUtcNow());
-    }
-
-    public void Succeeded(string address) => _failures.TryRemove(address, out _);
-
-    public static string AddressOf(HttpContext context) => context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 }
