@@ -174,6 +174,9 @@ field there. A variable left blank counts as unset.
 | `AI_AUTO_APPLY_CONFIDENCE` | `Riparr__Ai__AutoApplyConfidence` |
 | `SPEECH_MODEL` | `Riparr__Ai__SpeechModel` |
 | `STATUS_API_KEY` | `Riparr__Api__Key` |
+| `AUTH_METHOD` | `Riparr__Auth__Method` |
+| `AUTH_SKIP_LOCAL` | `Riparr__Auth__SkipForLocalAddresses` |
+| `TRUSTED_PROXIES` | `Riparr__Auth__TrustedProxies` |
 
 </details>
 
@@ -181,11 +184,42 @@ field there. A variable left blank counts as unset.
 Your settings in `/config` carry over. `:latest` is the newest release, and `:edge` follows the
 main branch if you want to try changes before they're released.
 
-## Keep it on your home network
+## Sign-in, and keeping it on your home network
 
-Riparr has no login. Anyone who can open its page can start rips, eject discs and change
-settings, so don't forward its port to the internet. To use it on your phone away from home,
-connect over a VPN such as WireGuard or Tailscale.
+The first time you open Riparr it asks you to choose a username and password. Once that's set,
+its pages ask for them, so nobody else on your network can start rips, eject discs or read your
+settings. You can skip it if only you can reach the machine, and turn it on later in
+**Settings → Sign-in**. If you've been running Riparr since before it had a sign-in, it stays off
+until you set it up there.
+
+Home Assistant, Riparr Agents and the browser extension keep using their own keys, whether
+sign-in is on or not. VLC can't sign in, so the ▶ playlist and the copied stream address carry a
+link that opens just that one rip, for 30 days. Covers Home Assistant shows work the same way.
+Changing the password ends all of these links.
+
+**Don't want a password at home?** Turn on **Don't ask on my home network** in Settings → Sign-in.
+Phones and computers on your home network (addresses like 192.168.x.x) get straight in, and
+anywhere else still has to sign in.
+
+Check the address Riparr shows under that switch first. If it isn't your own device's address,
+leave the switch off: some Docker setups (Docker Desktop, for one) make every visitor look like
+`172.17.0.1`, so people from outside would get in without a password too.
+
+**Behind a reverse proxy** (Nginx Proxy Manager, SWAG, Traefik)? Put the proxy's address, or its
+Docker network such as `172.18.0.0/16`, in **Trusted reverse proxies** (or `TRUSTED_PROXIES`).
+Without it, Riparr sees every visitor as the proxy. That counts as your home network, and one
+person's wrong passwords would lock everyone out.
+
+**Sign in with Plex:** in Settings → Sign-in, link your Plex account, and the sign-in page offers
+**Sign in with Plex** as well as the password. You can let other Plex accounts in by username or
+email (one they've confirmed with Plex). Everyone who signs in can do everything; Riparr has no limited accounts.
+
+**Forgot the password?** Restart Riparr with `AUTH_METHOD=None`. That turns sign-in off, so you
+can remove the account in **Settings → Sign-in** and set up a new one. Then take the variable
+away again.
+
+Even with a password, don't forward Riparr's port to the internet. To use it on your phone away
+from home, connect over a VPN such as WireGuard or Tailscale.
 
 ## Run it on Windows or Linux without Docker
 

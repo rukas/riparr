@@ -1,0 +1,88 @@
+@page "/account"
+@attribute [ExcludeFromInteractiveRouting]
+@layout Riparr.Web.Components.Layout.AuthLayout
+@inherits AuthPage
+@using Microsoft.AspNetCore.Authentication
+@using Riparr.Web.Auth
+@inject LoginThrottle Throttle
+
+@* Behind the same rule as the rest of the app: open while sign-in is off, otherwise signed in. Changing the
+   password needs the current one either way. *@
+
+<PageTitle>Change password · Riparr</PageTitle>
+
+<h1 class="auth-title">Change password</h1>
+<p class="auth-lede">
+    For <strong>@Accounts.Account?.Username</strong>. Every other browser signed in to Riparr is signed out.
+</p>
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+@if (_done)
+{
+    <div class="alert alert-success" role="status">Password changed.</div>
+}
+
+<EditForm Model="Input" method="post" OnSubmit="ChangeAsync" FormName="password">
+    <div class="mb-3">
+        <label for="current" class="form-label">Current password</label>
+        <InputText id="current" type="password" class="form-control" @bind-Value="Input.Current" autocomplete="current-password" required />
+    </div>
+    <div class="mb-3">
+        <label for="password" class="form-label">New password</label>
+        <InputText id="password" type="password" class="form-control" @bind-Value="Input.Password" autocomplete="new-password" required />
+        <div class="form-text">At least @AccountService.MinPasswordLength characters.</div>
+    </div>
+    <div class="mb-3">
+        <label for="confirm" class="form-label">New password again</label>
+        <InputText id="confirm" type="password" class="form-control" @bind-Value="Input.Confirm" autocomplete="new-password" required />
+    </div>
+    <div class="auth-actions">
+        <button type="submit" class="btn btn-primary">Change password</button>
+        <a href="/" data-enhance-nav="false">Back to Riparr</a>
+    </div>
+</EditForm>
+
+@code {
+    [SupplyParameterFromForm] private PasswordInput Input { get; set; } = default!;
+
+    private string? _error;
+    private bool _done;
+
+    protected override void OnInitialized()
+    {
+        Input ??= new();
+        if (!Accounts.HasAccount) Go(RiparrAuth.SetupPath);
+    }
+
+    private async Task ChangeAsync()
+    {
+        var signedIn = Accounts.IsCurrent(HttpContext.User);
+        // Read before the change, which ends the cookie: whether this browser keeps its sign-in when it closes.
+        var remembered = (await HttpContext.AuthenticateAsync(RiparrAuth.CookieScheme)).Properties?.IsPersistent ?? false;
+
+        // A mistyped new password isn't a guess at the current one, so it doesn't count towards the lockout.
+        _error = AccountService.CheckNewPassword(Input.Password, Input.Confirm);
+        if (_error is not null) return;
+        var address = LoginThrottle.AddressOf(HttpContext);
+        _error = Throttle.Try(address) is { } wait
+            ? LoginThrottle.WaitMessage(wait)
+            : Accounts.ChangePassword(Input.Current, Input.Password, Input.Confirm);
+        if (_error is not null) return;
+        Throttle.Succeeded(address);
+
+        // The new stamp signed this browser out too: sign it back in with the new one.
+        if (signedIn && Accounts.Account is { } account) await SignInAsync(account, remembered);
+        Input = new();
+        _done = true;
+    }
+
+    private sealed class PasswordInput
+    {
+        public string? Current { get; set; }
+        public string? Password { get; set; }
+        public string? Confirm { get; set; }
+    }
+}

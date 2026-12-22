@@ -1,0 +1,13 @@
+@inherits LayoutComponentBase
+
+@* The sign-in, setup and account pages: plain HTML forms (no live connection), so nothing of the app shows
+   before someone has signed in. Links leave with a full load so the app starts fresh with the new cookie. *@
+<main class="auth-page">
+    <div class="auth-card">
+        <a class="auth-brand" href="/" data-enhance-nav="false">
+            <img src="logo.svg" alt="" aria-hidden="true" />
+            <span>Riparr</span>
+        </a>
+        @Body
+    </div>
+</main>

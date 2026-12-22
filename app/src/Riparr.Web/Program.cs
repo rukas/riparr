@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Hosting.WindowsServices;
 using Riparr.Core.Abstractions;
 using Riparr.Core.Configuration;
@@ -5,6 +6,7 @@ using Riparr.Infrastructure;
 using Riparr.Infrastructure.Agents;
 using Riparr.Infrastructure.Configuration;
 using Riparr.Web.Agents;
+using Riparr.Web.Auth;
 using Riparr.Web.Components;
 using Riparr.Web.Configuration;
 using Riparr.Web.Endpoints;
@@ -40,12 +42,26 @@ ConfigurationLayering.IgnoreBlankRiparrVariables(builder.Configuration.Sources);
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
+// Who may call what: sign-in for the pages (off until set up), and the status API's, the extension's and the
+// agents' own keys. Every endpoint is covered unless it says otherwise - see RiparrAuth.
+builder.Services.AddRiparrAuth();
+
 // User settings live in SQLite (edited on the /settings page, auto-saved per field). The store is built
 // here - before DI - because it also backs a configuration source. Its database sits under DataPath, which
 // is itself bootstrap config read from appsettings/env (it can't live in the DB it locates).
 var dataPath = builder.Configuration[$"{RiparrOptions.SectionName}:{nameof(RiparrOptions.DataPath)}"]
     ?? new RiparrOptions().DataPath;
+// A new install (no settings database yet) starts at the setup page, which offers sign-in; an upgraded one
+// keeps working as it did, with sign-in off until someone sets it up.
+var freshInstall = !File.Exists(Path.Combine(Path.GetFullPath(dataPath), "riparr-settings.db"));
 var settingsStore = SqliteSettingsStore.ForDataPath(dataPath);
+if (freshInstall) settingsStore.Set("Auth:SetupPending", "true");
+
+// The keys that protect the sign-in cookie and form tokens live with the data, so a restart (or a new Docker
+// container) doesn't sign everyone out.
+builder.Services.AddDataProtection()
+    .SetApplicationName("Riparr")
+    .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(Path.GetFullPath(dataPath), "keys")));
 
 // Project the settings table into the Riparr config section, inserted just below the *application*
 // environment-variable source (the last one - the host also adds an early, DOTNET_-prefixed env source
@@ -86,6 +102,10 @@ builder.Services.AddScoped<UiState>();
 
 var app = builder.Build();
 
+// Behind a reverse proxy Riparr lists in Auth:TrustedProxies: the client's real address and scheme, before anything
+// (HTTPS redirection, sign-in, the lockout) looks at them.
+app.UseRiparrForwardedHeaders();
+
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
 {
@@ -96,6 +116,11 @@ if (!app.Environment.IsDevelopment())
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseHttpsRedirection();
 
+app.UseAuthentication();
+app.UseRiparrLocalNetwork();
+app.UseAuthorization();
+app.UseRiparrClientAddress();
+app.UseRiparrSetupRedirect();
 app.UseAntiforgery();
 
 if (agentsEnabled)
@@ -104,12 +129,16 @@ if (agentsEnabled)
     // Paired agents' drives are listed (offline) from startup, so they keep their places on the board.
     app.Services.GetRequiredService<AgentRegistry>();
 }
+else app.MapAgentsOff();
 
-app.MapStaticAssets();
+// The app's own files (scripts, styles, icons, the PWA manifest, service worker and offline page) are
+// needed before anyone has signed in.
+app.MapStaticAssets().AllowAnonymous();
 app.MapMediaEndpoints();
 app.MapContributionEndpoints();
 app.MapExtensionEndpoints();
 app.MapStatusEndpoints();
+app.MapRiparrAuthEndpoints();
 app.MapLibraryEndpoints();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();

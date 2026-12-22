@@ -1,0 +1,114 @@
+@page "/setup"
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@layout Riparr.Web.Components.Layout.AuthLayout
+@inherits AuthPage
+@using Riparr.Core.Configuration
+@using Riparr.Web.Auth
+@using Riparr.Web.Services
+@inject SettingsWriter Settings
+@inject Microsoft.Extensions.Options.IOptionsMonitor<RiparrOptions> Options
+
+<PageTitle>Set up sign-in · Riparr</PageTitle>
+
+<h1 class="auth-title">Set up sign-in</h1>
+<p class="auth-lede">
+    Choose a username and password for Riparr. Without them, anyone who can reach this address can start
+    rips, eject discs and read your settings, including the Plex and TheDiscDB sign-ins.
+</p>
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+<EditForm Model="Input" method="post" OnSubmit="CreateAsync" FormName="setup">
+    <div class="mb-3">
+        <label for="username" class="form-label">Username</label>
+        <InputText id="username" class="form-control" @bind-Value="Input.Username" autocomplete="username" autofocus required />
+    </div>
+    <div class="mb-3">
+        <label for="password" class="form-label">Password</label>
+        <InputText id="password" type="password" class="form-control" @bind-Value="Input.Password" autocomplete="new-password" required />
+        <div class="form-text">At least @AccountService.MinPasswordLength characters.</div>
+    </div>
+    <div class="mb-3">
+        <label for="confirm" class="form-label">Password again</label>
+        <InputText id="confirm" type="password" class="form-control" @bind-Value="Input.Confirm" autocomplete="new-password" required />
+    </div>
+    <div class="auth-actions">
+        <button type="submit" class="btn btn-primary">Turn on sign-in</button>
+    </div>
+</EditForm>
+
+@if (!Accounts.HasAccount && _methodLocked is null)
+{
+    <form method="post" @formname="skip" @onsubmit="Skip" class="auth-aside">
+        <AntiforgeryToken />
+        Only you can reach this machine?
+        <button type="submit" class="btn btn-link p-0 align-baseline">Skip for now</button>. You can turn sign-in on
+        later in Settings → Sign-in.
+    </form>
+}
+else if (_methodLocked is not null)
+{
+    <p class="auth-aside">
+        <code>AUTH_METHOD</code> is set to <code>@_methodLocked</code> where Riparr runs, which decides whether
+        sign-in is on. The account you make here is used whenever it is.
+    </p>
+}
+
+@code {
+    [SupplyParameterFromForm] private SetupInput Input { get; set; } = default!;
+
+    private string? _error;
+    private string? _methodLocked;
+
+    protected override void OnInitialized()
+    {
+        Input ??= new();
+        _methodLocked = Accounts.MethodLocked ? Options.CurrentValue.Auth.Method.ToString() : null;
+        // There's an account already: it's changed on the account page, never replaced from here.
+        if (IsGet && Accounts.HasAccount) Go("/");
+    }
+
+    private async Task CreateAsync()
+    {
+        if (Accounts.HasAccount) { Go("/"); return; }
+        _error = AccountService.CheckUsername(Input.Username) ?? AccountService.CheckNewPassword(Input.Password, Input.Confirm);
+        if (_error is not null) return;
+
+        if (!Accounts.Create(Input.Username!, Input.Password!) || Accounts.Account is not { } account)
+        {
+            Go("/");
+            return;
+        }
+
+        var settings = new Dictionary<string, string?> { ["Auth:SetupPending"] = null };
+        if (_methodLocked is null) settings["Auth:Method"] = nameof(AuthMethod.Forms);
+        Settings.SetMany(settings);
+
+        await SignInAsync(account, remember: true);
+        Go("/");
+    }
+
+    private void Skip()
+    {
+        // Only while there's nobody to sign in as: with an account, this would turn its sign-in off.
+        if (!Accounts.HasAccount && _methodLocked is null)
+        {
+            var settings = new Dictionary<string, string?> { ["Auth:SetupPending"] = null };
+            // On with no account (it was removed, or a settings file turns it on) would come straight back here.
+            if (Options.CurrentValue.Auth.Method != AuthMethod.None) settings["Auth:Method"] = nameof(AuthMethod.None);
+            Settings.SetMany(settings);
+        }
+        Go("/");
+    }
+
+    private sealed class SetupInput
+    {
+        public string? Username { get; set; }
+        public string? Password { get; set; }
+        public string? Confirm { get; set; }
+    }
+}

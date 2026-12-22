@@ -1,4 +1,4 @@
-@rendermode InteractiveServer
+﻿@rendermode InteractiveServer
 @using System.IO
 @using Microsoft.Extensions.Options
 @using Riparr.Core.Configuration
@@ -14,6 +14,8 @@
 @inject Riparr.Infrastructure.Plex.PlexLibraryIndex PlexIndex
 @inject Riparr.Infrastructure.Plex.PlexAccountClient PlexAccount
 @inject Riparr.Infrastructure.Plex.PlexWatchlist PlexWatchlist
+@inject Riparr.Web.Auth.AccountService Accounts
+@inject Riparr.Infrastructure.Auth.SqliteAccountStore AccountStore
 
 @* Settings as an overlay rather than a route: it's a place you dip into and come back from, not a
    destination. Opening it in place also means the contextual "change this setting" links elsewhere
@@ -538,6 +540,124 @@
             </div>
         }
     }
+    @* ─────────────── SIGN-IN ─────────────── *@
+    else if (_tab == "signin")
+    {
+        <h3 class="panel-title">Sign-in</h3>
+        <p class="text-secondary panel-lede">
+            Whether Riparr's pages ask for a password. Home Assistant, agents and the browser extension use their own
+            keys, set in their own sections, whatever this is set to.
+        </p>
+
+        @if (Accounts.Account is not { } account)
+        {
+            <p>Sign-in is off: anyone who can reach Riparr can use it.</p>
+            <a class="btn btn-sm btn-primary" href="setup" data-enhance-nav="false">Set up sign-in</a>
+        }
+        else
+        {
+            <SettingToggle Label="Ask for a password"
+                           Value="@(_opts.Auth.Method == AuthMethod.Forms)"
+                           Locked="@Locked("Auth:Method")" EnvVar="@Env("Auth:Method")"
+                           OnCommit='v => Save("Auth:Method", v ? nameof(AuthMethod.Forms) : nameof(AuthMethod.None))'>
+                <Hint>
+                    Off, anyone who can reach Riparr can use it. Turning it on asks this browser to sign in too.
+                </Hint>
+            </SettingToggle>
+            <p class="mb-1">
+                Account: <strong>@account.Username</strong>
+                · <a href="account" data-enhance-nav="false">Change password</a>
+            </p>
+            @if (!Accounts.SignInRequired)
+            {
+                @* Only while sign-in is off, when anyone here could use Riparr anyway: the way back from a forgotten
+                   password (AUTH_METHOD=None, then this). *@
+                <p class="small mt-3 mb-0">
+                    Forgot the password?
+                    @if (_confirmRemoveAccount)
+                    {
+                        <button type="button" class="btn btn-sm btn-danger ms-1" @onclick="RemoveAccount">Remove the account</button>
+                        <button type="button" class="btn btn-sm btn-link" @onclick="() => _confirmRemoveAccount = false">Keep it</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="() => _confirmRemoveAccount = true">
+                            Remove the account
+                        </button>
+                        <span class="text-secondary">and set up a new one.</span>
+                    }
+                </p>
+            }
+
+            <h4 class="h6 mt-4">Home network</h4>
+            <SettingToggle Label="Don't ask on my home network"
+                           Value="@_opts.Auth.SkipForLocalAddresses"
+                           Locked="@Locked("Auth:SkipForLocalAddresses")" EnvVar="@Env("Auth:SkipForLocalAddresses")"
+                           OnCommit='v => SaveBool("Auth:SkipForLocalAddresses", v)'>
+                <Hint>
+                    Devices on your home network (addresses like 192.168.x.x) get in without a password; anywhere
+                    else still has to sign in. Behind a reverse proxy, list it below first, or every request looks
+                    like it comes from the proxy.
+                    @if (_seenAs is not null)
+                    {
+                        <span class="d-block mt-1">
+                            Riparr sees this device as <code>@_seenAs</code>, which @(_seenAsLocal ? "counts" : "doesn't count")
+                            as your home network. If that isn't this device's own address (Docker can show everyone as
+                            something like <code>172.17.0.1</code>), Riparr can't tell visitors apart: leave this off.
+                        </span>
+                    }
+                </Hint>
+            </SettingToggle>
+            <SettingText Label="Trusted reverse proxies" Value="@_opts.Auth.TrustedProxies" Mono
+                         Placeholder="None, e.g. 172.18.0.0/16 or 192.168.1.10"
+                         Locked="@Locked("Auth:TrustedProxies")" EnvVar="@Env("Auth:TrustedProxies")"
+                         OnCommit='v => Save("Auth:TrustedProxies", string.IsNullOrWhiteSpace(v) ? null : v.Trim())'>
+                <Hint>
+                    Only if you reach Riparr through a reverse proxy (Nginx Proxy Manager, SWAG, Traefik): its address
+                    or network, comma separated. Riparr then takes the visitor's real address and https from the
+                    proxy's <code>X-Forwarded-For</code> and <code>X-Forwarded-Proto</code>. Leave it blank otherwise.
+                </Hint>
+            </SettingText>
+
+            <h4 class="h6 mt-4">Sign in with Plex</h4>
+            @if (_opts.Auth.Plex.OwnerId is not { Length: > 0 })
+            {
+                <p class="small text-secondary mb-2">
+                    Link your Plex account to sign in with it instead of the password. Plex asks you to sign in on
+                    its own page and sends you back here.
+                </p>
+                <form method="post" action="login/plex" data-enhance="false" class="mb-2">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="mode" value="link" />
+                    <input type="hidden" name="ReturnUrl" value="/" />
+                    <button type="submit" class="btn btn-sm btn-outline-secondary">Link my Plex account</button>
+                </form>
+            }
+            else
+            {
+                <SettingToggle Label="Offer Sign in with Plex"
+                               Value="@_opts.Auth.Plex.Enabled"
+                               OnCommit='v => SaveBool("Auth:Plex:Enabled", v)'>
+                    <Hint>
+                        Linked to <strong>@_opts.Auth.Plex.OwnerName</strong> on Plex.
+                        <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="UnlinkPlexOwner">Unlink</button>
+                    </Hint>
+                </SettingToggle>
+                <SettingText Label="Other Plex accounts let in" Value="@_opts.Auth.Plex.AllowedUsers"
+                             Placeholder="None, e.g. jane, sam@example.com"
+                             OnCommit='v => Save("Auth:Plex:AllowedUsers", string.IsNullOrWhiteSpace(v) ? null : v.Trim())'>
+                    <Hint>
+                        Plex usernames or emails, comma separated. An email counts once it's confirmed on Plex. They can do everything you can: Riparr has no
+                        limited accounts.
+                    </Hint>
+                </SettingText>
+            }
+        }
+        <p class="small text-secondary mt-3">
+            Locked out? Start Riparr with <code>AUTH_METHOD=None</code> to turn sign-in off, remove the account here
+            and set up a new one, then take the variable away again.
+        </p>
+    }
     @* ─────────────── HOME ASSISTANT ─────────────── *@
     else if (_tab == "homeassistant")
     {
@@ -863,6 +983,7 @@
         ("tmdb", "TMDB"),
         ("upc", "UPC lookup"),
         ("plex", "Plex"),
+        ("signin", "Sign-in"),
         ("homeassistant", "Home Assistant"),
         ("agents", "Agents"),
         ("features", "Features"),
@@ -875,6 +996,14 @@
         Ui.Changed += OnUiChanged;
         // The library is re-read in the background when the address or token changes: show the result when it lands.
         PlexIndex.Changed += OnPlexChanged;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthState is null) return;
+        var user = (await AuthState).User;
+        _seenAs = user.FindFirst(Riparr.Web.Auth.NetworkAccess.AddressClaim)?.Value;
+        _seenAsLocal = user.FindFirst(Riparr.Web.Auth.NetworkAccess.AddressIsLocalClaim)?.Value == "true";
     }
 
     // Re-read on every open: a setting can be changed by an env var or another circuit between visits,
@@ -933,6 +1062,34 @@
     private void SaveBool(string key, bool value) => Save(key, SettingsWriter.Format(value));
 
     private bool _plexTesting;
+
+    // ---- Sign-in ----
+
+    private bool _confirmRemoveAccount;
+
+    // Where this page's connection came from, as Riparr saw it (NetworkAccess).
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+    private string? _seenAs;
+    private bool _seenAsLocal;
+
+    private void RemoveAccount()
+    {
+        _confirmRemoveAccount = false;
+        // Never while sign-in is in force: that would open Riparr to whoever asked.
+        if (Accounts.SignInRequired) return;
+        AccountStore.Delete();
+        if (!Locked("Auth:Method")) Save("Auth:Method", null);
+        // A new account may be someone else's: its owner links their own Plex account and says who else gets in.
+        UnlinkPlexOwner();
+        Save("Auth:Plex:AllowedUsers", null);
+    }
+
+    private void UnlinkPlexOwner()
+    {
+        Save("Auth:Plex:Enabled", null);
+        Save("Auth:Plex:OwnerId", null);
+        Save("Auth:Plex:OwnerName", null);
+    }
 
     private void OnPlexChanged() => InvokeAsync(StateHasChanged);
 

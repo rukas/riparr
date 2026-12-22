@@ -1,0 +1,65 @@
+@implements IDisposable
+@using System.Security.Claims
+@using Microsoft.Extensions.Options
+@using Riparr.Core.Configuration
+@using Riparr.Infrastructure.Auth
+@using Riparr.Web.Auth
+@inject AccountService Accounts
+@inject SqliteAccountStore AccountStore
+@inject SignInSessions Sessions
+@inject IOptionsMonitor<RiparrOptions> Options
+@inject NavigationManager Nav
+
+@* A page's live connection was allowed when it opened, and nothing over it asks again. So when the rule
+   changes under it - signed out in another tab, sign-in turned on, the password changed (signing every browser
+   out), the cookie run out - reload: the request goes through sign-in like any other. Checked on each change and once a minute. *@
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    private readonly CancellationTokenSource _stop = new();
+    private ClaimsPrincipal? _user;
+    private IDisposable? _optionsChange;
+    private bool _leaving;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthState is null) return;
+        _user = (await AuthState).User;
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        // Only in the live connection, not while prerendering (that request already passed the check).
+        if (!firstRender || _user is null) return;
+        _optionsChange = Options.OnChange(_ => Check());
+        AccountStore.Changed += Check;
+        Sessions.Changed += Check;
+        _ = TickAsync();
+    }
+
+    private async Task TickAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_stop.Token)) Check();
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private void Check()
+    {
+        if (_leaving || _user is null || Accounts.Allows(_user)) return;
+        _leaving = true;
+        _ = InvokeAsync(() => Nav.NavigateTo(Nav.Uri, forceLoad: true));
+    }
+
+    public void Dispose()
+    {
+        _stop.Cancel();
+        _optionsChange?.Dispose();
+        AccountStore.Changed -= Check;
+        Sessions.Changed -= Check;
+    }
+}

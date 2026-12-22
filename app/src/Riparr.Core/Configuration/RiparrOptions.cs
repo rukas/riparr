@@ -26,6 +26,7 @@ public sealed class RiparrOptions
     public AiOptions Ai { get; set; } = new();
     public FeaturesOptions Features { get; set; } = new();
     public ApiOptions Api { get; set; } = new();
+    public AuthOptions Auth { get; set; } = new();
 
     /// <summary>
     /// Folder for app state (the SQLite job-history DB, the settings overrides file). Relative paths
@@ -403,4 +404,66 @@ public sealed class ApiOptions
 {
     /// <summary>Shared secret sent in the <c>X-Api-Key</c> header. Blank disables the API.</summary>
     public string? Key { get; set; }
+}
+
+/// <summary>How people sign in to Riparr's own pages.</summary>
+public enum AuthMethod
+{
+    /// <summary>No sign-in: anyone who can reach Riparr can use it. The default, so an upgrade never locks
+    /// anyone out; it stays this way until someone sets sign-in up.</summary>
+    None,
+
+    /// <summary>A sign-in page and a cookie.</summary>
+    Forms,
+}
+
+/// <summary>
+/// Sign-in for the web UI and the endpoints it uses. The status API, agents and the browser extension keep
+/// their own keys (<see cref="ApiOptions.Key"/>, pairing tokens, <see cref="ContributionOptions.CookieSyncToken"/>)
+/// whatever this is set to.
+/// </summary>
+public sealed class AuthOptions
+{
+    /// <summary>
+    /// <see cref="AuthMethod.Forms"/> asks for the account's password; it takes effect once there is an account
+    /// (until then the pages go to the setup page). <c>AUTH_METHOD=None</c> is the way back in when locked out.
+    /// </summary>
+    public AuthMethod Method { get; set; } = AuthMethod.None;
+
+    /// <summary>Set on a new install's first start: the pages go to the setup page until sign-in is set up or skipped.</summary>
+    public bool SetupPending { get; set; }
+
+    /// <summary>The "anyone can use Riparr" notice was dismissed.</summary>
+    public bool BannerDismissed { get; set; }
+
+    /// <summary>
+    /// Don't ask for sign-in from addresses on the home network (private and loopback addresses). A request that
+    /// came through a proxy Riparr doesn't trust (it still carries forwarding headers) never counts as local.
+    /// </summary>
+    public bool SkipForLocalAddresses { get; set; }
+
+    /// <summary>
+    /// The reverse proxies (addresses or networks, such as <c>172.18.0.0/16</c>, comma separated) whose
+    /// <c>X-Forwarded-For</c> and <c>X-Forwarded-Proto</c> Riparr believes: the client's real address (for the
+    /// sign-in lockout and <see cref="SkipForLocalAddresses"/>) and whether it used https. Empty: none.
+    /// </summary>
+    public string TrustedProxies { get; set; } = "";
+
+    public PlexAuthOptions Plex { get; set; } = new();
+}
+
+/// <summary>
+/// "Sign in with Plex", beside the password. The owner links their Plex account in Settings; other Plex
+/// accounts can be let in by name or email. Everyone who signs in can do everything: there are no roles.
+/// </summary>
+public sealed class PlexAuthOptions
+{
+    public bool Enabled { get; set; }
+
+    /// <summary>The linked owner's Plex account id, and their Plex username (for display).</summary>
+    public string OwnerId { get; set; } = "";
+    public string OwnerName { get; set; } = "";
+
+    /// <summary>Other Plex accounts let in: usernames or emails, comma separated.</summary>
+    public string AllowedUsers { get; set; } = "";
 }

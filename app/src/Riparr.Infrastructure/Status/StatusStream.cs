@@ -62,7 +62,7 @@ public sealed class StatusStream(StatusSnapshotService snapshots, RiparrEventHub
             if (read.Canceled) yield break;
             if (read.Item is { } e)
             {
-                yield return new StreamItem(e.Type, StatusJson.Serialize(e));
+                yield return new StreamItem(e.Type, StatusJson.Serialize(WithSignedCover(e)));
                 lastWrite = DateTimeOffset.UtcNow;
             }
             dirty = true;
@@ -93,5 +93,13 @@ public sealed class StatusStream(StatusSnapshotService snapshots, RiparrEventHub
         {
             return new ReadResult(false, true, null);
         }
+    }
+
+    // An event's cover, signed as in the status (a copy: the same event goes to every subscriber).
+    private RiparrEvent WithSignedCover(RiparrEvent e)
+    {
+        if (!e.Data.TryGetValue("coverUrl", out var value) || value is not string cover) return e;
+        var signed = snapshots.ApiCover(cover);
+        return signed == cover ? e : e with { Data = new Dictionary<string, object?>(e.Data) { ["coverUrl"] = signed } };
     }
 }

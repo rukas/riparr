@@ -1,11 +1,9 @@
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Options;
 using Riparr.Core.Abstractions;
-using Riparr.Core.Configuration;
 using Riparr.Core.Releases;
 using Riparr.Web.Services;
+
+using Riparr.Web.Auth;
 
 namespace Riparr.Web.Endpoints;
 
@@ -26,29 +24,23 @@ public static partial class ContributionEndpoints
     public static void MapContributionEndpoints(this WebApplication app)
     {
         // Keep API failures as plain status codes (not the Blazor Not Found / error HTML), matching
-        // MediaEndpoints. DisableAntiforgery: this is a token-guarded API, not a browser form post.
+        // MediaEndpoints. DisableAntiforgery: this is a token-guarded API, not a browser form post. The token is
+        // X-Riparr-Token (ExtensionTokenAuthenticationHandler): blank turns the endpoints off, and a missing or
+        // wrong one gets the same 403, so the answer never says which.
         var group = app.MapGroup("/api/contribution")
             .WithMetadata(new SkipStatusCodePagesAttribute())
-            .DisableAntiforgery();
+            .DisableAntiforgery()
+            .RequireAuthorization(RiparrAuth.ExtensionPolicy);
 
-        group.MapPost("/cookie",
-            (CookiePayload payload, HttpRequest request, IOptionsMonitor<RiparrOptions> options,
-                SettingsWriter settings) =>
-                PushCookie(payload, request, options, settings));
+        group.MapPost("/cookie", (CookiePayload payload, SettingsWriter settings) => PushCookie(payload, settings));
 
         group.MapGet("/amazon/releases", ListReleasesAsync);
         group.MapGet("/amazon/releases/{id:guid}", GetReleaseAsync);
         group.MapPost("/amazon/releases/{id:guid}", ApplyListingAsync);
     }
 
-    private static IResult PushCookie(
-        CookiePayload payload,
-        HttpRequest request,
-        IOptionsMonitor<RiparrOptions> options,
-        SettingsWriter settings)
+    private static IResult PushCookie(CookiePayload payload, SettingsWriter settings)
     {
-        if (!Authorized(request, options)) return Results.StatusCode(StatusCodes.Status403Forbidden);
-
         if (string.IsNullOrWhiteSpace(payload.Cookie))
             return Results.BadRequest("Cookie value is empty.");
 
@@ -60,18 +52,4 @@ public static partial class ContributionEndpoints
 
         return Results.Ok();
     }
-
-    // Empty configured token disables the endpoints entirely (opt-in), and a mismatch is rejected
-    // the same way - never reveal which case it was.
-    private static bool Authorized(HttpRequest request, IOptionsMonitor<RiparrOptions> options)
-    {
-        var configuredToken = options.CurrentValue.Contribution.CookieSyncToken;
-        var presentedToken = request.Headers["X-Riparr-Token"].ToString();
-        return !string.IsNullOrEmpty(configuredToken) && TokensMatch(configuredToken, presentedToken);
-    }
-
-    // Constant-time compare so the endpoint doesn't leak the token length/prefix via timing.
-    private static bool TokensMatch(string configured, string presented) =>
-        CryptographicOperations.FixedTimeEquals(
-            Encoding.UTF8.GetBytes(configured), Encoding.UTF8.GetBytes(presented));
 }

@@ -1,10 +1,13 @@
-@inherits LayoutComponentBase
+﻿@inherits LayoutComponentBase
+
+<Riparr.Web.Components.Shared.SignInGuard />
 
 <div class="page">
     <TopBar />
 
     <main>
         <article class="content">
+            <Riparr.Web.Components.Shared.SignInBanner />
             <Riparr.Web.Components.Shared.MakeMkvInstallNotice />
             @Body
         </article>

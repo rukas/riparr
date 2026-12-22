@@ -59,8 +59,14 @@ public sealed class StatusEventsBridge(
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         monitor.Changed -= OnBoardChanged;
-        foreach (var (source, handler) in _taskHandlers) source.Changed -= handler;
-        _taskHandlers.Clear();
+        // The host can be stopped twice at once (the web tests' host is): each handler is taken off once.
+        List<(IReleaseTaskSource Source, Action<Guid> Handler)> handlers;
+        lock (_lock)
+        {
+            handlers = [.. _taskHandlers];
+            _taskHandlers.Clear();
+        }
+        foreach (var (source, handler) in handlers) source.Changed -= handler;
         await base.StopAsync(cancellationToken);
     }
 

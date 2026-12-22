@@ -35,6 +35,7 @@ public sealed class StatusSnapshotService
     private readonly Jobs.RipQueuePause? _pause;
     private readonly Agents.AgentRegistry? _agents;
     private readonly MakeMkv.MakeMkvInstallStatusStore? _install;
+    private readonly Auth.LinkSigner? _links;
     private (StatusReleaseCounts Counts, StatusLastRip? LastRip, IReadOnlyDictionary<Guid, string> Names, DateTimeOffset At)? _releaseCache;
 
     public StatusSnapshotService(
@@ -47,8 +48,10 @@ public sealed class StatusSnapshotService
         IEnumerable<IReleaseTaskSource>? tasks = null,
         Jobs.RipQueuePause? pause = null,
         Agents.AgentRegistry? agents = null,
-        MakeMkv.MakeMkvInstallStatusStore? install = null)
+        MakeMkv.MakeMkvInstallStatusStore? install = null,
+        Auth.LinkSigner? links = null)
     {
+        _links = links;
         _install = install;
         _agents = agents;
         // An agent connecting, leaving or reporting space changes the status.
@@ -113,7 +116,7 @@ public sealed class StatusSnapshotService
             _gate.Release();
         }
 
-        return StatusComposer.Compose(
+        var status = StatusComposer.Compose(
             Version,
             new StatusHealth(makeMkv, drives.Any(d => d.State != DriveDiscState.Offline),
                 StatusMakeMkvInstall.From(_install?.Read())),
@@ -125,7 +128,17 @@ public sealed class StatusSnapshotService
             historyLastRip,
             RunningTasks(names),
             _pause?.IsPaused ?? false);
+        return status.LastRip is { CoverUrl: { } cover } last
+            ? status with { LastRip = last with { CoverUrl = ApiCover(cover) } }
+            : status;
     }
+
+    /// <summary>
+    /// A cover's address as the status API hands it out: a photo Riparr stores gets a signed link, since Home
+    /// Assistant (and a phone showing a notification's picture) can't sign in. Remote covers pass as they are.
+    /// </summary>
+    public string? ApiCover(string? url) =>
+        _links is not null && Riparr.Core.Releases.CoverUrls.IsLocal(url) ? _links.Sign(url!) : url;
 
     // Discs ripped before ReleaseDisc.RippedAt existed: when the last title's file was written. One file per disc
     // (titles rip in order, so the last one finished last), checked once: an old rip's files don't change, and

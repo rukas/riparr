@@ -9,6 +9,12 @@ public sealed record PlexPin(long Id, string Code);
 /// <summary>One way to reach a server, as plex.tv lists it.</summary>
 public sealed record PlexConnection(string Uri, string Address, int Port, string Protocol, bool Local, bool Relay);
 
+/// <summary>
+/// The Plex account a token belongs to. <see cref="ConfirmedEmail"/> is null until its owner has confirmed the
+/// address: before that, anyone could have typed it.
+/// </summary>
+public sealed record PlexUser(string Id, string Username, string? ConfirmedEmail);
+
 /// <summary>A Plex Media Server the signed-in account can use, with the token for it.</summary>
 public sealed record PlexServer(string Name, string ClientIdentifier, bool Owned, string? AccessToken, IReadOnlyList<PlexConnection> Connections);
 
@@ -22,12 +28,38 @@ public sealed class PlexAccountClient(HttpClient http)
 {
     private const string PlexTv = "https://plex.tv";
 
-    /// <summary>The Plex sign-in page for a PIN.</summary>
-    public static string AuthUrl(string clientId, string code) =>
-        "https://app.plex.tv/auth#?" + string.Join("&",
+    /// <summary>The Plex sign-in page for a PIN. With <paramref name="forwardUrl"/>, Plex sends the browser
+    /// there once the user has signed in.</summary>
+    public static string AuthUrl(string clientId, string code, string? forwardUrl = null) =>
+        "https://app.plex.tv/auth#?" + string.Join("&", new[]
+        {
             $"clientID={Uri.EscapeDataString(clientId)}",
             $"code={Uri.EscapeDataString(code)}",
-            $"{Uri.EscapeDataString("context[device][product]")}=Riparr");
+            $"{Uri.EscapeDataString("context[device][product]")}=Riparr",
+            forwardUrl is null ? null : $"forwardUrl={Uri.EscapeDataString(forwardUrl)}",
+        }.OfType<string>());
+
+    /// <summary>The account a token belongs to; null when plex.tv can't be reached or refuses the token.</summary>
+    public async Task<PlexUser?> GetUserAsync(string clientId, string token, CancellationToken ct = default)
+    {
+        try
+        {
+            using var req = Request(HttpMethod.Get, "/api/v2/user", clientId);
+            req.Headers.Add("X-Plex-Token", token);
+            using var resp = await http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+            using var doc = await ReadAsync(resp, ct);
+            var root = doc.RootElement;
+            var id = root.TryGetProperty("id", out var i) && i.TryGetInt64(out var n) ? n.ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
+            return id is not null && Str(root, "username") is { Length: > 0 } username
+                ? new PlexUser(id, username, Bool(root, "confirmed") ? Str(root, "email") : null)
+                : null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>Start a sign-in; null when plex.tv can't be reached.</summary>
     public async Task<PlexPin?> CreatePinAsync(string clientId, CancellationToken ct = default)
