@@ -17,6 +17,8 @@ namespace Riparr.Infrastructure.Drives;
 /// touches that drive) can hang for minutes. Every call here therefore runs off the caller's thread with
 /// a time limit, a hung query is never started twice, and when the query times out the last known
 /// drives are returned with each one probed on its own, so only the stuck drive reads as not responding.
+/// A drive that's unplugged loses its drive letter, which Windows answers without asking any drive: it drops
+/// off the list even while a query is hung, and the hung query is given up for a new one.
 /// </para>
 /// </summary>
 [SupportedOSPlatform("windows")]
@@ -33,9 +35,32 @@ public sealed class WindowsDriveService : IDriveService
 
     private static readonly TimeSpan EjectTimeout = TimeSpan.FromSeconds(30);
 
+    // The Windows calls, replaceable so tests can hang, fail or unplug a drive.
+    private readonly Func<IReadOnlyList<OpticalDrive>> _queryDrives;
+    private readonly Func<IEnumerable<string>> _driveLetters;
+    private readonly Func<string, bool> _isReady;
+
+    public WindowsDriveService() : this(ListDrives, Environment.GetLogicalDrives, name => new DriveInfo(name).IsReady) { }
+
+    internal WindowsDriveService(
+        Func<IReadOnlyList<OpticalDrive>> queryDrives, Func<IEnumerable<string>> driveLetters, Func<string, bool> isReady)
+    {
+        _queryDrives = queryDrives;
+        _driveLetters = driveLetters;
+        _isReady = isReady;
+    }
+
+    /// <summary><see cref="QueryTimeout"/>, which tests shorten.</summary>
+    internal TimeSpan QueryLimit { get; init; } = QueryTimeout;
+
+    /// <summary><see cref="ProbeTimeout"/>, which tests shorten.</summary>
+    internal TimeSpan ProbeLimit { get; init; } = ProbeTimeout;
+
     private readonly object _lock = new();
     private Task<IReadOnlyList<OpticalDrive>>? _query;
     private DateTime _queryStarted;
+    // The machine's drive letters when _query started: once they change, its answer is out of date.
+    private HashSet<string> _queryLetters = [];
     private IReadOnlyList<OpticalDrive> _last = [];
     // One probe per drive letter at a time: a probe of a stuck drive can hang, and polling must not pile
     // up a new hung thread every few seconds. A finished probe's verdict is reused for a while, so every
@@ -61,7 +86,7 @@ public sealed class WindowsDriveService : IDriveService
         public bool? Before;
 
         // Answered, and in time: a drive that takes longer than the limit is stuck even if it answers later.
-        public bool Responding => Finished is { } f && f - Started <= ProbeTimeout && Task.IsCompletedSuccessfully;
+        public bool RespondedWithin(TimeSpan limit) => Finished is { } f && f - Started <= limit && Task.IsCompletedSuccessfully;
     }
 
     // How long a call still waits on a query or probe that's been running since `started`: whatever is
@@ -77,26 +102,38 @@ public sealed class WindowsDriveService : IDriveService
         Task<IReadOnlyList<OpticalDrive>> query;
         TimeSpan wait;
         DateTime started;
+        var letters = _driveLetters().Select(Letter).ToHashSet(StringComparer.OrdinalIgnoreCase);
         lock (_lock)
         {
-            if (_query is null)
+            ForgetUnpluggedLocked(letters);
+            // A query hung on a drive that has since been unplugged may never finish, and one started before a
+            // drive was plugged in doesn't know it: ask again.
+            if (_query is null || !letters.SetEquals(_queryLetters))
             {
-                _query = Task.Run(ListDrives, CancellationToken.None);
+                _query = OnOwnThread(_queryDrives);
                 _queryStarted = DateTime.UtcNow;
+                _queryLetters = letters;
             }
             query = _query;
             started = _queryStarted;
-            wait = Remaining(_queryStarted, QueryTimeout);
+            wait = Remaining(_queryStarted, QueryLimit);
         }
 
         if (query.IsCompleted || await Task.WhenAny(query, Task.Delay(wait, ct)) == query)
         {
+            // Done with it even when it failed, so the next call asks again instead of failing the same way forever.
+            bool current;
+            lock (_lock)
+            {
+                current = ReferenceEquals(_query, query);
+                if (current) _query = null;
+            }
             var drives = await query;
             lock (_lock)
             {
-                if (ReferenceEquals(_query, query)) _query = null;
                 drives = WithoutEjectedLocked(drives, started);
-                _last = drives;
+                // A query given up on (the drives changed under it) doesn't overwrite what's known since.
+                if (current) _last = drives;
             }
             return drives;
         }
@@ -104,6 +141,22 @@ public sealed class WindowsDriveService : IDriveService
         // Still running: Windows is waiting on a drive. The query is left to finish (it can't be cancelled)
         // and is reused by the next call instead of starting another.
         return await ProbeEachAsync(ct);
+    }
+
+    // A call that may hang gets its own thread: hung ones would use up the thread pool's, and a probe left waiting
+    // for a pool thread would run out its time limit and call a working drive stuck.
+    private static Task<T> OnOwnThread<T>(Func<T> call) =>
+        Task.Factory.StartNew(call, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+    private static string Letter(string name) => name.TrimEnd('\\');
+
+    // An unplugged drive's letter is gone. Forget the drive, and its probe: one that hung may never finish, and
+    // would call the drive stuck for good, even after it's plugged back in.
+    private void ForgetUnpluggedLocked(HashSet<string> letters)
+    {
+        if (_last.Any(d => !letters.Contains(Letter(d.Name))))
+            _last = [.. _last.Where(d => letters.Contains(Letter(d.Name))).Select((d, i) => d with { Index = i })];
+        foreach (var name in _probes.Keys.Where(n => !letters.Contains(Letter(n))).ToList()) _probes.Remove(name);
     }
 
     // The last known drives (or, before any query finished, the drive letters Windows reports as CD/DVD,
@@ -130,22 +183,22 @@ public sealed class WindowsDriveService : IDriveService
                 if (!_probes.TryGetValue(d.Name, out probe!)
                     || probe.Finished is { } finished && DateTime.UtcNow - finished > ProbeFreshFor)
                 {
-                    var started = new Probe { Started = DateTime.UtcNow, Before = probe?.Responding };
-                    started.Task = Task.Run(() =>
+                    var started = new Probe { Started = DateTime.UtcNow, Before = probe?.RespondedWithin(ProbeLimit) };
+                    started.Task = OnOwnThread(() =>
                     {
-                        try { return new DriveInfo(d.Name).IsReady; }
+                        try { return _isReady(d.Name); }
                         finally { lock (_lock) started.Finished = DateTime.UtcNow; }
-                    }, CancellationToken.None);
+                    });
                     _probes[d.Name] = probe = started;
                 }
             }
-            var left = Remaining(probe.Started, ProbeTimeout);
+            var left = Remaining(probe.Started, ProbeLimit);
             if (!probe.Task.IsCompleted && left > TimeSpan.Zero && probe.Before is bool before)
                 return d with { Responding = before };
             if (!probe.Task.IsCompleted)
                 await Task.WhenAny(probe.Task, Task.Delay(left, ct));
             bool responding;
-            lock (_lock) responding = probe.Responding;
+            lock (_lock) responding = probe.RespondedWithin(ProbeLimit);
             // A drive that answers keeps what was last known about its tray; one that doesn't is stuck.
             return d with { Responding = responding };
         }));

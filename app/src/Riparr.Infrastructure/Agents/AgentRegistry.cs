@@ -158,7 +158,7 @@ public sealed class AgentRegistry
     {
         if (ForConnection(connectionId) is not { } source) return;
         // Whatever the agent sends, the router decides the machine and number.
-        source.SetDrives([.. drives.Select(d => d with { Source = OpticalDrive.LocalSource, SourceName = null, Offline = false })]);
+        source.SetDrives([.. drives.Select(d => d with { Source = OpticalDrive.LocalSource, SourceName = null, Offline = false, Disconnected = false })]);
         Notify();
     }
 

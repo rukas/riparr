@@ -49,7 +49,7 @@ DRIVE_BUTTONS: tuple[RiparrButtonDescription, ...] = (
         key="eject",
         translation_key="eject",
         icon="mdi:eject",
-        available_fn=lambda d: d.get("state") not in ("no_disc", "offline") and _drive_free(d),
+        available_fn=lambda d: d.get("state") not in ("no_disc", "offline", "disconnected") and _drive_free(d),
         press_fn=lambda c, d: c.async_eject(d["index"]),
     ),
     RiparrButtonDescription(

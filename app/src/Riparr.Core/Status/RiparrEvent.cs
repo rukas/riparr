@@ -40,7 +40,8 @@ public static class RiparrEvents
     /// <summary>
     /// The events between two drive-board snapshots. A drive that wasn't on the previous board (startup, a
     /// USB drive plugged in) is a baseline, not an insertion, so a disc already in the tray when Riparr starts
-    /// doesn't announce itself; its later steps (identified, scan ready) still do.
+    /// doesn't announce itself; its later steps (identified, scan ready) still do. The same goes for a drive that
+    /// was unplugged or whose agent was offline, and losing one isn't a disc going in or out.
     /// </summary>
     public static IReadOnlyList<RiparrEvent> ForDrives(
         IReadOnlyList<DriveStatus> previous, IReadOnlyList<DriveStatus> current, DateTimeOffset now)
@@ -49,7 +50,7 @@ public static class RiparrEvents
         foreach (var cur in current)
         {
             var prev = previous.FirstOrDefault(p => p.Index == cur.Index);
-            if (prev is null) continue;
+            if (prev is not { Reachable: true } || !cur.Reachable) continue;
 
             RiparrEvent Make(string type) => DriveEvent(type, cur, now);
 

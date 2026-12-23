@@ -26,8 +26,11 @@ public class DriveMonitorTests
         /// <summary>Set: the drive shows up under another letter/node (replugged, drives added).</summary>
         public string? Name { get; set; }
 
+        /// <summary>True: the drive was unplugged.</summary>
+        public bool Unplugged { get; set; }
+
         public async Task<IReadOnlyList<OpticalDrive>> ListDrivesAsync(CancellationToken ct = default) =>
-            [.. (await inner.ListDrivesAsync(ct)).Select(d => d with { HasMedia = HasMedia, Responding = Responding, Name = Name ?? d.Name })];
+            [.. (await inner.ListDrivesAsync(ct)).Select(d => d with { HasMedia = HasMedia, Responding = Responding, Name = Name ?? d.Name, Disconnected = Unplugged })];
 
         public Task<DiscStructure?> ReadDiscStructureAsync(int driveIndex, CancellationToken ct = default) =>
             HasMedia ? inner.ReadDiscStructureAsync(driveIndex, ct) : Task.FromResult<DiscStructure?>(null);
@@ -163,6 +166,30 @@ public class DriveMonitorTests
         h.Tray.HasMedia = false;
         await h.Monitor.PollOnceAsync();
         Assert.Equal(DriveDiscState.NoDisc, h.Monitor.GetStatuses()[0].State);
+    }
+
+    [Fact]
+    public async Task An_unplugged_drive_stays_on_the_board_as_disconnected_and_starts_over_when_its_back()
+    {
+        var h = Build();
+        h.Tray.HasMedia = true;
+        await h.Monitor.PollOnceAsync();
+        await WaitForStateAsync(h.Monitor, DriveDiscState.Scanned);
+
+        // Stuck first, then unplugged: disconnected wins, and what was known about its disc is gone.
+        h.Tray.Responding = false;
+        await h.Monitor.PollOnceAsync();
+        h.Tray.Unplugged = true;
+        await h.Monitor.PollOnceAsync();
+        var gone = h.Monitor.GetStatuses()[0];
+        Assert.Equal(DriveDiscState.Disconnected, gone.State);
+        Assert.Null(gone.Scan);
+        Assert.Null(gone.MatchLabel);
+
+        h.Tray.Unplugged = false;
+        h.Tray.Responding = true;
+        await h.Monitor.PollOnceAsync();
+        Assert.NotNull(await WaitForStateAsync(h.Monitor, DriveDiscState.Scanned));
     }
 
     [Fact]

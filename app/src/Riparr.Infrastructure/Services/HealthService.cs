@@ -32,7 +32,7 @@ public sealed record MachineHealth(
 /// <summary>
 /// Reports whether MakeMKV and an optical drive are available, plus the platform - the inputs to the UI's
 /// "degraded mode" banner. With Riparr Agents, each machine is reported too, and the app is healthy when any
-/// machine can rip (an offline agent's drives don't count).
+/// machine can rip (an offline agent's drives, and unplugged ones, don't count).
 /// </summary>
 public sealed class HealthService(
     IMakeMkvClient makeMkv, IDriveService drives, IOptionsMonitor<RiparrOptions> options, IFrameExtractor? frames = null,
@@ -45,7 +45,7 @@ public sealed class HealthService(
         var opts = options.CurrentValue;
         var extEnabled = !string.IsNullOrEmpty(opts.Contribution.CookieSyncToken);
         var ffmpeg = frames is null ? null : await frames.GetVersionAsync(ct);
-        return new HealthStatus(available, driveList.Any(d => !d.Offline), DescribePlatform(), extEnabled,
+        return new HealthStatus(available, driveList.Any(d => !d.Offline && !d.Disconnected), DescribePlatform(), extEnabled,
             opts.Contribution.CookieLastSyncedAt, ffmpeg, await MachinesAsync(driveList, ct), install?.Read());
     }
 
@@ -60,7 +60,7 @@ public sealed class HealthService(
         if (catalog.LocalSource is { } local)
         {
             machines.Add(new MachineHealth(DriveSource.LocalName, true, true,
-                await local.MakeMkv.IsAvailableAsync(ct), driveList.Count(d => d.IsLocal)));
+                await local.MakeMkv.IsAvailableAsync(ct), driveList.Count(d => d.IsLocal && !d.Disconnected)));
         }
         foreach (var a in agentSources)
         {

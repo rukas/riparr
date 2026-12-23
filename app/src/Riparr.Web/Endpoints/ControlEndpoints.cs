@@ -24,6 +24,8 @@ public static class ControlEndpoints
             if (Find(monitor, index) is not { } drive) return NoDrive(index);
             if (drive.State == DriveDiscState.Offline)
                 return Conflict($"{drive.DisplayName} is on {drive.SourceName ?? "an agent"}, which is offline.");
+            if (drive.State == DriveDiscState.Disconnected)
+                return Conflict($"{drive.DisplayName} is disconnected.");
             if (ActiveJob(jobs, index) is not null)
                 return Conflict($"{drive.DisplayName} is ripping: cancel the rip to eject.");
             await drives.EjectAsync(index);

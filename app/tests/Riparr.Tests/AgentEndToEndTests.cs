@@ -69,7 +69,7 @@ public sealed class AgentEndToEndTests : IAsyncLifetime
     }
 
     private AgentRuntime StartAgent(string token, string name = "Laptop", double minFreeGb = 0, int ripSeconds = 1, bool overlap = true,
-        string version = "test")
+        string version = "test", Func<IDriveService, IDriveService>? wrapDrives = null)
     {
         var (provider, options) = MockTestHelpers.ProviderFor(MockTestHelpers.SampleFixture(matchEnabled: true), ripSeconds);
         var monitor = new FixedOptionsMonitor<RiparrOptions>(options);
@@ -82,7 +82,7 @@ public sealed class AgentEndToEndTests : IAsyncLifetime
             MinFreeSpaceGb = minFreeGb,
             OverlapUploads = overlap,
         };
-        var runtime = new AgentRuntime(settings, new MockDriveService(provider), new MockMakeMkvClient(provider, monitor),
+        var runtime = new AgentRuntime(settings, wrapDrives?.Invoke(new MockDriveService(provider)) ?? new MockDriveService(provider), new MockMakeMkvClient(provider, monitor),
             () => new MakeMkvInstall(true, "1.18.1", true), NullLogger.Instance, version)
         {
             PollInterval = TimeSpan.FromMilliseconds(100),
@@ -323,6 +323,45 @@ public sealed class AgentEndToEndTests : IAsyncLifetime
         Assert.All(after, d => Assert.True(d.Offline));
         await Assert.ThrowsAsync<InvalidOperationException>(() => Router.ScanDiscAsync(before[0].Index, 0));
         Assert.False(await Router.IsAvailableAsync());
+    }
+
+    // The mock drives behind a switch: off, the PC no longer has them.
+    private sealed class UnpluggableDrives(IDriveService inner) : IDriveService
+    {
+        public volatile bool Unplugged;
+
+        public async Task<IReadOnlyList<OpticalDrive>> ListDrivesAsync(CancellationToken ct = default) =>
+            Unplugged ? [] : await inner.ListDrivesAsync(ct);
+        public Task<DiscStructure?> ReadDiscStructureAsync(int driveIndex, CancellationToken ct = default) =>
+            inner.ReadDiscStructureAsync(driveIndex, ct);
+        public Task EjectAsync(int driveIndex, CancellationToken ct = default) => inner.EjectAsync(driveIndex, ct);
+    }
+
+    [Fact]
+    public async Task Drives_unplugged_from_the_agents_pc_stay_listed_as_disconnected_on_both_sides()
+    {
+        UnpluggableDrives drives = null!;
+        var agent = StartAgent(Pair(), wrapDrives: d => drives = new UnpluggableDrives(d));
+        var before = await AgentDrivesAsync();
+
+        drives.Unplugged = true;
+        await WaitForAsync(() => agent.Status.Drives.All(d => d.Disconnected), "the agent to miss its drives");
+        await WaitForAsync(() => Router.ListDrivesAsync().GetAwaiter().GetResult().All(d => d.Disconnected), "the server to hear of it");
+        Assert.Equal(before.Select(d => d.Name), agent.Status.Drives.Select(d => d.Name));
+        Assert.Equal(before.Select(d => d.Index), (await Router.ListDrivesAsync()).Select(d => d.Index));
+
+        drives.Unplugged = false;
+        await WaitForAsync(() => agent.Status.Drives.All(d => !d.Disconnected), "the agent to see its drives again");
+        await WaitForAsync(() => Router.ListDrivesAsync().GetAwaiter().GetResult().All(d => !d.Disconnected), "the server to hear of it");
+        Assert.Equal(before.Select(d => d.Index), (await Router.ListDrivesAsync()).Select(d => d.Index));
+
+        // Unplugged with the agent gone too: the server can't tell any more, so they read as offline.
+        drives.Unplugged = true;
+        await WaitForAsync(() => Router.ListDrivesAsync().GetAwaiter().GetResult().All(d => d.Disconnected), "the server to hear of it");
+        await agent.DisposeAsync();
+        _agents.Remove(agent);
+        await WaitForAsync(() => !Registry.Agents.Single().Connected, "the server to see the agent go");
+        Assert.All(await Router.ListDrivesAsync(), d => Assert.True(d is { Offline: true, Disconnected: false }));
     }
 
     [Fact]

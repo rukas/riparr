@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Riparr.Core.Abstractions;
 using Riparr.Core.Models;
+using Riparr.Infrastructure.Agents;
 
 namespace Riparr.Infrastructure.Drives;
 
@@ -14,12 +15,18 @@ namespace Riparr.Infrastructure.Drives;
 /// With only this server's drives (no agents), every call goes straight to the platform services, so a
 /// local-only setup behaves as before; its drives just keep their numbers through replugs.
 /// </para>
+/// <para>
+/// A drive that's unplugged stays in the list, marked <see cref="OpticalDrive.Disconnected"/>, until Riparr
+/// restarts or its agent is removed. Calls don't reach it: it has no <c>disc:N</c> until it's plugged back in.
+/// </para>
 /// </summary>
 public sealed class DriveRouter(DriveSourceCatalog catalog, DriveRegistry registry, ILogger<DriveRouter> logger)
     : IDriveService, IMakeMkvClient
 {
     private readonly object _gate = new();
     private Dictionary<int, Route> _routes = [];
+    // The drives each machine has had, by its id.
+    private readonly Dictionary<string, UnpluggedDrives> _unplugged = new(StringComparer.OrdinalIgnoreCase);
 
     private sealed record Route(DriveSource Source, int LocalIndex);
 
@@ -33,7 +40,7 @@ public sealed class DriveRouter(DriveSourceCatalog catalog, DriveRegistry regist
         for (var i = 0; i < sources.Count; i++)
         {
             var source = sources[i];
-            foreach (var drive in lists[i])
+            foreach (var drive in lists[i] ?? [])
             {
                 var registration = registry.Register(source.Id, source.Name, drive);
                 // Two drives a machine reports under one key (shouldn't happen: ids are made unique per
@@ -49,11 +56,48 @@ public sealed class DriveRouter(DriveSourceCatalog catalog, DriveRegistry regist
             }
         }
 
+        AddUnplugged(sources, lists, all);
         lock (_gate) _routes = routes;
         return [.. all.OrderBy(d => d.Index)];
     }
 
-    private async Task<IReadOnlyList<OpticalDrive>> ListSourceAsync(DriveSource source, CancellationToken ct)
+    // The drives each machine had and doesn't list any more. A machine that failed to list says nothing about its
+    // drives, and one that's gone from the catalog (a removed agent) takes its drives with it.
+    private void AddUnplugged(IReadOnlyList<DriveSource> sources, IReadOnlyList<OpticalDrive>?[] lists, List<OpticalDrive> all)
+    {
+        var numbers = all.Select(d => d.Index).ToHashSet();
+        lock (_gate)
+        {
+            foreach (var id in _unplugged.Keys.Where(id => !sources.Any(s => s.Id.Equals(id, StringComparison.OrdinalIgnoreCase))).ToList())
+                _unplugged.Remove(id);
+
+            for (var i = 0; i < sources.Count; i++)
+            {
+                if (lists[i] is not { } listed) continue;
+                var source = sources[i];
+                if (!_unplugged.TryGetValue(source.Id, out var memory)) _unplugged[source.Id] = memory = new UnpluggedDrives();
+                // With its agent offline there's no telling whether a drive is still unplugged: offline, like the rest.
+                var offline = source.Drives is AgentDriveSource { Connected: false };
+                foreach (var drive in memory.Update(listed))
+                {
+                    var registration = registry.Register(source.Id, source.Name, drive);
+                    if (!numbers.Add(registration.Index)) continue;
+                    all.Add(drive with
+                    {
+                        Index = registration.Index,
+                        HardwareId = registration.HardwareId,
+                        Source = source.Id,
+                        SourceName = source.Name,
+                        Offline = offline,
+                        Disconnected = !offline,
+                    });
+                }
+            }
+        }
+    }
+
+    // Null when the machine couldn't list its drives.
+    private async Task<IReadOnlyList<OpticalDrive>?> ListSourceAsync(DriveSource source, CancellationToken ct)
     {
         try
         {
@@ -63,7 +107,7 @@ public sealed class DriveRouter(DriveSourceCatalog catalog, DriveRegistry regist
         {
             // One machine failing to list mustn't hide every other machine's drives.
             logger.LogWarning(ex, "Listing drives on {Source} failed", source.Name);
-            return [];
+            return null;
         }
     }
 

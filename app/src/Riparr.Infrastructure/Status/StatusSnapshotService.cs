@@ -118,7 +118,7 @@ public sealed class StatusSnapshotService
 
         var status = StatusComposer.Compose(
             Version,
-            new StatusHealth(makeMkv, drives.Any(d => d.State != DriveDiscState.Offline),
+            new StatusHealth(makeMkv, drives.Any(d => d.Reachable),
                 StatusMakeMkvInstall.From(_install?.Read())),
             [.. Libraries(_options.CurrentValue), .. AgentLibraries()],
             drives,

@@ -31,6 +31,9 @@ public enum DriveDiscState
 
     /// <summary>The drive is on a Riparr Agent that isn't connected. It keeps its place (and number) on the board.</summary>
     Offline,
+
+    /// <summary>The drive was unplugged or switched off. It keeps its place (and number) on the board.</summary>
+    Disconnected,
 }
 
 /// <summary>
@@ -64,6 +67,9 @@ public sealed record DriveStatus(
 {
     /// <summary>True for a drive in this server rather than on an agent.</summary>
     public bool IsLocal => Source == OpticalDrive.LocalSource;
+
+    /// <summary>False while the drive can't be reached at all: unplugged, or its agent isn't connected.</summary>
+    public bool Reachable => State is not (DriveDiscState.Offline or DriveDiscState.Disconnected);
 
     /// <summary>The alias when one is set, otherwise the platform name (drive letter or device node).</summary>
     public string DisplayName => Alias ?? Name;
