@@ -538,6 +538,17 @@ public class StatusApiTests
         Assert.Empty(Types([], [Drive(0, DriveDiscState.Reading)]));
     }
 
+    [Theory]
+    [InlineData(DriveDiscState.Offline)]
+    [InlineData(DriveDiscState.Disconnected)]
+    public void LosingADriveAndGettingItBackIsNotADiscGoingInOrOut(DriveDiscState away)
+    {
+        Assert.Empty(Types([Drive(0, DriveDiscState.NoDisc)], [Drive(0, away)]));
+        Assert.Empty(Types([Drive(0, DriveDiscState.Scanned, "Heat (1995)")], [Drive(0, away)]));
+        Assert.Empty(Types([Drive(0, away)], [Drive(0, DriveDiscState.NoDisc)]));
+        Assert.Empty(Types([Drive(0, away)], [Drive(0, DriveDiscState.Reading)]));
+    }
+
     [Fact]
     public void JobEventsCarryTheOutcome()
     {

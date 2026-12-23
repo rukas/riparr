@@ -62,7 +62,9 @@
           "scanned": "Ready to review",
           "scan_failed": "Scan failed",
           "ripping": "Ripping",
-          "not_responding": "Not responding"
+          "not_responding": "Not responding",
+          "offline": "Offline",
+          "disconnected": "Disconnected"
         }
       },
       "disc": {

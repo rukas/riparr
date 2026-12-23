@@ -247,6 +247,7 @@ public sealed class MainForm : Form
             var disc = d.Summary?.Label ?? "";
             rows.Add(rip switch
             {
+                _ when d.Disconnected => new DriveRow(name, "", "Disconnected", Theme.Muted, null, Theme.Accent, ""),
                 not null => new DriveRow(name, rip.Label ?? disc, "Ripping", Theme.Text, rip.RipPercent, Theme.Accent, $"{rip.RipPercent}%"),
                 // The disc is still in while its last files go up (one MakeMKV run for the whole disc): the
                 // progress is in the uploads list.

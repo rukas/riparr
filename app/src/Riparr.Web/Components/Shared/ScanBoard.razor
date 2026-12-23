@@ -208,10 +208,10 @@ else
                             </div>
                             break;
                         case DriveDiscState.Offline:
-                            <div class="small text-muted">
-                                @(d.SourceName ?? "Its agent") is offline. The drive comes back here when the Riparr Agent on
-                                that PC connects again.
-                            </div>
+                            <div class="small text-muted">Agent disconnected</div>
+                            break;
+                        case DriveDiscState.Disconnected:
+                            <div class="small text-muted">Drive disconnected</div>
                             break;
                         case DriveDiscState.Ripping:
                             <div class="small">

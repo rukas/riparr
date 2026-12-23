@@ -8,6 +8,7 @@ using Riparr.Core.Agents;
 using Riparr.Core.Models;
 using Riparr.Core.Parsing;
 using Riparr.Core.Util;
+using Riparr.Infrastructure.Drives;
 using Riparr.Infrastructure.Io;
 
 namespace Riparr.Agent.Core;
@@ -49,6 +50,10 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     private string? _serverName;
     private string? _serverVersion;
     private IReadOnlyList<OpticalDrive> _lastDrives = [];
+    // Drives that were plugged in earlier, for the window only: the server is told what's plugged in now, and keeps
+    // track of the rest itself.
+    private readonly UnpluggedDrives _unplugged = new();
+    private IReadOnlyList<OpticalDrive> _missingDrives = [];
     private IReadOnlyList<AgentDriveSummary> _summaries = [];
     private AgentSpace? _lastSpace;
 
@@ -97,8 +102,9 @@ public sealed partial class AgentRuntime : IAsyncDisposable
                 var summaries = _summaries.ToDictionary(s => s.DriveIndex);
                 return new AgentStatus(
                     _state, _error, _serverName, _settings.ServerUrl,
-                    [.. _lastDrives.Select(d => new AgentDriveView(d.Index, d.Name, d.Description, d.HasMedia,
-                        summaries.GetValueOrDefault(d.Index)))],
+                    [.. _lastDrives.Concat(_missingDrives).OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
+                        .Select(d => new AgentDriveView(d.Index, d.Name, d.Description, d.HasMedia,
+                            d.Disconnected ? null : summaries.GetValueOrDefault(d.Index), d.Disconnected))],
                     _lastSpace,
                     [.. _ops.Values.Select(o => o.View())],
                     _agentVersion,
@@ -251,7 +257,11 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     private async Task<OpticalDrive[]> ListDrivesAsync()
     {
         var drives = await _drives.ListDrivesAsync();
-        lock (_gate) _lastDrives = drives;
+        lock (_gate)
+        {
+            _lastDrives = drives;
+            _missingDrives = _unplugged.Update(drives);
+        }
         return [.. drives];
     }
 

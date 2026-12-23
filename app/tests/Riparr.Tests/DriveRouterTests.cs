@@ -171,6 +171,68 @@ public class DriveRouterTests : IDisposable
     }
 
     [Fact]
+    public async Task Unplugged_drives_stay_listed_as_disconnected_until_theyre_back()
+    {
+        var laptop = new FakeMachine { Drives = [Drive(0, "D:", "BD-L1#5"), Drive(1, "E:", "BD-L2#6")] };
+        var (router, catalog) = Router(local: null);
+        AddAgent(catalog, "agent-1", "Laptop", laptop);
+        await router.ListDrivesAsync();
+
+        // D: goes, and the machine's own numbers shift.
+        laptop.Drives = [Drive(0, "E:", "BD-L2#6")];
+        var drives = await router.ListDrivesAsync();
+        Assert.Equal([(0, true), (1, false)], drives.Select(d => (d.Index, d.Disconnected)));
+        Assert.Equal(("D:", "Laptop", false), (drives[0].Name, drives[0].SourceName, drives[0].HasMedia));
+
+        // Nothing sent to the missing drive ends up at the one that took its position.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => router.ScanDiscAsync(0, 120));
+        await router.EjectAsync(0);
+        Assert.Null(router.LocalIndexFor(0));
+        Assert.Empty(laptop.Calls);
+
+        // Both gone, then both back under the numbers they had.
+        laptop.Drives = [];
+        Assert.All(await router.ListDrivesAsync(), d => Assert.True(d.Disconnected));
+        laptop.Drives = [Drive(0, "D:", "BD-L2#6"), Drive(1, "E:", "BD-L1#5")];
+        drives = await router.ListDrivesAsync();
+        Assert.Equal([(0, "E:", false), (1, "D:", false)], drives.Select(d => (d.Index, d.Name, d.Disconnected)));
+
+        // A removed agent takes its drives with it, plugged in or not.
+        laptop.Drives = [];
+        await router.ListDrivesAsync();
+        catalog.Remove("agent-1");
+        Assert.Empty(await router.ListDrivesAsync());
+    }
+
+    [Fact]
+    public async Task A_machine_that_fails_to_list_doesnt_make_its_drives_disconnected()
+    {
+        var local = new FakeMachine { Drives = [Drive(0, "D:", "BD-A#1")] };
+        var (router, _) = Router(local);
+        await router.ListDrivesAsync();
+
+        local.FailListing = true;
+        Assert.DoesNotContain(await router.ListDrivesAsync(), d => d.Disconnected);
+    }
+
+    [Fact]
+    public void A_drive_listed_under_another_id_isnt_also_shown_as_disconnected()
+    {
+        static OpticalDrive At(string name, string? id, string path) =>
+            new(0, name, HardwareId: id, Hardware: new DriveHardwareInfo(DevicePath: path));
+        var memory = new UnpluggedDrives();
+
+        // Identical drives sharing a serial go by device path; alone, the one left goes by its serial again.
+        Assert.Empty(memory.Update([At("D:", "pnp:B", "B"), At("E:", "pnp:C", "C")]));
+        var missing = Assert.Single(memory.Update([At("E:", "ATAPI#DD56", "C")]));
+        Assert.Equal(("D:", UnpluggedDrives.NoIndex), (missing.Name, missing.Index));
+
+        // Windows too stuck to describe the drives: only their letters are known for now.
+        Assert.Empty(memory.Update([new OpticalDrive(0, "D:"), new OpticalDrive(1, "E:")]));
+        Assert.Empty(memory.Update([At("D:", "pnp:B", "B"), At("E:", "pnp:C", "C")]));
+    }
+
+    [Fact]
     public async Task One_pass_support_is_per_machine_and_unknown_drives_fail_clearly()
     {
         var local = new FakeMachine { Drives = [Drive(0, "D:", "BD-A#1")], RipAll = true };

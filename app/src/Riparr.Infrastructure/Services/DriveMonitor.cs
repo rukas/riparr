@@ -150,7 +150,8 @@ public sealed class DriveMonitor(
 
         lock (_lock)
         {
-            // Drop slots whose drive disappeared (USB enclosure unplugged), cancelling their work.
+            // Drop slots whose drive is no longer listed, cancelling their work. (An unplugged drive still is,
+            // marked disconnected; this is a removed agent's, or one with nothing to recognise it by.)
             foreach (var gone in _slots.Keys.Except(list.Select(d => d.Index)).ToList())
             {
                 _slots[gone].Cts?.Cancel();
@@ -171,14 +172,15 @@ public sealed class DriveMonitor(
                     changed = true;
                 }
 
-                if (drive.Offline)
+                if (drive.Offline || drive.Disconnected)
                 {
-                    // Its agent isn't connected: nothing can be done with the drive until it is.
+                    // Its agent isn't connected, or it's unplugged: nothing can be done with the drive until it's back.
+                    var away = drive.Offline ? DriveDiscState.Offline : DriveDiscState.Disconnected;
                     slot.UnresponsiveSince = null;
-                    if (slot.State != DriveDiscState.Offline)
+                    if (slot.State != away)
                     {
                         slot.Cts?.Cancel();
-                        slot.State = DriveDiscState.Offline;
+                        slot.State = away;
                         slot.MatchLabel = null;
                         slot.Scan = null;
                         slot.UnmatchedScan = null;
@@ -189,9 +191,9 @@ public sealed class DriveMonitor(
                     continue;
                 }
 
-                if (slot.State == DriveDiscState.Offline)
+                if (slot.State is DriveDiscState.Offline or DriveDiscState.Disconnected)
                 {
-                    // Back online: start over as if the disc were just inserted.
+                    // Back: start over as if the disc were just inserted.
                     slot.State = DriveDiscState.NoDisc;
                     changed = true;
                 }

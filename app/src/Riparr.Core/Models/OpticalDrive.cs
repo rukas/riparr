@@ -16,14 +16,16 @@ namespace Riparr.Core.Models;
 /// <see cref="Source"/> is the machine the drive is in: <see cref="LocalSource"/> for this server's own
 /// drives, else the id of the Riparr Agent reporting it, with <see cref="SourceName"/> its display name
 /// ("Laptop"). <see cref="Offline"/> marks an agent drive whose agent isn't connected: it stays on the board
-/// (and keeps its number) but nothing can be done with it. A platform drive service leaves these at their
-/// defaults; the drive router fills them in.
+/// (and keeps its number) but nothing can be done with it. <see cref="Disconnected"/> marks a drive its machine no
+/// longer has: it was unplugged or switched off, and stays on the board the same way. A platform drive
+/// service leaves these at their defaults; the drive router fills them in.
 /// </para>
 /// </summary>
 public sealed record OpticalDrive(
     int Index, string Name, string? Description = null, bool HasMedia = false, bool Responding = true,
     string? HardwareId = null, DriveHardwareInfo? Hardware = null,
-    string Source = OpticalDrive.LocalSource, string? SourceName = null, bool Offline = false)
+    string Source = OpticalDrive.LocalSource, string? SourceName = null, bool Offline = false,
+    bool Disconnected = false)
 {
     /// <summary>The <see cref="Source"/> of this server's own drives.</summary>
     public const string LocalSource = "local";

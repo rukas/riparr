@@ -64,8 +64,10 @@ public enum AgentConnectionState
     Stopped,
 }
 
-/// <summary>One of this PC's drives as the agent window shows it.</summary>
-public sealed record AgentDriveView(int Index, string Name, string? Description, bool HasMedia, AgentDriveSummary? Summary);
+/// <summary>One of this PC's drives as the agent window shows it. <paramref name="Disconnected"/>: it was plugged in
+/// earlier and isn't now.</summary>
+public sealed record AgentDriveView(
+    int Index, string Name, string? Description, bool HasMedia, AgentDriveSummary? Summary, bool Disconnected = false);
 
 /// <summary>
 /// A rip running on this PC: MakeMKV's progress, then the upload's. <paramref name="FilesWaiting"/> counts its files
